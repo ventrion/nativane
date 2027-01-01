@@ -36,9 +36,10 @@ What takes time, a download for example, runs in a thread of its own and sends i
 
 - Applications in Rust, on Linux with GTK4, on Windows with the controls of Win32, on macOS with those of AppKit, and as WebAssembly in the browser, where the controls are HTML elements.
 - The same in C++20, Python 3.11 and Go 1.24 or later, on Linux with GTK4, on Windows and on macOS: [bindings/cpp](bindings/cpp/README.md), [bindings/python](bindings/python/README.md), [bindings/go](bindings/go/README.md). They stand on a C ABI, which other languages and programs in C can use too.
+- The same in TypeScript on Node 24 or later, which goes on while the application runs: [bindings/typescript](bindings/typescript/README.md). Below is what it cannot do yet.
 - Windows, dialogs, questions to the user and the platform's dialogs for files; columns, rows, grids, scroll views and tabs; labels, buttons, one-line and multi-line text fields, check boxes, switches, radio buttons, selects, sliders and progress bars; images from PNG and JPEG files; tables and lists of 100,000 records, and tables that stay sorted by a click on their headers; Labels that are headings or name the control beside them for screen readers; menus, context menus and shortcuts; copying and pasting texts. A NativeHost takes a widget of the platform, such as one that shows a video, and an agent reads and operates what the widget tells of. [examples/contacts.rs](crates/nativane/examples/contacts.rs) is an address book that uses most of them.
 - A program that exists already, in Rust, C, C++, Python or Go, shows a page or a panel of Nativane in its own window, with GTK4, Win32 or AppKit: [Put Nativane into an application that you have](docs/guides/embedding.md).
-- An extension is a widget of your own for all four languages, made from one description, with its packages: [Write an extension](docs/extensions.md).
+- An extension is a widget of your own for Rust, C++, Python and Go, made from one description, with its packages: [Write an extension](docs/extensions.md).
 - The canvas, the extension `nativane-canvas`, draws charts, ratings and diagrams with parts that the user chooses with the mouse, the keyboard or a screen reader, with GTK4, Win32, AppKit and in the browser: [The canvas](docs/canvas.md).
 - The browser view, the extension `nativane-browser`, is experimental: its functions may change. It shows a page of the web, or HTML of the application, with GTK4 and on macOS: [The browser view](extensions/browser/README.md).
 - One command, `nativane skill install`, puts the skill for coding agents into the project of an application, and `nativane skill` says when that one is older than the command.
@@ -51,6 +52,7 @@ What takes time, a download for example, runs in a thread of its own and sends i
 - No styling of controls: no fonts, colors or borders of your own. Controls look as the platform draws them; what you draw yourself goes on a canvas.
 - The browser has only Rust, and shows no Menus, context menus or dialogs for files (Rust can ask for both): it runs without them, so give what matters a Button too.
 - The browser view does not run on Windows or in the browser, and has no packages yet.
+- TypeScript cannot yet show a widget of the platform in a NativeHost, a page in a program that exists already, or an extension, the canvas and the browser view among them. Its package comes to npm with the next release.
 - C++ packages are not in the registries of vcpkg and Conan: the repository has [recipes for both](https://nativane.dev/docs/install-cpp/), and each release an archive.
 
 **Next:**

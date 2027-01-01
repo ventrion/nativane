@@ -45,7 +45,7 @@ node counter.ts
 
 - Node 24 or later, which runs TypeScript as it is. No other package.
 - On Linux, GTK 4.14 or later from the system. On Windows and macOS nothing else.
-- There is no function for a widget of the platform in a `NativeHost` yet.
+- It cannot yet show a widget of the platform in a `NativeHost`, a page in a program that exists already, or an extension such as the canvas.
 
 npm brings the library along, in a package for the platform. There is one for Linux with glibc 2.39 or later, as in Ubuntu 24.04, on x86-64 and ARM, one for macOS 11 or later and one for Windows 10 or later on x86-64. Nothing is compiled when you install it.
 

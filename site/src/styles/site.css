@@ -249,6 +249,7 @@ main {
   }
   .top .languages {
     order: 4;
+    flex-wrap: wrap;
   }
   .top .github {
     margin-left: auto;

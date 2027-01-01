@@ -442,6 +442,7 @@ figcaption strong {
 }
 .languages {
   display: flex;
+  flex-wrap: wrap;
   gap: 4px;
   padding: 12px 14px 0;
 }

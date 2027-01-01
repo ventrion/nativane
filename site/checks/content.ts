@@ -125,9 +125,13 @@ page('/docs/guides/', 'docs/guides/README.md');
 for (const file of repo.files('docs/guides', '.md').filter((f) => !f.endsWith('README.md'))) {
   const url = `/docs/guides/${file.split('/').at(-1)!.replace('.md', '')}/`;
   page(url, file);
+  const without = [...repo.read(file).matchAll(/<!-- without: (.*?) -->/g)].map((m) => m[1]);
   for (const [, block] of repo.read(file).matchAll(/<!-- code: ([^>]*)-->[\s\S]*?<!-- end code -->/g).map((m) => [m, m[0]] as const)) {
     const name = /<!-- code: (.*?) -->/.exec(block)![1];
-    inEveryLanguage(url, file, (id) => block.includes(`**${languages.find((l) => l.id === id)!.name}**`), `the code "${name}"`);
+    inEveryLanguage(url, file, (id) => {
+      const language = languages.find((l) => l.id === id)!.name;
+      return without.includes(language) || block.includes(`**${language}**`);
+    }, `the code "${name}"`);
   }
 }
 

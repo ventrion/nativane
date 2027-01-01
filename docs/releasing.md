@@ -47,6 +47,8 @@ The workflow can only publish a package of npm that exists and trusts it. So bef
 
 3. After the release, in the settings of each package, "Publishing access": demand two-factor authentication and disallow tokens. The workflow needs none.
 
+4. In `site/src/data/packages.json`, `published` of npm is `true` from then on. Until then the website says "Not published yet" in place of the command.
+
 The names of the platforms are in `bindings/typescript/src/platforms.ts`, from which the scripts take them.
 
 ## Extensions
