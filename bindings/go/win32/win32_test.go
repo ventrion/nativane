@@ -3,6 +3,7 @@
 package win32_test
 
 import (
+	"runtime"
 	"strings"
 	"syscall"
 	"testing"
@@ -20,6 +21,9 @@ func call(name string, arguments ...uintptr) bool {
 
 // Whose a window is, and the errors.
 func TestContent(t *testing.T) {
+	// Windows destroys a window only for the thread that has made it, and `Run` gives this one back.
+	runtime.LockOSThread()
+	defer runtime.UnlockOSThread()
 	check := func(isTrue bool, what string) {
 		t.Helper()
 		if !isTrue {
