@@ -1,0 +1,63 @@
+// What must not compile: each line with a mark has exactly those errors, and no other
+// line has one.
+using System;
+using System.Collections.Generic;
+using System.Threading.Tasks;
+using Nativane;
+
+new App("dev.nativane.Refused").Run(ui =>
+{
+    var count = ui.State(0);
+    var name = ui.State("");
+
+    // Values of another type.
+    ui.Label().Text(1); // wrong: CS1503
+    ui.Label().Text(count); // wrong: CS1503
+    ui.Label().Text(null); // wrong: CS0121
+    ui.Slider().Value(count); // wrong: CS1503
+    ui.Column().Align(Justify.End); // wrong: CS1503
+    ui.Column().Align(104); // wrong: CS1503
+    count.Value = "a"; // wrong: CS0029
+    count.Set("a"); // wrong: CS1503
+
+    // What a kind does not have.
+    ui.Label().Gap(1); // wrong: CS1061
+    ui.Button().OnChange(() => { }); // wrong: CS1061
+
+    // Nodes in a wrong place.
+    ui.Column().Child(ui.Window()); // wrong: CS1503
+    ui.Table().Children(ui.Label()); // wrong: CS1503
+
+    // Handlers for another payload.
+    ui.Checkbox().OnChange((string text) => { }); // wrong: CS1661 CS1678
+    ui.Checkbox().OnChange(name.Set); // wrong: CS1503
+
+    // A signal is not its value, and only a state can be set.
+    if (count) { } // wrong: CS0029
+    count.Map(n => n).Value = 1; // wrong: CS0200
+
+    // Functions that compute cannot be `async`.
+    count.Map(async n => { await Task.Delay(n); return n; }); // wrong: CS0619
+    count.Map(async n => { await Task.Delay(n); }); // wrong: CS0619
+    count.Combine(name, async (n, text) => { await Task.Delay(n); return text; }); // wrong: CS0619
+    count.Combine(name, async (n, _) => { await Task.Delay(n); }); // wrong: CS0619
+
+    // And what has to compile next to that.
+    string[] sizes = ["A4", "Letter"];
+    ui.Select().Options("A4", "Letter").Options(sizes).Options([.. sizes, "A5"])
+        .OnChange(async size => await Task.Delay(size.Length));
+    ui.Button().OnClick(Save).OnClick(SaveLater).OnClick(ui.Quit).OnClick(() => count.Value++);
+    ui.Column().Width(12).Height(Length.Auto).Padding(new Insets(Top: 4, Left: 2))
+        .Children(ui.Label(), ui.Button(), ui.Row());
+    ui.Table().Children(ui.TableColumn().Text("a"));
+    ui.Menu().Children(ui.MenuItem(), ui.Separator(), ui.Menu());
+    // `List` of .NET and the kind get along.
+    List<int> numbers = [1];
+    Nativane.List list = ui.List();
+
+    static void Save() { }
+    static async Task SaveLater() => await Task.Yield();
+});
+
+// Nor the one that builds the interface.
+new App("dev.nativane.Refused").Run(async ui => { await Task.Yield(); ui.Window(); }); // wrong: CS0619

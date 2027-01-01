@@ -268,12 +268,29 @@ suite() {
 }
 
 test_csharp() {
-    local build=$out/dotnet tests=$out/tests
+    local build=$out/dotnet tests=$out/tests examples=$out/examples refused=bindings/csharp/tests/Refused
+    local example
     export DOTNET_CLI_TELEMETRY_OPTOUT=1 DOTNET_NOLOGO=1
     dotnet build --artifacts-path "$build" -o "$tests" bindings/csharp/tests/Nativane.Tests
     # A program takes the library that is beside it.
     cp "$library" "$tests"
     run 60 dotnet "$tests/Nativane.Tests.dll"
+
+    # What must not compile has the errors that its lines say, and no others.
+    if dotnet build --artifacts-path "$build" "$refused" >"$out/refused.log"; then
+        echo "error: $refused compiles" >&2
+        return 1
+    fi
+    diff <(sed -n 's/^.*Program\.cs(\([0-9]*\),[0-9]*): error \(CS[0-9]*\): .*$/\1 \2/p' \
+        "$out/refused.log" | sort -u) \
+        <(awk 'sub(/^.* \/\/ wrong: /, "") { for (i = 1; i <= NF; i++) print NR, $i }' \
+            "$refused/Program.cs" | sort -u)
+
+    for example in counter form; do
+        dotnet build --artifacts-path "$build" -o "$examples" "bindings/csharp/examples/$example"
+    done
+    cp "$library" "$examples"
+    examples "$examples" the_counter_counts the_form_greets_whoever_accepts_the_terms
 }
 
 test_cpp() {
