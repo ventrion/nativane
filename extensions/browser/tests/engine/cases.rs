@@ -465,13 +465,25 @@ fn a_busy_page_ends_with_all_that_is_given() {
             server.html("/first", "<title>First</title>");
             server.html(
                 "/evil",
-                &staying(&format!("setTimeout(() => {{ {script} }}, 99)")),
+                // Not before it is shown: a page that is busy before it has said where it is
+                // never is, and on a slow machine the question for that comes late.
+                &staying(&format!(
+                    "fetch('/begin').then((answer) => answer.text()).then(() => {{
+                        const now = new XMLHttpRequest();
+                        now.open('GET', '/busy', false); now.send();
+                        {script} }})"
+                )),
             );
+            server.page("/begin", 200, "Content-Type: text/plain", "now");
+            server.hold("/begin", "/now");
             let all = shown();
             all.browser.set_address(&first).unwrap();
             all.hears("title First");
             all.browser.set_address(&evil).unwrap();
             all.hears("title Stays");
+            wait_until("it to be shown", || desk::is_page_shown(&all.widget));
+            server.goes_on("/now");
+            wait_until("it to be busy", || !server.asked("/busy").is_empty());
             // The next time it is another one, so that a reload is seen.
             server.html("/evil", "<title>Again</title>");
             all.told.take();
