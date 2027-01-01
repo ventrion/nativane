@@ -382,6 +382,12 @@ impl InputRequest {
         });
     }
 
+    /// Whether the application still has to run a turn, such as for what the last step has
+    /// changed. Whoever waits for the answer runs turns as well, and those do not count.
+    pub fn is_turn_wanted(&self) -> bool {
+        self.poster.0.is_turn_wanted()
+    }
+
     /// What to [answer](Self::answer) with when the focus is not in the host.
     pub fn focus_is_elsewhere(&self) -> ActionError {
         let reason = match self.got.get().is_begun {

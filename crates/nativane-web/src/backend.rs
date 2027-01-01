@@ -2249,15 +2249,16 @@ impl Backend for WebBackend {
     /// What a script makes, a page can tell from a user: nothing gets the focus or a text by
     /// it, and a drag cannot hold the pointer.
     fn input(&mut self, node: NodeId, request: InputRequest) {
-        let content = self.page.hosts.content(node);
-        let corner = content.map(|content| content.get_bounding_client_rect());
+        let nodes = self.page.nodes.borrow();
+        let corner = nodes.get(&node).map(|host| rect(&host.element));
         let what = match (request.steps().first(), corner) {
             (Some(InputStep::Move { x, y }), Some(corner)) => {
-                let (x, y) = (corner.x() + x, corner.y() + y);
+                let (x, y) = (corner.x + x, corner.y + y);
                 let (x, y) = ((x * 100.0).round() / 100.0, (y * 100.0).round() / 100.0);
                 format!(
                     "Use the mouse of what drives the page: this place is at {x},{y} in the page, \
-                     in Playwright `page.mouse.click({x}, {y})`, once it is in view"
+                     in Playwright `page.mouse.click({x}, {y})`. If it is not in view there, \
+                     scroll to it and ask again, as it is elsewhere then"
                 )
             }
             _ => "Use the keyboard of what drives the page, in Playwright \

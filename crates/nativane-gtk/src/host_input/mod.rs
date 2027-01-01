@@ -80,8 +80,10 @@ async fn until(mut is_so: impl FnMut() -> bool) -> bool {
         if Instant::now() >= deadline {
             return false;
         }
-        // The loop handles events, turns and pictures meanwhile.
-        glib::timeout_future(Duration::from_millis(1)).await;
+        // The loop handles events, turns and pictures meanwhile. With the priority of a turn, as
+        // one above it would keep the turns waiting in a program whose loop is slow.
+        let after = Duration::from_millis(1);
+        glib::timeout_future_with_priority(glib::Priority::DEFAULT_IDLE, after).await;
     }
 }
 
@@ -278,7 +280,11 @@ impl Target {
             let text = widget.downcast_ref::<gtk4::Text>();
             let label = widget.downcast_ref::<gtk4::Label>();
             let view = widget.downcast_ref::<gtk4::TextView>();
+            // A page drags links, pictures and selected text by itself, and only the engine
+            // knows where there is one.
+            let page = glib::Type::from_name("WebKitWebViewBase");
             all.any(|controller| controller.is::<gtk4::DragSource>())
+                || page.is_some_and(|page| widget.type_().is_a(page))
                 || text.is_some_and(|text| text.selection_bounds().is_some())
                 || label.is_some_and(|label| label.selection_bounds().is_some())
                 || view.is_some_and(|view| view.buffer().has_selection())
@@ -378,7 +384,7 @@ impl Watch {
 
     /// Waits for all that is expected, and then for the turns that it has asked for. Returns
     /// whether each could go on, and nothing of those that have not come.
-    async fn arrived(&self, shared: &Shared) -> Vec<bool> {
+    async fn arrived(&self, request: &InputRequest) -> Vec<bool> {
         until(|| {
             self.awaited.borrow().is_empty()
                 || !self.root.is_mapped()
@@ -388,7 +394,7 @@ impl Watch {
         .await;
         self.awaited.borrow_mut().clear();
         // An application that always has more to do is not waited for.
-        until(|| !shared.is_turn_asked()).await;
+        until(|| !request.is_turn_wanted()).await;
         self.come.take()
     }
 }
@@ -606,7 +612,7 @@ async fn give(
         watch.expect(gdk::EventType::ButtonRelease, time, move |_| {
             content.is_there()
         });
-        watch.arrived(shared).await;
+        watch.arrived(request).await;
     }
     drop(held);
     result
@@ -743,7 +749,7 @@ async fn give_pointer(
                         false => there.check_place(to).is_ok(),
                     },
                 );
-                check_arrived(&watch.arrived(shared).await, request, *step)?;
+                check_arrived(&watch.arrived(request).await, request, *step)?;
             }
             InputStep::Down(button) => {
                 let spot = spot.ok_or(ActionError::NotReady)?;
@@ -771,7 +777,7 @@ async fn give_pointer(
                 watch.expect(gdk::EventType::ButtonPress, time, move |_| {
                     there.check_place(spot).is_ok()
                 });
-                check_arrived(&watch.arrived(shared).await, request, *step)?;
+                check_arrived(&watch.arrived(request).await, request, *step)?;
             }
             InputStep::Up(_) => {
                 if let Some(time) = held.release() {
@@ -780,7 +786,7 @@ async fn give_pointer(
                     watch.expect(gdk::EventType::ButtonRelease, time, move |_| {
                         there.is_there()
                     });
-                    watch.arrived(shared).await;
+                    watch.arrived(request).await;
                 }
             }
             InputStep::Wheel(notches) => {
@@ -796,7 +802,7 @@ async fn give_pointer(
                     watch.expect(gdk::EventType::Scroll, time, move |_| {
                         there.check_place(spot).is_ok()
                     });
-                    check_arrived(&watch.arrived(shared).await, request, *step)?;
+                    check_arrived(&watch.arrived(request).await, request, *step)?;
                 }
             }
             InputStep::Key(_) => return Err(ActionError::Unsupported),
@@ -953,7 +959,7 @@ async fn give_keys(
     held: &mut Held,
     request: &InputRequest,
 ) -> Result<(), ActionError> {
-    let (shared, display) = (&target.shared, held.display.clone());
+    let display = held.display.clone();
     let layout = match &*target.way {
         Way::X11(way) => way.layout(),
         Way::Wayland(_) => match held.real_modifiers().2 {
@@ -1033,7 +1039,7 @@ async fn give_keys(
                     && (is_closing || popovers(&there.root).is_empty())
             });
         }
-        let arrived = watch.arrived(shared).await;
+        let arrived = watch.arrived(request).await;
         if is_other.get() {
             if arrived.contains(&true) {
                 request.begun();

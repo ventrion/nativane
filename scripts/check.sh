@@ -460,6 +460,9 @@ gtk_lane_rust() {
     # The widget of GTK that the skill for agents shows.
     step widget-test timeout --kill-after=10 60 \
         cargo test --locked -p nativane --features inspect --test widget
+    # A program that ends by the input of an agent, as the command tells it.
+    step input-test timeout --kill-after=10 120 \
+        cargo test --locked -p nativane --features inspect --test input_that_ends
     # The handle of an extension, around a widget of a library in Rust.
     step extension-test timeout --kill-after=10 120 \
         cargo test --locked -p nativane-extension-test --features gtk --test extension_gtk

@@ -1,6 +1,6 @@
 # Keys and the pointer for what is in a NativeHost
 
-A proposal, written on 2027-01-01 for ticket 09n357. Nothing of it is built. Two probes, on GTK4 and on Windows, have tested the way that the input takes. Terms are those of [CONTEXT.md](../../CONTEXT.md).
+A proposal, written on 2027-01-01 for ticket 09n357, and accepted with its three recommendations. It is built for GTK4, with what is [different](#8-what-became-different). Before that, two probes, on GTK4 and on Windows, had tested the way that the input takes. Terms are those of [CONTEXT.md](../../CONTEXT.md).
 
 ## In short
 
@@ -117,3 +117,17 @@ They get none of it: `unsupported`, with the action to use instead. Their action
 **Left out at first:** touch, pen and pinch, the middle button, dragging to other programs, popups that the control opens as windows of their own, and characters that need an input method.
 
 **Not tried:** GNOME and KDE as compositors, other versions of GTK than 4.18, a window of GTK that is not in front, a scale other than 1, the right button, on Windows a double click, anything on macOS for this proposal, and WebKitGTK or WebView2 as the content.
+
+## 8. What became different
+
+What holds is in [section 7 of the architecture document](../architecture.md#7-inspection), and why in [ADR 0040](../adr/0040-input-for-a-native-host.md).
+
+- **`drag` out of a `GtkDragSource` or of a selected text** is refused on Wayland too, not only on X11.
+- **`covered`** is the answer as long as any popover that closes by itself is open in the window, also one that is elsewhere. Only the key Escape goes through, if the focus is in the host.
+- **On Wayland the pointer is refused** while the person points at another window of the program.
+- **A page of the browser view** gets five of the six. `drag` is refused, as the engine would drag a link or a picture out of the window with the real pointer.
+- **A `GtkWindowHandle`** gets no press and no drag, and Ctrl with a letter of another script is refused.
+- **An error on the way says how much has arrived,** in the message and as `done`.
+- **`libc`** is a direct dependency of the GTK backend, only with this feature.
+
+Three things can surprise the person at the computer: move the mouse before you click after an agent has used the window; selecting a text replaces the primary selection; and on X11 a layout ends `hover` if the real pointer is over the window.

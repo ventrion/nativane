@@ -3,12 +3,13 @@
 
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
+use std::time::{Duration, Instant};
 
 use gtk4::prelude::*;
 use gtk4::{gdk, glib};
 use nativane_core::{
     ActionError, Application, EventKind, HostInput, Inputting, KeyPress, Modifiers, NodeId, Place,
-    PointerButton, PropertyId, WidgetKind,
+    PointerButton, PropertyId, TurnError, WidgetKind,
 };
 
 use crate::support::{Ui, gtk_test, px, text, wait_until};
@@ -914,5 +915,22 @@ fn a_place_out_of_view_is_scrolled_to() {
             log.iter().any(|line| line.starts_with("press 1 1 20,800")),
             "{log:?}"
         );
+    });
+}
+/// Whoever waits for the answer, as the inspection does, runs one turn after the other. Each
+/// step waits for those of the application, and not for these.
+#[test]
+fn a_tool_that_follows_the_turns_holds_nothing_up() {
+    gtk_test(|| {
+        let form = form();
+        let follows = move |_: &Application, _: &Result<(), TurnError>| {
+            std::ops::ControlFlow::Continue(Ok(()))
+        };
+        form.ui.app.poster().follow_turns(follows).unwrap();
+        let places: Vec<_> = (0..10).map(|n| (10.0 + f64::from(n), 10.0)).collect();
+        let begun = Instant::now();
+        form.input(&drag(&places)).unwrap();
+        // It gave up on each of the twelve steps after a second.
+        assert!(begun.elapsed() < Duration::from_secs(6));
     });
 }
