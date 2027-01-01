@@ -10,6 +10,7 @@ pub mod c_header;
 pub mod c_tests;
 pub mod cpp;
 pub mod cpp_every;
+pub mod csharp;
 mod error;
 pub mod extension;
 pub mod go;

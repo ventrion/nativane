@@ -1,0 +1,7 @@
+<Project>
+  <!-- What the projects below build goes under target/, as all that is built here. -->
+  <PropertyGroup>
+    <UseArtifactsOutput>true</UseArtifactsOutput>
+    <ArtifactsPath>$(MSBuildThisFileDirectory)../../target/bindings/csharp/dotnet</ArtifactsPath>
+  </PropertyGroup>
+</Project>

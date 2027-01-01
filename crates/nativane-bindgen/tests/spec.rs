@@ -3,8 +3,8 @@
 #![allow(clippy::unwrap_used)]
 
 use nativane_bindgen::{
-    Default, Spec, SpecError, Type, blood, c_header, cpp, go, python, rust_binding, rust_core,
-    typescript,
+    Default, Spec, SpecError, Type, blood, c_header, cpp, csharp, go, python, rust_binding,
+    rust_core, typescript,
 };
 
 const NATIVANE: &str = include_str!("../../../spec/nativane.toml");
@@ -1250,5 +1250,109 @@ fn a_spelling_is_checked_like_a_name() {
         let to = format!("name = \"gap\"\nspelled = \"{spelled}\"");
         let message = error("name = \"gap\"", &to);
         assert!(message.contains("property \"gap\""), "{spelled}: {message}");
+    }
+}
+
+#[test]
+fn a_name_that_the_binding_for_csharp_has_itself_is_refused() {
+    let src = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../bindings/csharp/src/Nativane"
+    );
+    let mut types = Vec::new();
+    for entry in std::fs::read_dir(src).unwrap() {
+        let path = entry.unwrap().path();
+        let file = path.file_name().unwrap().to_string_lossy().into_owned();
+        if !file.ends_with(".cs") || file.ends_with(".g.cs") {
+            continue;
+        }
+        let text = std::fs::read_to_string(path).unwrap();
+        // Those of the namespace, which are not indented.
+        types.extend(text.lines().filter_map(|line| {
+            let first = line.split_whitespace().next()?;
+            if line.starts_with(' ') || !["public", "internal"].contains(&first) {
+                return None;
+            }
+            let mut words = line.split_whitespace();
+            words.find(|word| ["class", "struct", "interface", "enum"].contains(word))?;
+            let name = words.next()?;
+            let name = name.split(|c: char| !c.is_alphanumeric()).next()?;
+            Some(name.to_owned())
+        }));
+    }
+    for expected in ["App", "Calls", "Node", "Signal", "State", "Length"] {
+        assert!(
+            types.iter().any(|name| name == expected),
+            "{expected} is not in {types:?}"
+        );
+    }
+    // Besides those types: what `Ui` and every object have, a kind that has a property
+    // or an event of its own name, and the interface of what a Table takes.
+    for kind in types.iter().map(String::as_str).chain([
+        "Quit",
+        "GetType",
+        "Padding",
+        "OnClick",
+        "ITableChild",
+    ]) {
+        let error = error("name = \"Button\"", &format!("name = \"{kind}\""));
+        assert!(
+            error.starts_with(&format!("kind \"{kind}\": the name must be one")),
+            "{error}"
+        );
+    }
+    for property in [
+        "equals",
+        "to_string",
+        "handle",
+        "ui",
+        "scroll_to",
+        "context_menu",
+        "on_click",
+    ] {
+        let error = error("name = \"gap\"", &format!("name = \"{property}\""));
+        assert!(
+            error.starts_with(&format!("property \"{property}\": the name must be one")),
+            "{error}"
+        );
+    }
+}
+
+#[test]
+fn a_name_is_spelled_as_csharp_does_it() {
+    let spec = SMALL
+        .replace("name = \"gap\"", "name = \"group_id\"")
+        .replace("\"gap\"", "\"group_id\"")
+        .replace("name = \"Button\"", "name = \"Switch\"")
+        .replace("name = \"start\"", "name = \"space_between\"");
+    let source = csharp::generate(&Spec::parse(&spec).unwrap());
+    for expected in [
+        "public Switch Switch([CallerFilePath]",
+        "public sealed unsafe partial class Switch : Node",
+        "public Switch GroupId(double value, ",
+        "public Switch GroupId(Signal<double> signal, ",
+        "public Switch Padding(Insets value, ",
+        "public Switch Padding(double value, ",
+        "public Switch OnClick(Action handler, ",
+        "public Switch OnClick(Func<Task> handler, ",
+        "SpaceBetween = 1,",
+    ] {
+        assert!(source.contains(expected), "{expected} is not in:\n{source}");
+    }
+}
+
+#[test]
+fn each_function_of_the_library_is_declared_in_csharp_once() {
+    let spec = Spec::parse(NATIVANE).unwrap();
+    let native = csharp::generate_native(&spec);
+    // One with a type that the binding has none for would be an `#error`.
+    assert!(!native.contains("#error"), "{native}");
+    let mut sections = nativane_bindgen::c_abi::sections(&spec);
+    sections.extend(nativane_bindgen::c_abi::gtk_sections());
+    sections.extend(nativane_bindgen::c_abi::win32_sections());
+    sections.extend(nativane_bindgen::c_abi::appkit_sections());
+    for function in sections.iter().flat_map(|section| &section.functions) {
+        let declared = format!(" {}(", function.name);
+        assert_eq!(native.matches(&declared).count(), 1, "{}", function.name);
     }
 }
