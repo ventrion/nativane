@@ -389,12 +389,7 @@ fn no_page_stays_when_another_is_given() {
             all.browser.set_address(&server.at("/evil")).unwrap();
             // One that goes on without end may be elsewhere before its title is told.
             wait_until(all.but_for(&"the page that does it"), || {
-                // It can also end on macOS, when one way crosses the other.
-                let is_over = |one: &String| one.starts_with("There is no page at");
-                let is_over = name == "goes on" && all.all_of("error").iter().any(is_over);
-                all.has_told("title Stays")
-                    || all.all_of("address").len() > 3
-                    || cfg!(target_os = "macos") && is_over
+                all.has_told("title Stays") || all.all_of("address").len() > 3
             });
             if name == "asks to stay" {
                 // Without this no page may ask.
@@ -1225,20 +1220,20 @@ fn nothing_of_a_page_before_is_told() {
 
 /// It gives the application more to do than that can, from its first moment on.
 fn a_page_cannot_keep_its_address_from_being_told() {
-    let server = Server::start();
-    let evil = server.elsewhere("/evil");
-    server.html(
-        "/bank",
-        &format!(
-            "<title>Bank</title><script>setTimeout(() => {{ location = '{evil}' }}, 200)</script>"
-        ),
-    );
     for flood in [
         "document.title = n++",
         "history.replaceState(n++, '', '#' + n % 90)",
         "const a = document.createElement('a'); a.href = 'foo:' + n++; a.click()",
         "document.cookie = 'n=' + n++; console.log(n); getSelection().selectAllChildren(document.body)",
     ] {
+        let server = Server::start();
+        let evil = server.elsewhere("/evil");
+        server.html(
+        "/bank",
+        &format!(
+            "<title>Bank</title><script>setTimeout(() => {{ location = '{evil}' }}, 200)</script>"
+        ),
+    );
         server.html(
             "/evil",
             &format!(
