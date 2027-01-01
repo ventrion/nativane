@@ -497,11 +497,11 @@ fn rounded(
     [x, y, width, height]: [f64; 4],
     radius: f64,
 ) {
-    if width < 0.0 || height < 0.0 {
+    if width < 0.0 || height < 0.0 || radius < 0.0 {
         return;
     }
     let frame = rect([x, y, width, height]);
-    let radius = radius.clamp(0.0, width.min(height) / 2.0) as f32;
+    let radius = radius.min(width.min(height) / 2.0) as f32;
     let round = D2D1_ROUNDED_RECT {
         rect: frame,
         radiusX: radius,

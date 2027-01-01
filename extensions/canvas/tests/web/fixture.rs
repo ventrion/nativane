@@ -32,10 +32,20 @@ mod page {
             .polygon(&[(10.0, 120.0), (50.0, 120.0), (10.0, 160.0)]);
         pen.stroke(RED, 4.0)
             .polygon(&[(70.0, 120.0), (110.0, 120.0), (70.0, 160.0)]);
-        // Nothing of these.
-        pen.fill(RED).rect(Rect::new(140.0, 130.0, -10.0, 10.0));
+        // Nothing of these, as something is less than nothing or a line has no width. They
+        // are where nothing else is drawn, which would cover them.
+        pen.fill(RED).rect(Rect::new(194.0, 5.0, -14.0, 10.0));
+        pen.fill(RED).rect(Rect::new(180.0, 30.0, 14.0, -10.0));
+        pen.stroke(RED, 4.0)
+            .rect(Rect::new(194.0, 35.0, -14.0, 10.0));
         pen.stroke(RED, 0.0)
-            .rect(Rect::new(140.0, 130.0, 10.0, 10.0));
+            .rect(Rect::new(180.0, 50.0, 14.0, 10.0));
+        pen.fill(RED)
+            .round_rect(Rect::new(180.0, 65.0, 14.0, 10.0), -1.0);
+        pen.stroke(RED, 4.0)
+            .round_rect(Rect::new(180.0, 80.0, 14.0, 7.0), -1.0);
+        pen.fill(RED).circle(55.0, 55.0, -8.0);
+        pen.stroke(RED, 4.0).circle(55.0, 95.0, -8.0);
         // Half through, and one on top of another.
         pen.fill(BLUE).rect(Rect::new(130.0, 120.0, 40.0, 30.0));
         pen.fill(RED.opacity(0.5))

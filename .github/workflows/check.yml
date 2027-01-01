@@ -69,6 +69,8 @@ jobs:
       - run: scripts/check.sh gtk
         env:
           NATIVANE_GTK_CACHE_DIR: ${{ runner.temp }}/gtk-cache
+          # The last step ran into the 1200 s of the script, within the 30 minutes of the job.
+          NATIVANE_CHECK_TIMEOUT: "1700"
 
   web:
     if: contains(fromJSON('["all", "web"]'), inputs.part) || github.event.label.name == 'run-ci'
@@ -276,14 +278,15 @@ jobs:
       matrix:
         os: [macos-15, macos-26]
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 40
+    timeout-minutes: 45
     env:
       CARGO_INCREMENTAL: "0"
       # The runner of macOS 15 can be given a screen with two pixels for a point.
       # On that of macOS 26 the screen does not come.
       NATIVANE_TEST_VIRTUAL_SCREEN: ${{ matrix.os == 'macos-15' && '1' || '' }}
-      # Without a cache the script has to build everything first.
-      NATIVANE_CHECK_TIMEOUT: "2100"
+      # Without a cache the script has to build everything first, and macOS 26 has needed
+      # more than 1900 s of it.
+      NATIVANE_CHECK_TIMEOUT: "2500"
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

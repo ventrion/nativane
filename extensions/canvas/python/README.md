@@ -40,8 +40,6 @@ def draw(pen: Pen, months: list[Month]) -> None:
         pen.fill(Color.TEXT).text(bar.x, 94, month.name)
 
 
-
-
 def words(months: list[Month], chosen: str) -> str:
     return next((month.words() for month in months if month.name == chosen), "")
 
