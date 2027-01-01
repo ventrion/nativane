@@ -210,7 +210,7 @@ impl Coverage {
     }
 
     pub(crate) fn action(&mut self, kind: &str, action: ActionKind) {
-        let name = action_name(action);
+        let name = action.name();
         // The same for every kind.
         self.0.insert(match action {
             ActionKind::ScrollTo => format!("action {name}"),
@@ -248,20 +248,6 @@ impl Coverage {
     /// Whether this property, such as `Label.text`, is covered.
     pub fn has_property(&self, name: &str) -> bool {
         self.0.contains(&format!("property {name}"))
-    }
-}
-
-/// As the protocol writes it.
-pub(crate) fn action_name(action: ActionKind) -> &'static str {
-    match action {
-        ActionKind::Click => "click",
-        ActionKind::SetValue => "set_value",
-        ActionKind::Toggle => "toggle",
-        ActionKind::Submit => "submit",
-        ActionKind::Focus => "focus",
-        ActionKind::ScrollTo => "scroll_to",
-        ActionKind::Close => "close",
-        ActionKind::Resize => "resize",
     }
 }
 

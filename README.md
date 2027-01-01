@@ -50,12 +50,12 @@ What takes time, a download for example, runs in a thread of its own and sends i
 - No tooltips, timers, drag and drop or notifications, and only texts on the clipboard. No way to read or set how far a ScrollView is scrolled, only to scroll to a node.
 - No styling of controls: no fonts, colors or borders of your own. Controls look as the platform draws them; what you draw yourself goes on a canvas.
 - The browser has only Rust, and shows no Menus, context menus or dialogs for files (Rust can ask for both): it runs without them, so give what matters a Button too.
-- The browser view does not run on Windows or in the browser, and has no packages yet.
+- The browser view does not run on Windows or in the browser, and has no packages yet: they are made and tried for Linux and macOS, and the next release publishes them.
 - C++ packages are not in the registries of vcpkg and Conan: the repository has [recipes for both](https://nativane.dev/docs/install-cpp/), and each release an archive.
 
 **Next:**
 
-- Keys and the pointer in the inspection, so that an agent can try a control that you have written.
+- Keys and the pointer of an agent for a control that you have written, which GTK4 has already, on Windows and macOS.
 - Names of Columns and Rows for screen readers on Windows and macOS.
 - The texts of menu entries such as Copy and Quit in the language of the user, with GTK4.
 

@@ -4,8 +4,8 @@ use std::ops::Range;
 use std::sync::Arc;
 
 use crate::{
-    Capability, CopyRequest, EventKind, ImageFileError, Insets, ListRows, NodeId, PasteRequest,
-    PropertyId, Rect, Size, TableRows, Value, WidgetKind,
+    Capability, CopyRequest, EventKind, Given, ImageFileError, InputRequest, Insets, ListRows,
+    NodeId, PasteRequest, PropertyId, Rect, Size, TableRows, Value, WidgetKind,
 };
 
 /// Mirrors the core's tree onto one platform's controls.
@@ -230,6 +230,24 @@ pub trait Backend {
     /// for that, and with [`Action::ScrollTo`] before another action, so that the
     /// user could reach the node.
     fn perform(&mut self, node: NodeId, action: &Action) -> Result<(), ActionError>;
+
+    /// Gives the widget in a NativeHost the pointer or keys of a user, as events of the
+    /// platform. They must take the way that those of a user take in this program, and never
+    /// call a handler instead. That takes several turns of the loop, so this only begins with
+    /// it, and the request is [answered](InputRequest::answer) when it is over. Requests are
+    /// carried out one after the other.
+    ///
+    /// Nothing may leave the program, and the pointer and the keyboard of the person at the
+    /// computer stay as they are. Before each step the backend asks the platform what is at
+    /// the place, and before each key what has the focus, and goes on only if that is the
+    /// widget in the host or in it; but a move with a button pressed may leave it while it
+    /// holds the pointer. Nothing stays pressed, whatever ends the input.
+    ///
+    /// The core has checked the same as for [`perform`](Self::perform), that something is in
+    /// the host, and that the first place is in it. A backend without the capability
+    /// `host_input` answers [`NotPossible`](ActionError::NotPossible), with what to do
+    /// instead.
+    fn input(&mut self, node: NodeId, request: InputRequest);
 
     /// Puts a text on the clipboard of the platform, in place of what is there, also if it
     /// is empty. Line breaks are written as the platform has them.
@@ -719,9 +737,26 @@ pub enum ActionError {
     /// The control has no such operation.
     #[error("the control does not support this action")]
     Unsupported,
+    /// The platform cannot do it, or must not. For the backend to return, with the reason and
+    /// what to do instead.
+    #[error("{0}")]
+    NotPossible(String),
+    /// Something else is in front of the widget of a NativeHost at this place. For the backend
+    /// to return.
+    #[error("{0}")]
+    Behind(String),
     /// Anything else. For the backend to return.
     #[error("{0}")]
     Failed(String),
+    /// The widget in a NativeHost has got a part of the input, and the rest was refused.
+    /// Whoever asks again should not ask for that part.
+    #[error("{given}: {error}")]
+    Partly {
+        /// How much it has got.
+        given: Given,
+        /// Why it has not got the rest.
+        error: Box<ActionError>,
+    },
 }
 
 /// A picture as a PNG file.

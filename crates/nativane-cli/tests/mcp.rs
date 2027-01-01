@@ -24,7 +24,7 @@ use support::{App, FakeApp, Place};
 const PATIENCE: Duration = Duration::from_secs(60);
 
 /// The list of the tools is in the context of every conversation.
-const LIST_BUDGET: usize = 3000;
+const LIST_BUDGET: usize = 3500;
 
 struct Agent(RunningService<RoleClient, ()>);
 

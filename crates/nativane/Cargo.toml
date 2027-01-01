@@ -36,7 +36,12 @@ appkit = ["dep:nativane-appkit"]
 headless = ["dep:nativane-headless"]
 # Lets another program inspect the application if it is started with
 # NATIVANE_INSPECT=1.
-inspect = ["dep:nativane-inspect", "dep:js-sys", "dep:wasm-bindgen"]
+inspect = [
+    "dep:nativane-inspect",
+    "dep:js-sys",
+    "dep:wasm-bindgen",
+    "nativane-gtk?/host-input",
+]
 
 [[test]]
 name = "interface"
@@ -119,6 +124,12 @@ path = "../../docs/guides/check/guide_check_first.rs"
 [[test]]
 name = "own_control"
 harness = false
+
+[[test]]
+name = "input_that_ends"
+harness = false
+# It has an effect with GTK only.
+required-features = ["gtk", "inspect"]
 
 [[example]]
 name = "guide_own_control"
