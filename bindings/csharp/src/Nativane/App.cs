@@ -189,6 +189,10 @@ public sealed unsafe class App(string id)
         {
             throw new NativaneException(starter, $"the id {e.Message}");
         }
+        catch (Exception e) when (Loading.HasFailed(e))
+        {
+            throw new NativaneException(starter, Loading.OfNativane(e), inner: e);
+        }
         Check(app == 0 ? Native.nva_last_error() : 0, starter);
         var ui = new Ui(app, onError) { Starter = starter };
         _ = Native.nva_app_on_error(

@@ -11,7 +11,7 @@ using System.Linq;
 using System.Reflection;
 using Nativane.Tests;
 
-if (args is [var program] && InterruptTests.Runs(program))
+if (args is [var program] && (InterruptTests.Runs(program) || LoadingTests.Runs(program)))
 {
     return Environment.ExitCode;
 }

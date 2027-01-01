@@ -300,8 +300,7 @@ public sealed unsafe class ExtensionInstance
             }
             instance = kind.New();
         }
-        catch (Exception e) when (e is DllNotFoundException or EntryPointNotFoundException
-            or BadImageFormatException)
+        catch (Exception e) when (Loading.HasFailed(e))
         {
             made.Wrong(kind.Library.Unloaded(e));
             return false;

@@ -10,6 +10,7 @@ using System.IO;
 using System.Linq;
 using System.Reflection;
 using System.Runtime.CompilerServices;
+using System.Runtime.InteropServices;
 using System.Runtime.Loader;
 using System.Threading.Tasks;
 using Nativane.Extensions;
@@ -855,7 +856,11 @@ internal static class ExtensionTests
                 "Unserved.new: the library has the version 0.1, and this needs 0.0",
             ],
             errors[..2]);
-        Check.Contains("Unserved.new: the library nativane_nowhere cannot be loaded: ", errors[2]);
+        // A line, and not the places where .NET has looked.
+        Check.Equal(
+            "Unserved.new: the library nativane_nowhere cannot be loaded: there is none "
+                + "beside the program, which runs on " + RuntimeInformation.RuntimeIdentifier,
+            errors[2]);
         Check.Equal(3, errors.Length);
     }
 

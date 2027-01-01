@@ -53,7 +53,7 @@ public sealed unsafe class ExtensionLibrary
             : $"the library has the version {Text(found)}, and this needs {Text(needs)}";
     }
 
-    internal string Unloaded(Exception e) => $"the library {name} cannot be loaded: {e.Message}";
+    internal string Unloaded(Exception e) => Loading.OfExtension(e, name);
 
     private static string Text(uint version) => $"{version >> 16}.{version & 0xFFFF}";
 }
