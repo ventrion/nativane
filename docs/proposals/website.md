@@ -88,6 +88,7 @@ axe-core (MPL 2.0) is a tool for the check and not part of the site.
 - **Astro** with static output and components of our own, in `site/`. No framework for the browser: the few scripts (choice of the language, the seams or the tree on the home page, the start of the live program) are plain modules.
 - **The content is read in Astro's collections** with a schema for each, so a field that is missing is an error with the name of the file.
 - **Code is coloured at build time** with Shiki, which Astro brings along, with a theme of our own from the colours of the design. Nothing of it reaches the browser.
+- **`overrides` in `site/package.json`.** `sharp` is a stub, because the site resizes no picture. For `svgo`, which Astro brings along and which this build does not run, `css-select` and `css-what` are one major version ahead of what it asks for, since 2027-01-01: the versions that it asks for, and the `domutils` under them, have security alerts, and no release of svgo or of Astro 7 had the repaired ones. Both overrides go when svgo asks for such versions itself.
 - **Pagefind** makes the index after the build. The kinds, properties and methods get a weight, so that "sort" finds the TableColumn before an essay.
 - **Dark and light** follow the system. There is no switch: one more state to test, for something that the browser can do.
 - **Without scripts** all pages can be read. All four languages are then shown one below the other.
