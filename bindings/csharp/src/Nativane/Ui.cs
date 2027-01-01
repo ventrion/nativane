@@ -3,6 +3,7 @@ using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Runtime.CompilerServices;
 using System.Threading;
+using System.Threading.Tasks;
 
 namespace Nativane;
 
@@ -35,6 +36,10 @@ public sealed unsafe partial class Ui
 
     internal volatile bool Ended;
 
+    // The last one of those that run after the end, which each wait for the one before.
+    private readonly TaskCompletionSource end = new();
+    private Task last;
+
     // The functions that compute a signal and are running, the innermost on top.
     internal readonly Stack<Computed> Computations = new();
 
@@ -42,7 +47,11 @@ public sealed unsafe partial class Ui
     {
         Handle = app;
         this.onError = onError;
+        last = end.Task;
+        Context = new Context(this);
     }
+
+    internal Context Context { get; }
 
     /// <summary>The <c>nva_app</c> of the C ABI, for tools and tests. An application does not
     /// need it.</summary>
@@ -54,6 +63,8 @@ public sealed unsafe partial class Ui
 
     // Whether a function is running that only computes.
     internal bool IsComputing => Computations.Count > 0;
+
+    internal bool IsBuilt => Volatile.Read(ref errors) is null;
 
     internal bool HasErrors => errors is { Count: > 0 };
 
@@ -81,15 +92,13 @@ public sealed unsafe partial class Ui
     /// <returns>Whether it is on its way, which it is not once the application has ended. If
     /// that ends first, the function does not run.</returns>
     public bool Post(
-        Action task, [CallerFilePath] string file = "", [CallerLineNumber] int line = 0)
-    {
-        if (task is null)
-        {
-            Wrong("Ui.Post", "takes a function, not null", file, line);
-            return !Ended;
-        }
-        return Post(task, "Ui.Post", file, line);
-    }
+        Action task, [CallerFilePath] string file = "", [CallerLineNumber] int line = 0) =>
+        PostAny(task, file, line);
+
+    /// <inheritdoc cref="Post(Action, string, int)"/>
+    public bool Post(
+        Func<Task> task, [CallerFilePath] string file = "", [CallerLineNumber] int line = 0) =>
+        PostAny(task, file, line);
 
     /// <summary>Puts a text on the clipboard, in place of what is there, for a button such as
     /// "Copy link". Text fields copy by themselves.</summary>
@@ -129,7 +138,17 @@ public sealed unsafe partial class Ui
     public void PasteText(
         Action<string> handler,
         [CallerFilePath] string file = "",
-        [CallerLineNumber] int line = 0)
+        [CallerLineNumber] int line = 0) =>
+        PasteAny(handler, file, line);
+
+    /// <inheritdoc cref="PasteText(Action{string}, string, int)"/>
+    public void PasteText(
+        Func<string, Task> handler,
+        [CallerFilePath] string file = "",
+        [CallerLineNumber] int line = 0) =>
+        PasteAny(handler, file, line);
+
+    private void PasteAny(Delegate handler, string file, int line)
     {
         const string method = "Ui.PasteText";
         if (!CanChange(method, file, line))
@@ -156,11 +175,38 @@ public sealed unsafe partial class Ui
     /// </remarks>
     public void Quit() => _ = Native.nva_app_quit(Handle);
 
+    private bool PostAny(Delegate task, string file, int line)
+    {
+        if (task is null)
+        {
+            Wrong("Ui.Post", "takes a function, not null", file, line);
+            return !Ended;
+        }
+        return Post(task, "Ui.Post", file, line);
+    }
+
     // Whether the application has taken the task.
-    internal bool Post(Action task, string method, string file, int line) =>
+    private bool Post(Delegate task, string method, string file, int line) =>
         !Ended && Native.nva_app_post(
             Handle, &Callbacks.Posted,
             Callbacks.Keep(new Held(this, task, method, file, line)), &Callbacks.Release) == 0;
+
+    // Runs what follows an `await` in the next turn, or after the end.
+    internal void Continue(Action function) =>
+        _ = Native.nva_app_post(
+            Handle, &Callbacks.Continued, Callbacks.Keep(new Rest(this, function)),
+            &Callbacks.ReleaseRest);
+
+    // It runs on a thread of the pool, one after the other as before the end.
+    internal void RunAfterEnd(Rest rest)
+    {
+        lock (waiting)
+        {
+            last = last.ContinueWith(
+                _ => rest.CallAfterEnd(), CancellationToken.None, TaskContinuationOptions.None,
+                TaskScheduler.Default);
+        }
+    }
 
     // Called by the finalizers of signals, on their thread: one task releases all.
     internal void ReleaseLater(ulong signal)
@@ -287,6 +333,7 @@ public sealed unsafe partial class Ui
         }
         // Who keeps a signal keeps this, and need not keep what the handler has.
         onError = null;
+        end.SetResult();
     }
 
     // The one place where all errors arrive. It never throws, as it is called where C is on

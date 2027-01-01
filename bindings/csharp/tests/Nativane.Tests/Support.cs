@@ -79,7 +79,17 @@ internal static class Support
 
     // The errors as their method and how far below a line the call is.
     internal static string[] Places(IEnumerable<Exception> errors, int first) =>
-        [.. errors.Cast<NativaneException>().Select(e => $"{e.Method} {e.Line - first}")];
+        [
+            .. errors.Cast<NativaneException>()
+                .Select(e => $"{e.Method} {(e.Line == 0 ? "none" : e.Line - first)}"),
+        ];
+
+    // Such places whose line the binding looks for in the stack, which has none if the program
+    // is compiled ahead of time.
+    internal static string[] OfStack(params string[] places) =>
+        RuntimeFeature.IsDynamicCodeSupported
+            ? places
+            : [.. places.Select(place => $"{place.Split(' ')[0]} none")];
 
     // The line of the call, or one so many below it.
     internal static int Line(int below = 0, [CallerLineNumber] int line = 0) => line + below;
@@ -104,15 +114,25 @@ internal static class Support
         failure?.Throw();
     }
 
-    // What is printed to stderr meanwhile.
-    internal static string Printed(Action run)
+    // What is printed to stderr meanwhile, and until all that is expected is there.
+    internal static string Printed(Action run, params string[] expected)
     {
         var before = Console.Error;
         using var text = new StringWriter();
-        Console.SetError(TextWriter.Synchronized(text));
+        var error = TextWriter.Synchronized(text);
+        Console.SetError(error);
         try
         {
             run();
+            Check.That(SpinWait.SpinUntil(
+                () =>
+                {
+                    lock (error)
+                    {
+                        return expected.All(text.ToString().Contains);
+                    }
+                },
+                10_000));
         }
         finally
         {

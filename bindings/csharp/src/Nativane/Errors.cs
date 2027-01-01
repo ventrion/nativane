@@ -64,7 +64,7 @@ public sealed class NativaneException : Exception
                 // There is none without the file with the symbols, for some calls of a program
                 // that is optimized, and if it is compiled ahead of time. That of a caller
                 // further up would be wrong.
-                return frame.GetFileName() is { } file ? (file, frame.GetFileLineNumber()) : ("", 0);
+                return (frame.GetFileName() ?? "", frame.GetFileLineNumber());
             }
             if (method.DeclaringTypeName == typeof(Callbacks).FullName)
             {

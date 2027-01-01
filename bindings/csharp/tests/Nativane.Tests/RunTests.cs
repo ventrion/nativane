@@ -131,7 +131,8 @@ internal static class RunTests
         Check.Equal(
             "App.Run: the id takes a text, not null", Reason(null!, ui => ui.Window()));
         Check.Throws<ArgumentNullException>(() => new App(Id).Run((Action<Ui>)null!));
-        Check.Throws<ArgumentNullException>(() => new App(Id).OnError(null!));
+        Check.Throws<ArgumentNullException>(
+            () => new App(Id).OnError((Action<NativaneException>)null!));
     }
 
     public static void Nothing_of_an_application_that_has_ended_goes_into_another_one()
@@ -181,6 +182,9 @@ internal static class RunTests
         }
 
         static string[] Expected() =>
-            ["Label.Text 0", "Label.Text 1", "Column.Child 2", "Signal.Combine 3", "Signal.Combine 4"];
+        [
+            "Label.Text 0", "Label.Text 1", "Column.Child 2", "Signal.Combine 3",
+            "Signal.Combine 4",
+        ];
     }
 }

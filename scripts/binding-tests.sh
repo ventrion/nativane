@@ -276,6 +276,12 @@ test_csharp() {
     cp "$library" "$tests"
     run 60 dotnet "$tests/Nativane.Tests.dll"
 
+    # The same again, compiled ahead of time, which has to do without a warning. It needs Clang.
+    dotnet publish --artifacts-path "$build" -p:PublishAot=true -o "$tests-aot" \
+        bindings/csharp/tests/Nativane.Tests
+    cp "$library" "$tests-aot"
+    run 60 "$tests-aot/Nativane.Tests"
+
     # What must not compile has the errors that its lines say, and no others.
     if dotnet build --artifacts-path "$build" "$refused" >"$out/refused.log"; then
         echo "error: $refused compiles" >&2

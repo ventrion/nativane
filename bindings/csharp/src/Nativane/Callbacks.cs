@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Runtime.InteropServices;
+using System.Threading;
 using System.Threading.Tasks;
 
 namespace Nativane;
@@ -76,6 +77,17 @@ internal static unsafe class Callbacks
 
     [UnmanagedCallersOnly]
     internal static void Posted(void* data) => Run<Held>(data, held => held.Call());
+
+    [UnmanagedCallersOnly]
+    internal static void Continued(void* data) => Run<Rest>(data, rest => rest.Call());
+
+    [UnmanagedCallersOnly]
+    internal static void ReleaseRest(void* data)
+    {
+        var rest = (Rest)Target(data)!;
+        GCHandle.FromIntPtr((nint)data).Free();
+        rest.Released();
+    }
 
     [UnmanagedCallersOnly]
     internal static void Value(void* data, ulong to) =>
@@ -159,16 +171,59 @@ internal sealed class Held(Ui ui, Delegate function, string method, string file,
         }
     }
 
-    // Tells of the exception of an `async` function, also that of a task that was cancelled.
+    // Tells of the exception of an `async` function, also that of a task that was cancelled: a
+    // download whose time is over is. It goes on where the handlers run.
     private async Task Watch(Task task)
     {
         try
         {
-            await task.ConfigureAwait(false);
+            await task;
         }
         catch (Exception e)
         {
             Failed(e);
+        }
+    }
+}
+
+// What follows an `await`. Unlike a posted function it also runs if the application ends first,
+// as it may have a file to close. .NET does not say whose it is, and only the exception of an
+// `async void` method arrives here.
+internal sealed class Rest(Ui ui, Action function) : Given(ui, "App.Run", "", -1)
+{
+    private readonly Ui ui = ui;
+    private bool hasBegun;
+
+    internal void Call()
+    {
+        hasBegun = true;
+        function();
+    }
+
+    // The library is done with it.
+    internal void Released()
+    {
+        if (!hasBegun)
+        {
+            ui.RunAfterEnd(this);
+        }
+    }
+
+    internal void CallAfterEnd()
+    {
+        // What it awaits comes back to the others.
+        SynchronizationContext.SetSynchronizationContext(ui.Context);
+        try
+        {
+            Call();
+        }
+        catch (Exception e)
+        {
+            Failed(e);
+        }
+        finally
+        {
+            SynchronizationContext.SetSynchronizationContext(null);
         }
     }
 }

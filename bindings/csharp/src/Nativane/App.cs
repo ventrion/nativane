@@ -1,5 +1,6 @@
 using System;
 using System.ComponentModel;
+using System.Threading;
 using System.Threading.Tasks;
 
 namespace Nativane;
@@ -30,12 +31,32 @@ public sealed unsafe class App(string id)
         return this;
     }
 
+    /// <summary>Not for use: an <c>async</c> function cannot handle the errors.</summary>
+    /// <param name="handler">The function.</param>
+    /// <returns>Nothing.</returns>
+    [EditorBrowsable(EditorBrowsableState.Never)]
+    [Obsolete(
+        "the function that handles errors cannot be async, as nobody would handle its own: start "
+        + "what takes time with Ui.Post", true)]
+    public App OnError(Func<NativaneException, Task> handler) => throw new NotSupportedException();
+
     /// <summary>Builds the interface, shows it and returns when the last window has closed, or
     /// after <see cref="Ui.Quit"/>.</summary>
     /// <remarks>
     /// An exception of <paramref name="build"/> comes out as it is, unless there were wrong
     /// calls as well. Each call runs a new application. In a handler, or in another function
     /// that an application runs, it is an error.
+    /// <para>A handler may be <c>async</c>. What follows an <c>await</c> runs on the thread of the
+    /// application, unless <c>ConfigureAwait(false)</c> says otherwise. So <c>Wait()</c> and
+    /// <c>Result</c> of such a task wait for ever in a handler: use <c>await</c>. If the
+    /// application has ended meanwhile, the rest runs on a thread of the pool, where calls do
+    /// nothing and exceptions are printed.</para>
+    /// <para>It may be called on any thread, but on macOS only on the first one of the process.
+    /// An <c>await</c> in <c>Main</c> leaves that: load in a handler, or wait with
+    /// <c>GetAwaiter().GetResult()</c>.</para>
+    /// <para>Ctrl-C does what <see cref="Ui.Quit"/> does, and sets the exit code 130 unless there
+    /// is another one. A program that handles it itself, with <c>Console.CancelKeyPress</c> and
+    /// <c>Cancel</c>, decides itself. The second Ctrl-C ends the process.</para>
     /// </remarks>
     /// <param name="build">Builds the interface.</param>
     /// <exception cref="InterfaceException">Calls that build the interface were
@@ -54,8 +75,11 @@ public sealed unsafe class App(string id)
                 + "when that has returned");
         }
         var ui = Make();
+        var before = SynchronizationContext.Current;
         try
         {
+            SynchronizationContext.SetSynchronizationContext(ui.Context);
+            Interrupts.Begin(ui);
             Build(ui, build);
             Check(Native.nva_app_run(ui.Handle));
         }
@@ -64,6 +88,8 @@ public sealed unsafe class App(string id)
             ui.End();
             // Refused if it has run, as it is released then.
             _ = Native.nva_app_destroy(ui.Handle);
+            Interrupts.End(ui);
+            SynchronizationContext.SetSynchronizationContext(before);
         }
     }
 

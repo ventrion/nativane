@@ -29,7 +29,10 @@ internal static class ErrorTests
             row.Children(ui.Label(), null!);
         });
         Check.Lines(
-            ["Column.Gap 0", "Row.Gap 2", "Row.Gap 4", "Select.Options 6", "Row.Children 7"],
+            [
+                "Column.Gap 0", "Row.Gap 2", "Row.Gap 4",
+                .. OfStack("Select.Options 6", "Row.Children 7"),
+            ],
             Places(errors, first));
         var error = (NativaneException)errors[0];
         Check.Equal("property \"gap\" takes numbers >= 0, not -1", error.Reason);
@@ -84,9 +87,9 @@ internal static class ErrorTests
             count.Map((Func<int, int>)null!);
             count.Combine((Signal<int>)null!, (a, b) => a + b);
             count.Combine(count, (Func<int, int, int>)null!);
-            ui.Post(null!);
+            ui.Post((Action)null!);
             ui.CopyText(null!);
-            ui.PasteText(null!);
+            ui.PasteText((Func<string, Task>)null!);
         });
         string[] methods =
         [
@@ -95,7 +98,10 @@ internal static class ErrorTests
             "Column.Children", "Signal.Map", "Signal.Combine", "Signal.Combine", "Ui.Post",
             "Ui.CopyText", "Ui.PasteText",
         ];
-        Check.Lines(methods.Select((method, at) => $"{method} {at}"), Places(errors, first));
+        var places = methods.Select((method, at) => $"{method} {at}").ToArray();
+        // `Options("a", null!)`, which has no room for a line.
+        places[4] = OfStack(places[4])[0];
+        Check.Lines(places, Places(errors, first));
         foreach (var error in errors)
         {
             Check.Contains("not null", error.Message);
@@ -125,14 +131,15 @@ internal static class ErrorTests
             first = Line(1);
             var wrong = count.Map((Func<int, string>)null!);
             var thrown = Check.Throws<NativaneException>(() => _ = wrong.Value);
-            none = $"{Without(thrown)}, {thrown.Line - first}";
+            none = Without(thrown);
+            Check.Lines(OfStack("Signal.Value 1"), Places([thrown], first));
             // What is done with it is none.
             var both = wrong.Map(text => text.Length).Combine(count, (a, b) => a + b);
             ui.Label().Text(wrong).Width(both.Map(n => (Length)n));
         });
         Check.Lines(["Signal.Map 0"], Places(errors, first));
         Check.Equal(
-            "Signal.Value: there is no value, as the signal could not be computed, 1", none);
+            "Signal.Value: there is no value, as the signal could not be computed", none);
     }
 
     public static void A_function_that_throws_at_once_leaves_the_map()
@@ -407,7 +414,7 @@ internal static class ErrorTests
         var errors = new List<Exception>();
         var first = 0;
         Run(Given, errors.Add);
-        Check.Lines(["Button.OnClick 0", "Signal.Map 1"], Places(errors, first).Order());
+        Check.Lines(OfStack("Button.OnClick 0", "Signal.Map 1"), Places(errors, first).Order());
 
         IEnumerable Given(Ui ui)
         {
@@ -440,7 +447,7 @@ internal static class ErrorTests
             first = Line(1);
             _ = all.Select(add).ToList();
         });
-        Check.Lines(["Row.Children 0"], Places(errors, first));
+        Check.Lines(OfStack("Row.Children 0"), Places(errors, first));
     }
 
 #line hidden

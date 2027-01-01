@@ -113,16 +113,16 @@ internal static class ThreadTests
         });
         Check.Lines(
             [
-                "State.Set 0", "State.Value 1", "State.Value 2", "Signal.Map 3", "Ui.State 4",
-                "Ui.Label 5", "Button.Text 6", "Button.Text 7", "Button.OnClick 8",
-                "Column.Children 9", "Ui.CopyText 10", "Ui.PasteText 11",
+                "State.Set 0", .. OfStack("State.Value 1", "State.Value 2"), "Signal.Map 3",
+                "Ui.State 4", "Ui.Label 5", "Button.Text 6", "Button.Text 7", "Button.OnClick 8",
+                .. OfStack("Column.Children 9"), "Ui.CopyText 10", "Ui.PasteText 11",
                 "State.Set 0",
             ],
             Places(errors, first));
         foreach (var error in errors)
         {
             Check.Contains(
-                ": this is another thread than that of the application: use Ui.Post (",
+                ": this is another thread than that of the application: use Ui.Post",
                 error.Message);
         }
 

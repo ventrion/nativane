@@ -9,6 +9,9 @@
     <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
   </PropertyGroup>
   <ItemGroup>
+    <!-- Compiled ahead of time a program has only what it calls, and Program.cs looks for the
+         tests by their names. -->
+    <TrimmerRootAssembly Include="Nativane.Tests" />
     <ProjectReference Include="../../src/Nativane/Nativane.csproj" />
   </ItemGroup>
 </Project>

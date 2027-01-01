@@ -47,6 +47,12 @@ new App("dev.nativane.Refused").Run(ui =>
     ui.Select().Options("A4", "Letter").Options(sizes).Options([.. sizes, "A5"])
         .OnChange(async size => await Task.Delay(size.Length));
     ui.Button().OnClick(Save).OnClick(SaveLater).OnClick(ui.Quit).OnClick(() => count.Value++);
+    ui.Post(Save);
+    ui.Post(SaveLater);
+    ui.Post(async () => await Task.Yield());
+    ui.Post(() => count.Value++);
+    ui.PasteText(name.Set);
+    ui.PasteText(async text => await Task.Delay(text.Length));
     ui.Column().Width(12).Height(Length.Auto).Padding(new Insets(Top: 4, Left: 2))
         .Children(ui.Label(), ui.Button(), ui.Row());
     ui.Table().Children(ui.TableColumn().Text("a"));
@@ -59,5 +65,6 @@ new App("dev.nativane.Refused").Run(ui =>
     static async Task SaveLater() => await Task.Yield();
 });
 
-// Nor the one that builds the interface.
+// Nor the one that builds the interface, or handles the errors.
 new App("dev.nativane.Refused").Run(async ui => { await Task.Yield(); ui.Window(); }); // wrong: CS0619
+new App("dev.nativane.Refused").OnError(async error => await Task.Yield()); // wrong: CS0619
