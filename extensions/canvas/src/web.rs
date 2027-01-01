@@ -15,7 +15,7 @@ use std::rc::{Rc, Weak};
 use js_sys::Array;
 use wasm_bindgen::prelude::*;
 use web_sys::{
-    CanvasRenderingContext2d, Document, Element, Event, EventTarget, FocusOptions,
+    CanvasRenderingContext2d, Document, DomRect, Element, Event, EventTarget, FocusOptions,
     HtmlCanvasElement, HtmlElement, KeyboardEvent, MediaQueryList, MutationObserver,
     MutationObserverInit, PointerEvent, ResizeObserver, ResizeObserverEntry, ShadowRoot,
     ShadowRootInit, ShadowRootMode, TransitionEvent, Window,
@@ -819,13 +819,35 @@ impl Inner {
         }
     }
 
+    /// How much larger than its layout has it CSS `zoom` or `transform` show the canvas,
+    /// across and down, as the List of `nativane-web` asks for its own.
+    fn scale(&self, shown: &DomRect) -> (f64, f64) {
+        let style = self.window.get_computed_style(&self.root).ok().flatten();
+        // With all decimals, as `offsetWidth` has none.
+        let by = |property: &str, shown: f64| {
+            let value = style
+                .as_ref()
+                .and_then(|style| style.get_property_value(property).ok());
+            let laid_out = value.and_then(|value| value.strip_suffix("px")?.parse::<f64>().ok());
+            match laid_out {
+                Some(laid_out) if laid_out > 0.0 && shown > 0.0 => shown / laid_out,
+                _ => 1.0,
+            }
+        };
+        (by("width", shown.width()), by("height", shown.height()))
+    }
+
     /// The uppermost part under the pointer, which may be beyond the canvas while its button
     /// is held. There is none then.
     fn part_at(&self, event: &PointerEvent) -> Option<(usize, String)> {
+        // The pointer is in the pixels of the screen, and the frames of the parts are in
+        // those of the layout.
         let room = self.root.get_bounding_client_rect();
-        let x = f64::from(event.client_x()) - room.left();
-        let y = f64::from(event.client_y()) - room.top();
-        if !(0.0..room.width()).contains(&x) || !(0.0..room.height()).contains(&y) {
+        let (across, down) = self.scale(&room);
+        let x = (f64::from(event.client_x()) - room.left()) / across;
+        let y = (f64::from(event.client_y()) - room.top()) / down;
+        let is_within = |place: f64, length: f64| (0.0..length).contains(&place);
+        if !is_within(x, room.width() / across) || !is_within(y, room.height() / down) {
             return None;
         }
         let parts = self.parts.borrow();

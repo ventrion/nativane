@@ -339,6 +339,48 @@ test('a click chooses the upper part, and nothing beyond the canvas', async ({ p
   await expect(words(page)).toHaveText('chosen c');
 });
 
+// A transform shows the canvas larger than its layout has it, and the pointer is where the
+// screen has it.
+for (const [where, selector] of [['around', 'body'], ['on', 'nativane-app > div[slot]']]) {
+  test(`with a scale ${where} the canvas the parts are where they are seen`, async ({ page }) => {
+    const style = `${selector} { transform: scale(2); transform-origin: 0 0 }`;
+    await start(page, 'parts', { style });
+    const room = await widget(page).boundingBox();
+    expect([room.width, room.height]).toEqual([400, 120]);
+    // The places in the drawing, which are shown twice as large.
+    const click = (x, y, to) => mouse(page, 2 * x, 2 * y, to && [2 * to[0], 2 * to[1]]);
+    await click(20, 30);
+    await expect(words(page)).toHaveText('chosen a');
+    await click(55, 30);
+    await expect(words(page)).toHaveText('chosen b');
+    await click(185, 30);
+    await expect(words(page)).toHaveText('chosen c');
+    // The third part sticks out to the right of the canvas, which is 200 wide.
+    await click(20, 30);
+    await click(210, 30);
+    await click(185, 30, [210, 30]);
+    await frames(page);
+    await expect(words(page)).toHaveText('chosen a');
+    // The box of a part ends at the edge, also as large as it is shown.
+    const box = await radio(page, 'c').boundingBox();
+    expect([box.x - room.x, box.y - room.y, box.width, box.height]).toEqual([340, 20, 60, 80]);
+    const beside = async () => {
+      const shot = await picture(page, 40);
+      // Stretched pixels of the part bleed into the one before its edge.
+      return [[330, 338], [402, 412]].map(([from, to]) =>
+        Array.from({ length: to - from }, (_, at) => shot.at(from + at + 0.5, 60))
+          .some((p) => p.some((part) => part < 240)));
+    };
+    await click(185, 30);
+    await expect(words(page)).toHaveText('chosen c');
+    expect(await beside()).toEqual([false, false]);
+    await page.keyboard.press('ArrowRight');
+    await page.keyboard.press('ArrowLeft');
+    await expect(radio(page, 'c')).toBeFocused();
+    await expect.poll(beside).toEqual([true, true]);
+  });
+}
+
 test('a click counts for the name that was pressed', async ({ page }) => {
   await start(page, 'parts');
   await mouse(page, 20, 30, [185, 30]);
