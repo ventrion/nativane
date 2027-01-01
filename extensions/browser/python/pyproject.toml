@@ -1,0 +1,28 @@
+[build-system]
+requires = ["hatchling==1.28.0"]
+build-backend = "hatchling.build"
+
+[project]
+name = "nativane-browser"
+version = "0.2.0"
+description = "A browser view: pages of the web, or HTML of the application, in an extension of Nativane"
+license = "Apache-2.0"
+readme = "README.md"
+requires-python = ">=3.11"
+dependencies = ["nativane~=0.2.0"]
+classifiers = [
+    "Development Status :: 3 - Alpha",
+    "Operating System :: MacOS :: MacOS X",
+    "Operating System :: POSIX :: Linux",
+    "Programming Language :: Python :: 3",
+    "Topic :: Software Development :: User Interfaces",
+    "Typing :: Typed",
+]
+
+[project.urls]
+Homepage = "https://nativane.dev/docs/browser/"
+Source = "https://github.com/ventrion/nativane"
+
+# scripts/release/extension.sh puts the library next to the package.
+[tool.hatch.build.targets.wheel]
+packages = ["src/nativane_browser"]

@@ -18,7 +18,7 @@ cd "$(dirname "${BASH_SOURCE[0]}")/../.."
 
 # Each after those that it needs, also for its tests.
 crates=(nativane-core nativane-headless nativane-inspect nativane-gtk nativane-web
-    nativane-win32 nativane-appkit nativane nativane-cli nativane-canvas)
+    nativane-win32 nativane-appkit nativane nativane-cli nativane-canvas nativane-browser)
 
 usage() {
     echo "usage: scripts/release/crates.sh check [crate...] | publish" >&2
