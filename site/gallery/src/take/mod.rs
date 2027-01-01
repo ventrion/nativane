@@ -441,33 +441,52 @@ fn update(new: &Path, directory: &Path) -> Result<()> {
     // `gallery.json` says what is there: the lists of the platforms may be older
     // than it, or missing, as in the branch `site-media`.
     for platform in PLATFORMS {
-        let (taken, mut list) = (of_platform(&from, platform), of_platform(&all, platform));
-        let (pictures, missing) = (entries(&taken, "pictures"), entries(&taken, "missing"));
-        let is_new = |old: &Value| pictures.iter().any(|one| one["file"] == old["file"]);
-        let has = |list: &[Value], one: &Value| {
-            let place = ["kind", "state"];
-            list.iter()
-                .any(|other| place.iter().all(|key| one[*key] == other[*key]))
-        };
-        let mut shown = entries(&list, "pictures");
-        shown.retain(|old| !is_new(old));
-        shown.extend(pictures.iter().cloned());
-        let mut absent = entries(&list, "missing");
-        absent.extend(missing);
-        let mut kept: Vec<Value> = Vec::new();
-        for one in absent {
-            if !has(&shown, &one) && !has(&kept, &one) {
-                kept.push(one);
-            }
-        }
-        list["pictures"] = shown.into();
-        list["missing"] = kept.into();
-        if !entries(&list, "pictures").is_empty() {
+        let list = joined(&of_platform(&all, platform), &of_platform(&from, platform));
+        if !is_empty(&list) {
             write_json(&directory.join(format!("gallery.{platform}.json")), &list)?;
         }
     }
     println!("{} new", entries(&from, "pictures").len());
     merge(directory)
+}
+
+/// The list of a platform after a run that gave `new`: what the run tells of a
+/// picture takes the place of what was told before, and the rest stays.
+fn joined(old: &Value, new: &Value) -> Value {
+    let has = |list: &[Value], one: &Value, keys: &[&str]| {
+        let is_same = |other: &Value| keys.iter().all(|key| one[*key] == other[*key]);
+        list.iter().any(is_same)
+    };
+    let taken = entries(new, "pictures");
+    let mut pictures = entries(old, "pictures");
+    pictures.retain(|one| !has(&taken, one, &["file"]));
+    pictures.extend(taken.iter().cloned());
+
+    // A picture that is there needs no reason: some come from another machine than
+    // that of the run, such as the dialogs of macOS.
+    let shot = ["kind", "state"];
+    let reasons = entries(new, "missing");
+    let mut missing = entries(old, "missing");
+    missing.retain(|one| !has(&reasons, one, &shot));
+    missing.extend(reasons);
+    missing.retain(|one| !has(&pictures, one, &shot));
+
+    let failures = entries(new, "failed");
+    let mut failed = entries(old, "failed");
+    failed.retain(|one| {
+        let file = file_of(one);
+        !taken.iter().any(|picture| picture["file"] == *file)
+            && !failures.iter().any(|other| file_of(other) == file)
+    });
+    failed.extend(failures);
+    json!({ "pictures": pictures, "missing": missing, "failed": failed })
+}
+
+/// Whether a list tells of nothing: no picture, no reason and no failure.
+fn is_empty(list: &Value) -> bool {
+    ["pictures", "missing", "failed"]
+        .iter()
+        .all(|key| entries(list, key).is_empty())
 }
 
 /// One `gallery.json` of the lists of the platforms. Of a platform without a list
@@ -478,14 +497,15 @@ fn merge(directory: &Path) -> Result<()> {
     let mut platforms = Vec::new();
     for platform in PLATFORMS {
         let file = directory.join(format!("gallery.{platform}.json"));
-        let list: Value = match (std::fs::read_to_string(&file), &before) {
-            (Ok(text), _) => serde_json::from_str(&text)?,
-            (Err(_), Some(before)) => of_platform(before, platform),
-            (Err(_), None) => Value::Null,
+        let list = match (read_json(&file)?, &before) {
+            (Some(list), _) => list,
+            (None, Some(before)) => of_platform(before, platform),
+            (None, None) => Value::Null,
         };
-        // A run in which all have failed is told of too.
-        if entries(&list, "pictures").is_empty() && entries(&list, "failed").is_empty() {
+        if entries(&list, "pictures").is_empty() {
             println!("no pictures of {platform}");
+        }
+        if is_empty(&list) {
             continue;
         }
         pictures.append(&mut entries(&list, "pictures"));
@@ -504,7 +524,13 @@ fn merge(directory: &Path) -> Result<()> {
 
 /// The `gallery.json` of a directory, if it has one.
 fn gallery(directory: &Path) -> Result<Option<Value>> {
-    match std::fs::read_to_string(directory.join("gallery.json")) {
+    read_json(&directory.join("gallery.json"))
+}
+
+/// What is in a file, if it is there. One that cannot be read is an error, or its
+/// pictures would be taken for lost.
+fn read_json(file: &Path) -> Result<Option<Value>> {
+    match std::fs::read_to_string(file) {
         Ok(text) => Ok(Some(serde_json::from_str(&text)?)),
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(None),
         Err(error) => Err(error.into()),
@@ -515,6 +541,12 @@ fn entries(list: &Value, key: &str) -> Vec<Value> {
     list[key].as_array().cloned().unwrap_or_default()
 }
 
+/// The file that a failure is about: a failure is a text that begins with it.
+fn file_of(failure: &Value) -> &str {
+    let text = failure.as_str().unwrap_or_default();
+    text.split_once(": ").map_or(text, |(file, _)| file)
+}
+
 /// The part of a `gallery.json` that is the list of one platform.
 fn of_platform(all: &Value, platform: &str) -> Value {
     let of = |key| {
@@ -522,12 +554,8 @@ fn of_platform(all: &Value, platform: &str) -> Value {
         list.retain(|one| one["platform"] == platform);
         list
     };
-    // A failure is a text, which begins with the file.
     let mut failed = entries(all, "failed");
-    failed.retain(|one| {
-        let text = one.as_str().unwrap_or_default();
-        text.starts_with(&format!("{platform}/"))
-    });
+    failed.retain(|one| file_of(one).starts_with(&format!("{platform}/")));
     json!({ "pictures": of("pictures"), "missing": of("missing"), "failed": failed })
 }
 
