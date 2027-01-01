@@ -161,7 +161,7 @@ static void what_cannot_be_hosted_is_refused(void)
     CHECK(make(NULL, 10, 10) == NULL && nva_last_error() == NVA_ERROR_VALUE);
     CHECK(at.refused == 14);
 
-    CHECK_REFUSED(nva_app_run(at.app), NVA_ERROR_INTERFACE);
+    CHECK_REFUSED(test_run(at.app), NVA_ERROR_INTERFACE);
     CHECK(make("Static", 10, 10) == NULL && nva_last_error() == NVA_ERROR_ENDED);
 }
 
@@ -272,7 +272,7 @@ static LRESULT CALLBACK procedure(HWND window, UINT message, WPARAM word, LPARAM
         CHECK(nva_source_changed(at.source) == NVA_OK);
         at.number++;
         CHECK_REFUSED(nva_app_destroy(at.app), NVA_ERROR_STATE);
-        CHECK_REFUSED(nva_app_run(at.app), NVA_ERROR_STATE);
+        CHECK_REFUSED(test_run(at.app), NVA_ERROR_STATE);
         /* There is no callback that this could be about. */
         CHECK_REFUSED(nva_callback_fail("", 0), NVA_ERROR_STATE);
         /* It is in its own procedure. */

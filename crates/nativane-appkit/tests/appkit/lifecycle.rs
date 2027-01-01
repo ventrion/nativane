@@ -2,8 +2,8 @@
 
 use std::cell::Cell;
 use std::rc::Rc;
-use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use nativane_appkit::objc2_app_kit::{
@@ -33,6 +33,10 @@ crate::tests![
     a_flood_of_posted_work_holds_up_neither_input_nor_drawing,
     a_request_of_another_thread_wakes_the_loop,
     who_stops_the_loop_closes_the_windows,
+    who_stops_the_loop_in_a_handler_closes_the_windows,
+    a_step_ends_in_time_after_a_loop_in_a_handler,
+    a_step_ends_in_time_after_a_loop_in_a_timer,
+    no_event_is_left_when_the_loop_has_ended,
     what_holds_only_for_a_moment_does_not_end_the_application,
     a_panic_in_a_handler_leaves_run,
     a_foreign_loop_runs_the_turns,
@@ -49,6 +53,10 @@ crate::tests![
 /// The functions that need a process of their own.
 pub const CHILDREN: &[crate::support::Test] = &[
     ("quit_without_a_window", quit_without_a_window),
+    (
+        "quit_without_a_window_in_steps",
+        quit_without_a_window_in_steps,
+    ),
     ("quit_with_an_unopened_dialog", quit_with_an_unopened_dialog),
     ("come_to_the_front", come_to_the_front),
     ("use_the_edit_menu", crate::text_input::use_the_edit_menu),
@@ -103,7 +111,7 @@ fn the_user_asks_to_close() {
     assert!(native.isVisible());
     handled(ui.app.remove_handler(window, EventKind::CloseRequested));
     ui.app.perform(window, &Action::Close).unwrap();
-    nativane_appkit::run_application(&ui.app, &ui.appkit).unwrap();
+    crate::support::run_application(&ui.app, &ui.appkit).unwrap();
     assert!(ui.app.is_finished() && !native.isVisible());
 }
 
@@ -128,7 +136,7 @@ fn quit_in_the_menu_asks_every_window() {
     assert_eq!(asked.get(), 1);
     handled(ui.app.remove_handler(windows[1], EventKind::CloseRequested));
     press_in_menu(NSEventModifierFlags::Command, Key("q", 12));
-    nativane_appkit::run_application(&ui.app, &ui.appkit).unwrap();
+    crate::support::run_application(&ui.app, &ui.appkit).unwrap();
     assert!(ui.app.is_finished());
 }
 
@@ -292,7 +300,7 @@ fn a_request_of_another_thread_wakes_the_loop() {
         }
         poster.post(move |app| handled(app.close(window))).unwrap();
     });
-    nativane_appkit::run_application(&app, &appkit).unwrap();
+    crate::support::run_application(&app, &appkit).unwrap();
     other.join().unwrap();
 }
 
@@ -329,9 +337,146 @@ fn who_stops_the_loop_closes_the_windows() {
         // menus, which asks another process, again and again.
         post_nothing();
     });
-    nativane_appkit::run_application(&ui.app, &ui.appkit).unwrap();
+    crate::support::run_application(&ui.app, &ui.appkit).unwrap();
     timer.invalidate();
     assert_eq!(closed.get(), 1);
+}
+
+/// Also in a turn, after which a step would return anyway, and without an event.
+fn who_stops_the_loop_in_a_handler_closes_the_windows() {
+    let ui = Ui::new();
+    let (window, _) = ui.window(&[]);
+    ui.length(window, PropertyId::Height, 100.0);
+    let (closed, count) = counter();
+    handled(
+        ui.app
+            .set_handler(window, EventKind::Closed, move |_| count()),
+    );
+    ui.settle();
+    ui.app.poster().post(|_| platform().stop(None)).unwrap();
+    crate::support::run_application(&ui.app, &ui.appkit).unwrap();
+    assert_eq!(closed.get(), 1);
+}
+
+/// Takes what comes for a while, as a program does that waits for something.
+fn take_events_for(time: Duration) {
+    let end = Instant::now() + time;
+    while Instant::now() < end {
+        let until = NSDate::dateWithTimeIntervalSinceNow(0.01);
+        let event = platform().nextEventMatchingMask_untilDate_inMode_dequeue(
+            NSEventMask::Any,
+            Some(&until),
+            // SAFETY: a constant of the system.
+            unsafe { NSDefaultRunLoopMode },
+            true,
+        );
+        event.iter().for_each(|event| platform().sendEvent(event));
+    }
+}
+
+/// Such a loop takes the events, also one that would end the step. So it is not ended then.
+fn a_step_ends_in_time_after_a_loop_in_a_handler() {
+    let ui = Ui::new();
+    ui.window(&[]);
+    ui.settle();
+    let has_run = Arc::new(AtomicBool::new(false));
+    let ends = Arc::clone(&has_run);
+    let run_a_loop = move |_: &_| {
+        take_events_for(Duration::from_millis(100));
+        ends.store(true, Ordering::SeqCst);
+    };
+    ui.app.poster().post(run_a_loop).unwrap();
+    // An event that ends a step which does not end by itself, and is late.
+    let late = Rc::new(Cell::new(false));
+    let (is_late, since) = (Rc::clone(&late), Instant::now());
+    let timer = repeat(move || {
+        if since.elapsed() > Duration::from_secs(5) {
+            is_late.set(true);
+            post_nothing();
+        }
+    });
+    let wait = Some(Duration::from_millis(20));
+    while !has_run.load(Ordering::SeqCst) {
+        assert!(nativane_appkit::step_application(&ui.app, &ui.appkit, wait).unwrap());
+    }
+    for _ in 0..3 {
+        assert!(nativane_appkit::step_application(&ui.app, &ui.appkit, wait).unwrap());
+    }
+    timer.invalidate();
+    assert!(!late.get(), "a step has slept on");
+}
+
+/// The step does not know of one in a timer of the program, which takes the event that ends
+/// it. So it sends another.
+fn a_step_ends_in_time_after_a_loop_in_a_timer() {
+    // Without a window, as AppKit sends some events to a new one, which would end it too.
+    let ui = Ui::new();
+    ui.settle();
+    for _ in 0..3 {
+        let (has_run, late) = (Rc::new(Cell::new(false)), Rc::new(Cell::new(false)));
+        let (ran, is_late, since) = (Rc::clone(&has_run), Rc::clone(&late), Instant::now());
+        let first = repeat(move || {
+            if !ran.replace(true) {
+                take_events_for(Duration::from_millis(60));
+            }
+        });
+        // An event that ends a step which does not end by itself, and is late.
+        let second = repeat(move || {
+            if since.elapsed() > Duration::from_secs(5) {
+                is_late.set(true);
+                post_nothing();
+            }
+        });
+        while !has_run.get() {
+            // Longer than until the timer, and over while its loop runs.
+            let wait = Some(Duration::from_millis(30));
+            assert!(nativane_appkit::step_application(&ui.app, &ui.appkit, wait).unwrap());
+        }
+        first.invalidate();
+        second.invalidate();
+        assert!(!late.get(), "a step has slept on");
+    }
+}
+
+/// Takes the events that mean nothing out of the queue, and counts them.
+fn take_nothings() -> usize {
+    let next = || {
+        platform().nextEventMatchingMask_untilDate_inMode_dequeue(
+            NSEventMask::ApplicationDefined,
+            None,
+            // SAFETY: a constant of the system.
+            unsafe { NSDefaultRunLoopMode },
+            true,
+        )
+    };
+    std::iter::from_fn(next).take(100_000).count()
+}
+
+/// Hundreds of them would keep what the user does waiting.
+fn no_event_is_left_when_the_loop_has_ended() {
+    let ui = Ui::new();
+    let label = ui.text(WidgetKind::Label, "");
+    ui.window(&[label]);
+    ui.settle();
+    take_nothings();
+    // What is asked looks at the events itself, also when the loop has just ended.
+    for _ in 0..20 {
+        ui.wait_for_the_mouse();
+    }
+    assert_eq!(take_nothings(), 0, "after a run");
+    let since = Instant::now();
+    for count in 0..20 {
+        // Every other one ends with its time.
+        if count % 2 == 0 {
+            ui.set(label, PropertyId::Text, count.to_string());
+        }
+        let wait = Some(Duration::from_millis(5));
+        assert!(nativane_appkit::step_application(&ui.app, &ui.appkit, wait).unwrap());
+    }
+    // A step sends another one if the first has not ended it after 100 ms, as on a busy Mac.
+    let most = since.elapsed().as_millis() / 100;
+    let left = take_nothings();
+    assert!(left as u128 <= most, "after steps: {left}, and not {most}");
 }
 
 /// The loop has ended itself then, not somebody else.
@@ -360,7 +505,7 @@ fn a_panic_in_a_handler_leaves_run() {
     );
     ui.settle();
     ui.app.perform(button, &Action::Click).unwrap();
-    let run = || nativane_appkit::run_application(&ui.app, &ui.appkit);
+    let run = || crate::support::run_application(&ui.app, &ui.appkit);
     let panic = std::panic::catch_unwind(std::panic::AssertUnwindSafe(run)).unwrap_err();
     assert_eq!(panic.downcast_ref::<&str>(), Some(&"on purpose"));
     // The application is as good as before.
@@ -439,6 +584,15 @@ fn a_loop_that_polls_for_events_runs_the_turns() {
 /// [`Application::quit`], and `run` returns.
 fn quit_without_a_window_ends_run_and_not_the_process() {
     in_its_own_process("quit_without_a_window", true);
+    in_its_own_process("quit_without_a_window_in_steps", true);
+}
+
+fn quit_without_a_window_in_steps() {
+    let ui = Ui::new();
+    press_in_menu(NSEventModifierFlags::Command, Key("q", 12));
+    crate::support::IS_IN_STEPS.set(true);
+    crate::support::run_application(&ui.app, &ui.appkit).unwrap();
+    assert!(ui.app.is_finished());
 }
 
 fn quit_without_a_window() {
@@ -503,7 +657,7 @@ fn a_closed_window_is_off_the_screen_when_run_returns() {
     // It gets there with the next picture.
     ui.wait_for("the window is on the screen", || is_on_screen(number));
     ui.app.close(window).unwrap();
-    nativane_appkit::run_application(&ui.app, &ui.appkit).unwrap();
+    crate::support::run_application(&ui.app, &ui.appkit).unwrap();
     wait_without_a_loop("the window is gone", || !is_on_screen(number));
 }
 
@@ -517,7 +671,7 @@ fn a_window_destroyed_outside_the_loop_is_closed_by_run() {
     let native = ui.native(window);
     assert!(native.isVisible());
     handled(ui.app.destroy(window));
-    nativane_appkit::run_application(&ui.app, &ui.appkit).unwrap();
+    crate::support::run_application(&ui.app, &ui.appkit).unwrap();
     assert!(!native.isVisible());
 }
 

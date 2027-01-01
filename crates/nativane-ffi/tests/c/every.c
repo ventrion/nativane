@@ -912,7 +912,7 @@ static void every_property_follows_signals(void)
 #undef FIRST
     CHECK(nva_window_on_closed(scene.nodes[KIND_window], window_closed, NULL, NULL) == NVA_OK);
     CHECK(nva_app_post(scene.app, after_the_first_turn, NULL, NULL) == NVA_OK);
-    CHECK(nva_app_run(scene.app) == NVA_OK);
+    CHECK(test_run(scene.app) == NVA_OK);
     CHECK(follows.twice_releases == 1 && follows.closed == 1);
     for (size_t i = 0; i < COUNT(bounds); i++)
         CHECK(bounds[i].calls == 2 && bounds[i].releases == 1);
@@ -1004,7 +1004,7 @@ static void a_node_is_scrolled_into_view(void)
     CHECK(width == 0 && height == 0);
     scrolled.begun = time(NULL);
     CHECK(nva_app_post(app, look_what_is_in_view, NULL, NULL) == NVA_OK);
-    CHECK(nva_app_run(app) == NVA_OK);
+    CHECK(test_run(app) == NVA_OK);
 }
 
 static struct {
@@ -1054,7 +1054,7 @@ static void a_context_menu_belongs_to_its_node(void)
     }
     at_label.begun = time(NULL);
     CHECK(nva_app_post(app, choose_the_item, NULL, NULL) == NVA_OK);
-    CHECK(nva_app_run(app) == NVA_OK);
+    CHECK(test_run(app) == NVA_OK);
     CHECK(at_label.clicks == 1);
 }
 
@@ -1084,7 +1084,7 @@ static void a_text_is_copied_and_pasted(void)
     CHECK(USE(nva_app_copy_text)(app, "a\r\nb\303\274 and more", 6) == NVA_OK);
     CHECK(USE(nva_app_paste_text)(app, take_the_text, &pasted, text_released) == NVA_OK);
     CHECK(pasted.calls == 0);
-    CHECK(nva_app_run(app) == NVA_OK);
+    CHECK(test_run(app) == NVA_OK);
     CHECK(pasted.calls == 1 && pasted.releases == 1);
 }
 
@@ -1116,6 +1116,19 @@ static void a_callback_can_fail(void)
     CHECK(nva_app_destroy(app) == NVA_OK);
     CHECK(nva_last_error() == NVA_ERROR_CALLBACK);
     CHECK_TEXT(nva_last_error_message(), "no reason");
+}
+
+/* The rest is in step.c. */
+static void an_application_runs_in_steps(void)
+{
+    nva_app app = test_app();
+    int32_t answer;
+    CHECK(nva_node_append(nva_window_new(app), nva_label_new(app)) == NVA_OK);
+    CHECK(USE(nva_app_step)(app, 0) == 1);
+    CHECK(nva_app_quit(app) == NVA_OK);
+    while ((answer = nva_app_step(app, -1)) == 1)
+        continue;
+    CHECK(answer == 0);
 }
 
 /* The rest is in embedded.h, for the platforms that have windows. */
@@ -1155,6 +1168,7 @@ int main(void)
     a_text_is_copied_and_pasted();
     an_error_can_be_asked_for();
     a_callback_can_fail();
+    an_application_runs_in_steps();
     an_application_can_be_a_part_of_a_program();
     nothing_was_left_out();
     return 0;

@@ -148,7 +148,7 @@ static void a_host_owns_its_widget_and_no_longer(void)
     CHECK(put(at.other, at.kept) == NVA_OK);
     next_check = checks;
     g_timeout_add(1, check, NULL);
-    CHECK(nva_app_run(at.app) == NVA_OK);
+    CHECK(test_run(at.app) == NVA_OK);
     CHECK(*next_check == NULL);
     CHECK(at.alive == KEPT && references(at.kept) == 1);
     CHECK(gtk_widget_get_parent(at.kept) == NULL);
@@ -215,7 +215,7 @@ static void a_refused_widget_stays_as_it_is(void)
     CHECK(g_object_is_floating(object));
     g_object_unref(g_object_ref_sink(object));
 
-    CHECK_REFUSED(nva_app_run(at.app), NVA_ERROR_INTERFACE);
+    CHECK_REFUSED(test_run(at.app), NVA_ERROR_INTERFACE);
     widget = widget_new(1);
     CHECK(put(at.host, widget) == NVA_ERROR_ENDED && g_object_is_floating(widget));
     g_object_unref(g_object_ref_sink(widget));
@@ -249,7 +249,7 @@ static void click(GtkButton *button, gpointer user_data)
     at.number++;
     CHECK(nva_signal_refresh(at.twice) == NVA_OK && at.doubled == 2 * at.number);
     CHECK_REFUSED(nva_app_destroy(at.app), NVA_ERROR_STATE);
-    CHECK_REFUSED(nva_app_run(at.app), NVA_ERROR_STATE);
+    CHECK_REFUSED(test_run(at.app), NVA_ERROR_STATE);
     /* There is no callback that this could be about. */
     CHECK_REFUSED(nva_callback_fail("", 0), NVA_ERROR_STATE);
     /* The widget is in its own signal. */
@@ -296,7 +296,7 @@ static void a_signal_of_a_widget_changes_the_interface(void)
     /* Made in the first turn, as the refused call would prevent the start. */
     next_check = checks;
     CHECK(nva_app_post(at.app, bind_the_label, NULL, NULL) == NVA_OK);
-    CHECK(nva_app_run(at.app) == NVA_OK);
+    CHECK(test_run(at.app) == NVA_OK);
     CHECK(at.clicks == 1 && at.alive == 0);
 }
 

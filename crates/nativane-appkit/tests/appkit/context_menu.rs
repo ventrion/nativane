@@ -4,7 +4,8 @@
 
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
-use std::sync::OnceLock;
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Arc, OnceLock};
 use std::time::{Duration, Instant};
 
 use nativane_appkit::attach;
@@ -49,6 +50,7 @@ crate::tests![
     a_grid_and_what_is_in_it_have_menus_of_their_own,
     a_menu_that_waits_for_a_turn_gives_way_to_the_next_one,
     a_real_menu_opens_changes_and_goes_with_its_node,
+    a_step_returns_once_a_real_menu_has_closed,
     neither_a_context_menu_nor_the_bar_acts_behind_a_panel,
 ];
 
@@ -1047,6 +1049,70 @@ fn a_real_menu_opens_changes_and_goes_with_its_node() {
     assert_eq!(done.get(), 2, "it closes by itself");
     assert!(ui.app.kind(menu).is_err());
     assert!(ui.is_focused(scene.input));
+}
+
+/// A step does not return while a menu is open, but turns run, with what was posted. Nor does
+/// it close the menu, also if the program runs a loop in the mode of `NSApplication` then.
+fn a_step_returns_once_a_real_menu_has_closed() {
+    stand_in();
+    let scene = Scene::new();
+    let ui = &scene.ui;
+    let button = scene.add(scene.column, WidgetKind::Button, &[titled("Go")]);
+    scene.give(button, "One");
+    ui.settle();
+
+    let (rounds, ran) = (Rc::new(Cell::new(0)), Arc::new(AtomicUsize::new(0)));
+    let is_closed = Rc::new(Cell::new(false));
+    let (seen, runs, poster) = (Rc::clone(&rounds), Arc::clone(&ran), ui.app.poster());
+    let (closes, looped) = (Rc::clone(&is_closed), Cell::new(0));
+    let timer = crate::support::repeat(move || {
+        let Some(native) = REAL.with_borrow(Clone::clone).filter(|_| is_tracking()) else {
+            return;
+        };
+        seen.set(seen.get() + 1);
+        if seen.get() == 1 {
+            // One after the other, each with a turn of its own.
+            let (next, runs) = (poster.clone(), Arc::clone(&runs));
+            let first = move |_: &Application| {
+                runs.fetch_add(usize::from(is_tracking()), Ordering::SeqCst);
+                let second = move |_: &Application| {
+                    runs.fetch_add(usize::from(is_tracking()), Ordering::SeqCst);
+                };
+                next.post(second).unwrap();
+            };
+            poster.post(first).unwrap();
+        }
+        if runs.load(Ordering::SeqCst) == 2 && looped.get() < 3 {
+            looped.set(looped.get() + 1);
+            let soon = NSDate::dateWithTimeIntervalSinceNow(0.01);
+            // SAFETY: the mode is a constant of AppKit.
+            NSRunLoop::mainRunLoop().runMode_beforeDate(unsafe { NSDefaultRunLoopMode }, &soon);
+            return;
+        }
+        // Not to hang if none of them runs.
+        if looped.get() == 3 || seen.get() == 500 {
+            closes.set(true);
+            native.cancelTrackingWithoutAnimation();
+        }
+    });
+    IS_REAL.set(true);
+    scene.right_click(button);
+    let deadline = Instant::now() + Duration::from_secs(20);
+    let mut steps_in_menu = 0;
+    while rounds.get() == 0 || is_tracking() {
+        assert!(Instant::now() < deadline, "no menu opens");
+        let wait = Some(Duration::from_millis(20));
+        assert!(nativane_appkit::step_application(&ui.app, &ui.appkit, wait).unwrap());
+        steps_in_menu += usize::from(is_tracking());
+    }
+    IS_REAL.set(false);
+    REAL.take();
+    timer.invalidate();
+    assert_eq!((ran.load(Ordering::SeqCst), steps_in_menu), (2, 0));
+    assert!(is_closed.get(), "a step has closed the menu");
+    // It goes on as before.
+    ui.set(button, PropertyId::Text, "Goes on");
+    ui.settle();
 }
 
 /// The tabs and the page belong to the Tabs. What is on a page that is not shown has the

@@ -124,11 +124,13 @@ mod tabs;
 mod text_area;
 mod toggle;
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
+use std::rc::Rc;
+use std::time::{Duration, Instant};
 
-use gtk4::gio;
 use gtk4::prelude::*;
+use gtk4::{gio, glib};
 use nativane_core::{Application, BackendError, NodeId, TurnError, UsageError};
 
 pub use backend::{Gtk, GtkBackend};
@@ -430,14 +432,7 @@ pub fn run_application(
     app: &Application,
     gtk: &Gtk,
 ) -> Result<(), RunError> {
-    // The one that was the default when this one was made may have ended.
-    if gio::Application::default().is_none() {
-        platform.set_default();
-    }
-    // `run_with_args` only prints this error. One is that an application with the
-    // same id runs in this process.
-    let registered = platform.register(gio::Cancellable::NONE);
-    registered.map_err(|error| BackendError::new(format!("cannot register: {error}")))?;
+    register(platform)?;
     let (started, handle) = (app.downgrade(), gtk.clone());
     // Keeps the loop running without a window, until the core says that the
     // application is finished.
@@ -457,8 +452,117 @@ pub fn run_application(
     });
     platform.run_with_args::<&str>(&[]);
     gtk.loop_is_over();
+    first_error(gtk)
+}
+
+/// What comes before the loop.
+fn register(platform: &gtk4::Application) -> Result<(), BackendError> {
+    // The one that was the default when this one was made may have ended.
+    if gio::Application::default().is_none() {
+        platform.set_default();
+    }
+    // `run_with_args` only prints this error. One is that an application with the
+    // same id runs in this process.
+    let registered = platform.register(gio::Cancellable::NONE);
+    registered.map_err(|error| BackendError::new(format!("cannot register: {error}")))
+}
+
+/// What is returned at the end.
+fn first_error(gtk: &Gtk) -> Result<(), RunError> {
     let first = gtk.take_errors().into_iter().next();
     first.map_or(Ok(()), |error| Err(error.into()))
+}
+
+/// How long a step goes on with what waits, about half the time of a picture.
+const WORK: Duration = Duration::from_millis(8);
+
+/// [`run_application`] in steps, for a program that has a loop of its own. It ends with the
+/// last step, or when it is dropped.
+///
+/// `GApplication` has no steps, so the main context is that of the program meanwhile, and a
+/// `quit` of the `gtk::Application` that is not ours has no effect.
+pub struct Steps {
+    platform: gtk4::Application,
+    gtk: Gtk,
+    /// Whether the application is finished, or the platform has failed.
+    is_over: Rc<Cell<bool>>,
+}
+
+impl Steps {
+    /// What [`run_application`] does before its loop.
+    pub fn begin(
+        platform: &gtk4::Application,
+        app: &Application,
+        gtk: &Gtk,
+    ) -> Result<Steps, RunError> {
+        register(platform)?;
+        let is_over = Rc::new(Cell::new(app.is_finished()));
+        let quit = Rc::clone(&is_over);
+        gtk.attach(platform, move || quit.set(true));
+        let (platform, gtk) = (platform.clone(), gtk.clone());
+        Ok(Steps {
+            platform,
+            gtk,
+            is_over,
+        })
+    }
+
+    /// Handles what waits in the main context. If that is nothing, it waits for it, at most
+    /// for `timeout`. Returns whether the application goes on.
+    pub fn step(&self, timeout: Option<Duration>) -> bool {
+        let context = glib::MainContext::default();
+        if !self.is_over.get() && !context.iteration(false) && timeout != Some(Duration::ZERO) {
+            let _alarm = timeout.map(Alarm::after);
+            context.iteration(true);
+        }
+        let since = Instant::now();
+        while !self.is_over.get() && since.elapsed() < WORK && context.iteration(false) {}
+        !self.is_over.get()
+    }
+
+    /// Ends it, and returns the first error of its turns.
+    pub fn end(self) -> Result<(), RunError> {
+        let gtk = self.gtk.clone();
+        drop(self);
+        first_error(&gtk)
+    }
+}
+
+impl Drop for Steps {
+    fn drop(&mut self) {
+        // Only `g_application_run` has GTK do what it does at the end, such as leaving the
+        // clipboard to others, and takes the application off the session bus. It gets to its
+        // loop no more, as `quit` ends it while it is activated.
+        self.platform.connect_activate(|platform| platform.quit());
+        self.platform.run_with_args::<&str>(&[]);
+        self.gtk.loop_is_over();
+    }
+}
+
+/// Ends the wait of the main context once, after a time. Not any more when it is dropped.
+struct Alarm(Rc<Cell<Option<glib::SourceId>>>);
+
+impl Alarm {
+    fn after(time: Duration) -> Alarm {
+        let source = Rc::new(Cell::new(None));
+        let fired = Rc::clone(&source);
+        // A little more than asked for, or who waits for a moment would go round until it
+        // comes. GLib counts in milliseconds, with 32 bits.
+        let whole = time.as_micros().div_ceil(1000).min(u128::from(u32::MAX));
+        let whole = Duration::from_millis(u64::try_from(whole).unwrap_or_default());
+        // A source that has fired is gone, and may not be removed.
+        let id = glib::timeout_add_local_once(whole, move || fired.set(None));
+        source.set(Some(id));
+        Alarm(source)
+    }
+}
+
+impl Drop for Alarm {
+    fn drop(&mut self) {
+        if let Some(source) = self.0.take() {
+            source.remove();
+        }
+    }
 }
 
 /// `gtk4::init`, which panics on a second thread.

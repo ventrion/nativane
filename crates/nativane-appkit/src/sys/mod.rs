@@ -60,7 +60,9 @@ pub(crate) use menu::{
     key_at_hand, menu_of, new_entry, new_menu_entry, pop_up, silence_entry,
 };
 pub(crate) use radio::{RadioView, new_radio};
-pub(crate) use run_loop::{LAST, Observer, TURNS, is_outermost, later, pass_once, stop, wake};
+pub(crate) use run_loop::{
+    Alarm, LAST, Observer, TURNS, is_outermost, later, pass_once, post_nothing, stop, wake,
+};
 pub(crate) use screen::{composed, draw_over, is_drawn_elsewhere};
 pub(crate) use select::{choose, chosen, close_menu, fill as fill_menu, new_select};
 pub(crate) use slider::SliderView;

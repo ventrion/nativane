@@ -48,7 +48,7 @@ static void *inspect(void *user_data)
 #if !defined GTK && !defined APPKIT
     /* The socket is that of the process, and those two have only one thread. */
     nva_app other;
-    CHECK_REFUSED(nva_app_run(app_with_a_button(&other)), NVA_ERROR_PLATFORM);
+    CHECK_REFUSED(test_run(app_with_a_button(&other)), NVA_ERROR_PLATFORM);
     CHECK(strstr(nva_last_error_message(), "in use already") != NULL);
 #endif
     ask(connection,
@@ -76,7 +76,7 @@ int main(void)
 
     /* Not unless the environment asks for it. */
     set_variable("NATIVANE_INSPECT", "");
-    CHECK(nva_app_quit(app_with_a_button(&app)) == NVA_OK && nva_app_run(app) == NVA_OK);
+    CHECK(nva_app_quit(app_with_a_button(&app)) == NVA_OK && test_run(app) == NVA_OK);
     CHECK(!exists(address.sun_path));
 
     /* One application after the other. */
@@ -84,7 +84,7 @@ int main(void)
     for (int i = 0; i < 2; i++) {
         app_with_a_button(&app);
         CHECK(nva_app_post(app, start_inspecting, &thread, NULL) == NVA_OK);
-        CHECK(nva_app_run(app) == NVA_OK);
+        CHECK(test_run(app) == NVA_OK);
         CHECK(pthread_join(thread, NULL) == 0);
         CHECK(!exists(address.sun_path));
         CHECK(parts_asked > i);
@@ -92,7 +92,7 @@ int main(void)
 
     /* Where nobody else can be kept out, it does not start at all. */
     open_place_to_others();
-    CHECK_REFUSED(nva_app_run(app_with_a_button(&app)), NVA_ERROR_PLATFORM);
+    CHECK_REFUSED(test_run(app_with_a_button(&app)), NVA_ERROR_PLATFORM);
     CHECK(strstr(nva_last_error_message(), "inspection") != NULL);
     CHECK_REFUSED(nva_app_quit(app), NVA_ERROR_ENDED);
 
