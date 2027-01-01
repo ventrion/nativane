@@ -115,6 +115,7 @@ pub(super) unsafe extern "system" fn radio_procedure(
     id: usize,
     data: usize,
 ) -> LRESULT {
+    super::class::note_look(button, message);
     let key = wparam.0 as u16;
     let way = match message {
         wm::WM_KEYDOWN if key == VK_UP.0 || key == VK_LEFT.0 => Some(false),

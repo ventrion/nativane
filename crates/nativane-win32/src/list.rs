@@ -55,6 +55,8 @@ pub(crate) enum Part {
     /// The one around this row.
     Item(NodeId),
     Ring,
+    /// That of this container with a name.
+    Group(NodeId),
 }
 
 impl Item {
@@ -84,10 +86,12 @@ impl Shared {
         lists.map(|(node, _)| *node).collect()
     }
 
-    fn make(&self, sort: Sort, part: Part, inside: HWND) -> Result<HWND, BackendError> {
+    pub fn make(&self, sort: Sort, part: Part, inside: HWND) -> Result<HWND, BackendError> {
         let made = sys::create_control(&self.styles, inside, sort, true);
         let handle = made.map_err(|error| {
-            BackendError::new(format!("Windows cannot make a part of a List: {error}"))
+            BackendError::new(format!(
+                "Windows cannot make a window for {part:?}: {error}"
+            ))
         })?;
         self.parts.borrow_mut().insert(handle.0 as isize, part);
         Ok(handle)
@@ -449,17 +453,17 @@ impl Shared {
 
     // ------------------------------------------------------ the user -----
 
-    /// What the window around a row is told: most of it by the controls in it.
+    /// What the window around a row or of a group is told: most of it by the controls in it.
     pub fn handle_in_part(&self, part: Part, window: HWND, message: Message) -> Option<isize> {
         match (part, message) {
-            (Part::Item(row), message) => match message {
+            (Part::Item(node) | Part::Group(node), message) => match message {
                 // What had the focus in it is hidden, and it belongs to nobody then.
                 Message::Focused => {
                     sys::set_focus(self.window_of(window));
                     Some(0)
                 }
                 Message::CloseRequested => Some(0),
-                message => self.handle_in_window(row, window, message),
+                message => self.handle_in_window(node, window, message),
             },
             (Part::Ring, Message::Erase(context)) => {
                 let (width, height) = sys::client_size(window);

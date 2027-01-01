@@ -137,6 +137,8 @@ pub(crate) enum Message<'a> {
     Unfocused,
     /// A key of a Slider was pressed, which is the backend's to carry out.
     Step(SliderMove),
+    /// Somebody asks a window or a control what it is, as screen readers do.
+    LookedAt,
     /// UI Automation asks a Slider or an Image for what answers it, with these two.
     Asked(WPARAM, LPARAM),
     /// A tool wants a Slider to have another value.
@@ -234,6 +236,14 @@ pub(super) fn tell(window: HWND, message: Message) -> Option<isize> {
         Modal::current().into_iter().for_each(Modal::cancel);
         None
     })
+}
+
+/// To be called with each message of a window or a control that a screen reader may come to
+/// first.
+pub(super) fn note_look(window: HWND, message: u32) {
+    if message == wm::WM_GETOBJECT {
+        tell(window, Message::LookedAt);
+    }
 }
 
 /// Has the backend draw a Label while it is disabled. Windows gives such a text a
@@ -381,6 +391,7 @@ pub(super) unsafe extern "system" fn button_procedure(
     _: usize,
 ) -> LRESULT {
     const SPACE: usize = VK_SPACE.0 as usize;
+    note_look(button, message);
     let message = match message {
         wm::WM_LBUTTONDBLCLK => wm::WM_LBUTTONDOWN,
         _ => message,
@@ -435,6 +446,7 @@ unsafe extern "system" fn toggle_procedure(
     id: usize,
     data: usize,
 ) -> LRESULT {
+    note_look(button, message);
     // What a button shows at once, without waiting to be asked to paint.
     let changes_look = matches!(
         message,
@@ -520,6 +532,7 @@ unsafe extern "system" fn edit_procedure(
     const LINE_FEED: usize = 0x0a;
     /// What Ctrl and Backspace make.
     const DELETE: usize = 0x7f;
+    note_look(control, message);
     // SAFETY: the calls get what this function was called with.
     let default = || unsafe { DefSubclassProc(control, message, wparam, lparam) };
     match message {
@@ -559,6 +572,7 @@ pub(super) unsafe extern "system" fn procedure(
     wparam: WPARAM,
     lparam: LPARAM,
 ) -> LRESULT {
+    note_look(window, message);
     // SAFETY: Windows has called this function, or somebody who sends the same as it
     // does, with these four.
     let message_read = unsafe { read(message, wparam, lparam) };
@@ -742,6 +756,7 @@ const LIST_CLASS: PCWSTR = w!("Nativane.List");
 const ITEM_CLASS: PCWSTR = w!("Nativane.ListRow");
 const RING_CLASS: PCWSTR = w!("Nativane.ListFocus");
 const PAGE_CLASS: PCWSTR = w!("Nativane.Page");
+const CONTAINER_CLASS: PCWSTR = w!("Nativane.Group");
 pub(super) const RELAY_CLASS: PCWSTR = w!("Nativane.Relay");
 
 /// A window that no user sees, between a dialog of another thread and its owner, see
@@ -767,9 +782,10 @@ pub(super) fn register() -> Result<()> {
                 return Err(Error::from_thread());
             }
             let views = [VIEW_CLASS, LIST_CLASS, ITEM_CLASS, RING_CLASS];
-            let others = views
-                .into_iter()
-                .chain([GROUP_CLASS, PAGE_CLASS, SHELL_CLASS]);
+            let others =
+                views
+                    .into_iter()
+                    .chain([GROUP_CLASS, PAGE_CLASS, CONTAINER_CLASS, SHELL_CLASS]);
             for name in others {
                 class.lpszClassName = name;
                 if wm::RegisterClassExW(&class) == 0 {
@@ -900,6 +916,8 @@ pub(crate) enum Sort {
     Item,
     /// The line of the focus over the rows. The mouse goes through it, as it is disabled.
     Ring,
+    /// The window of a container with a name.
+    Container,
 }
 
 impl Sort {
@@ -966,6 +984,10 @@ impl Sort {
             }
             Sort::Item => (ITEM_CLASS, wm::WS_CLIPCHILDREN.0, wm::WS_EX_CONTROLPARENT),
             Sort::Ring => (RING_CLASS, wm::WS_DISABLED.0, none),
+            Sort::Container => {
+                let style = wm::WS_CLIPCHILDREN.0;
+                (CONTAINER_CLASS, style, wm::WS_EX_CONTROLPARENT)
+            }
             // The flag has Tab go into it.
             Sort::Group => (GROUP_CLASS, wm::WS_CLIPCHILDREN.0, wm::WS_EX_CONTROLPARENT),
             // Only one of a group gets `WS_TABSTOP`. It is shown from the start, as
@@ -981,7 +1003,7 @@ impl Sort {
     fn procedure(self) -> SUBCLASSPROC {
         match self {
             Sort::Label { .. } | Sort::Host | Sort::View | Sort::Group => None,
-            Sort::List | Sort::Item | Sort::Ring | Sort::Page => None,
+            Sort::List | Sort::Item | Sort::Ring | Sort::Page | Sort::Container => None,
             Sort::Tabs => Some(tabs::tabs_procedure),
             Sort::Radio => Some(radio::radio_procedure),
             Sort::Button | Sort::Checkbox => Some(button_procedure),

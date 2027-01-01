@@ -124,7 +124,7 @@ pub(crate) use text::{
     text_size, widest, zero_width,
 };
 pub(crate) use view::{
-    Bar, ScrollKey, Way, bar_sizes, draw_focus, frame_anew, is_shift_held, is_tab_stop,
+    Bar, ScrollKey, Way, bar_sizes, cut, draw_focus, frame_anew, is_shift_held, is_tab_stop,
     next_tab_stop, place_ring, release_mouse, scroll_all_in, set_axis, set_bar, set_stop,
     set_tab_stop, show_ring, shows_focus, tab_to, thumb, wheel_distance,
 };
@@ -144,8 +144,33 @@ impl Area {
         is_in(x, self.x, self.width) && is_in(y, self.y, self.height)
     }
 
+    /// It, as it is seen from a place in the same window.
+    pub fn seen_from(self, (x, y): (i32, i32)) -> Area {
+        Area {
+            x: self.x - x,
+            y: self.y - y,
+            ..self
+        }
+    }
+
+    /// Whether another one lies in it.
+    pub fn covers(&self, other: Area) -> bool {
+        other.within(*self) == other
+    }
+
+    /// What is just large enough for both.
+    pub fn around(self, other: Area) -> Area {
+        let (x, y) = (self.x.min(other.x), self.y.min(other.y));
+        Area {
+            x,
+            y,
+            width: (self.x + self.width).max(other.x + other.width) - x,
+            height: (self.y + self.height).max(other.y + other.height) - y,
+        }
+    }
+
     /// The part of it in another one. Its size is 0 or negative if it lies beside it.
-    fn within(&self, other: Area) -> Area {
+    pub fn within(&self, other: Area) -> Area {
         let (x, y) = (self.x.max(other.x), self.y.max(other.y));
         Area {
             x,

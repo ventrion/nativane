@@ -80,6 +80,10 @@ impl Window {
 /// Windows.
 pub(crate) fn handle(window: HWND, message: Message) -> Option<isize> {
     let backends = all_backends();
+    if matches!(message, Message::LookedAt) {
+        backends.iter().for_each(|shared| shared.looked_at());
+        return None;
+    }
     if let Some(shared) = backends.iter().find(|shared| shared.hub == window) {
         return shared.handle_in_hub(message);
     }

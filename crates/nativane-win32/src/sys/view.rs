@@ -3,7 +3,7 @@
 use nativane_core::ScrollAxis;
 use windows::Win32::Foundation::{HWND, LPARAM, RECT, WPARAM};
 use windows::Win32::Graphics::Gdi::{
-    CombineRgn, CreateRectRgn, DeleteObject, DrawFocusRect, HDC, RGN_DIFF, SetWindowRgn,
+    CombineRgn, CreateRectRgn, DeleteObject, DrawFocusRect, HDC, RGN_DIFF, RGN_OR, SetWindowRgn,
 };
 use windows::Win32::System::SystemServices::{MK_CONTROL, MK_SHIFT};
 use windows::Win32::UI::Controls::{EM_SETSEL, SetScrollInfo};
@@ -15,7 +15,7 @@ use windows::Win32::UI::Input::KeyboardAndMouse::{
 use windows::Win32::UI::WindowsAndMessaging as wm;
 
 use super::host::{has_style, tab_stop_in};
-use super::{Taken, client_size, contains, focus, restyle, set_focus};
+use super::{Area, Taken, client_size, contains, focus, restyle, set_focus};
 
 /// Where the user wants a ScrollView to go.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -309,6 +309,26 @@ pub(crate) fn place_ring(ring: HWND, list: HWND) {
         let flags = wm::SWP_NOACTIVATE | wm::SWP_NOCOPYBITS;
         let top = Some(wm::HWND_TOP);
         let _ = wm::SetWindowPos(ring, top, 0, 0, width, height, flags);
+    }
+}
+
+/// Leaves only these parts of a window, or all of it if there are none.
+pub(crate) fn cut(window: HWND, parts: &[Area]) {
+    // SAFETY: takes numbers, and a handle, valid or not. The window owns the region that it
+    // is given, and the others are deleted once.
+    unsafe {
+        let region = (!parts.is_empty()).then(|| CreateRectRgn(0, 0, 0, 0));
+        for part in parts {
+            let (right, bottom) = (part.x + part.width, part.y + part.height);
+            let part = CreateRectRgn(part.x, part.y, right, bottom);
+            CombineRgn(region, region, Some(part), RGN_OR);
+            let _ = DeleteObject(part.into());
+        }
+        if SetWindowRgn(window, region, true) == 0
+            && let Some(region) = region
+        {
+            let _ = DeleteObject(region.into());
+        }
     }
 }
 

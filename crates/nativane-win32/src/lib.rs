@@ -119,6 +119,7 @@ mod dialog;
 mod embedded;
 mod event_loop;
 mod files;
+mod groups;
 mod host;
 mod image;
 mod list;

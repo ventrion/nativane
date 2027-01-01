@@ -13,6 +13,7 @@ mod context_menu;
 mod dialog;
 mod embedded;
 mod files;
+mod groups;
 mod image;
 mod input;
 mod layout;
