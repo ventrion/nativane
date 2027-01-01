@@ -830,6 +830,7 @@ pub(crate) fn next_message() -> Option<Taken> {
 pub(crate) fn wait(timeout: Option<Duration>) {
     // A little more than asked for, or who waits for a moment would go round until it comes.
     let whole = |timeout: Duration| timeout.as_micros().div_ceil(1000);
+    use windows::Win32::System::Threading::INFINITE;
     let timeout = timeout.map_or(INFINITE, |timeout| {
         u32::try_from(whole(timeout)).unwrap_or(INFINITE - 1)
     });

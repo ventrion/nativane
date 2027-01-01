@@ -2,8 +2,8 @@
 
 use std::cell::Cell;
 use std::rc::Rc;
-use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use nativane_appkit::objc2_app_kit::{
@@ -34,6 +34,7 @@ crate::tests![
     a_request_of_another_thread_wakes_the_loop,
     who_stops_the_loop_closes_the_windows,
     who_stops_the_loop_in_a_handler_closes_the_windows,
+    a_step_ends_in_time_after_a_loop_in_a_handler,
     what_holds_only_for_a_moment_does_not_end_the_application,
     a_panic_in_a_handler_leaves_run,
     a_foreign_loop_runs_the_turns,
@@ -50,6 +51,10 @@ crate::tests![
 /// The functions that need a process of their own.
 pub const CHILDREN: &[crate::support::Test] = &[
     ("quit_without_a_window", quit_without_a_window),
+    (
+        "quit_without_a_window_in_steps",
+        quit_without_a_window_in_steps,
+    ),
     ("quit_with_an_unopened_dialog", quit_with_an_unopened_dialog),
     ("come_to_the_front", come_to_the_front),
     ("use_the_edit_menu", crate::text_input::use_the_edit_menu),
@@ -351,6 +356,49 @@ fn who_stops_the_loop_in_a_handler_closes_the_windows() {
     assert_eq!(closed.get(), 1);
 }
 
+/// Such a loop takes the events, also one that would end the step. So it is not ended then.
+fn a_step_ends_in_time_after_a_loop_in_a_handler() {
+    let ui = Ui::new();
+    ui.window(&[]);
+    ui.settle();
+    let has_run = Arc::new(AtomicBool::new(false));
+    let ends = Arc::clone(&has_run);
+    let run_a_loop = move |_: &_| {
+        let end = Instant::now() + Duration::from_millis(100);
+        while Instant::now() < end {
+            let until = NSDate::dateWithTimeIntervalSinceNow(0.01);
+            let event = platform().nextEventMatchingMask_untilDate_inMode_dequeue(
+                NSEventMask::Any,
+                Some(&until),
+                // SAFETY: a constant of the system.
+                unsafe { NSDefaultRunLoopMode },
+                true,
+            );
+            event.iter().for_each(|event| platform().sendEvent(event));
+        }
+        ends.store(true, Ordering::SeqCst);
+    };
+    ui.app.poster().post(run_a_loop).unwrap();
+    // An event that ends a step which does not end by itself, and is late.
+    let late = Rc::new(Cell::new(false));
+    let (is_late, since) = (Rc::clone(&late), Instant::now());
+    let timer = repeat(move || {
+        if since.elapsed() > Duration::from_secs(5) {
+            is_late.set(true);
+            post_nothing();
+        }
+    });
+    let wait = Some(Duration::from_millis(20));
+    while !has_run.load(Ordering::SeqCst) {
+        assert!(nativane_appkit::step_application(&ui.app, &ui.appkit, wait).unwrap());
+    }
+    for _ in 0..3 {
+        assert!(nativane_appkit::step_application(&ui.app, &ui.appkit, wait).unwrap());
+    }
+    timer.invalidate();
+    assert!(!late.get(), "a step has slept on");
+}
+
 /// The loop has ended itself then, not somebody else.
 fn what_holds_only_for_a_moment_does_not_end_the_application() {
     let ui = Ui::new();
@@ -456,6 +504,15 @@ fn a_loop_that_polls_for_events_runs_the_turns() {
 /// [`Application::quit`], and `run` returns.
 fn quit_without_a_window_ends_run_and_not_the_process() {
     in_its_own_process("quit_without_a_window", true);
+    in_its_own_process("quit_without_a_window_in_steps", true);
+}
+
+fn quit_without_a_window_in_steps() {
+    let ui = Ui::new();
+    press_in_menu(NSEventModifierFlags::Command, Key("q", 12));
+    crate::support::IS_IN_STEPS.set(true);
+    crate::support::run_application(&ui.app, &ui.appkit).unwrap();
+    assert!(ui.app.is_finished());
 }
 
 fn quit_without_a_window() {

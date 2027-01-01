@@ -52,8 +52,10 @@ thread_local! {
     /// The menu that was open when the innermost [`run`] began, whose loop is below
     /// that of `run`.
     static MENU_BELOW: RefCell<Option<Retained<NSMenu>>> = const { RefCell::new(None) };
-    /// How many turns have run, of all applications.
+    /// How many turns have run to their end, of all applications.
     static TURNS_RUN: Cell<u64> = const { Cell::new(0) };
+    /// How many turns are under way, one in the loop that a handler of the other runs.
+    static TURNS_UNDER_WAY: Cell<u32> = const { Cell::new(0) };
     /// Whether "Quit" waits for the application that runs.
     static IS_QUIT_ASKED: Cell<bool> = const { Cell::new(false) };
 }
@@ -130,8 +132,9 @@ impl Shared {
         if !self.requests.take() {
             return true;
         }
-        TURNS_RUN.set(TURNS_RUN.get() + 1);
+        let turn = Turn::new();
         let result = self.sink.run_turn();
+        drop(turn);
         // A handler runs a loop of its own. The core asks again afterwards.
         let is_refused = matches!(result, Err(TurnError::Reentrant));
         if let Err(error) = result
@@ -207,18 +210,26 @@ fn go_round(
     };
     let platform = NSApplication::sharedApplication(main);
     let _running = Running::new();
+    // Those around this loop are none of its own.
+    let around = TURNS_UNDER_WAY.get();
+    let is_in_turn = || TURNS_UNDER_WAY.get() > around;
     let stop = || {
         if IS_QUIT_ASKED.take() {
             app.quit();
         }
-        if !look() && !(is_enough() && sys::is_outermost()) {
+        // A handler may run a loop in the same mode, which would take the event that ends
+        // this one. It is looked at again after the turn.
+        if !look() && (is_in_turn() || !is_enough() || !sys::is_outermost()) {
             return;
         }
-        if platform.isRunning() || has_ended_it.get() {
+        let is_running = platform.isRunning();
+        if is_running {
             has_ended_it.set(true);
-            end_loop(&platform);
-        } else {
-            // Somebody else has stopped it, maybe without the event that it looks after.
+        }
+        end_loop(&platform);
+        // It was stopped before, and would sleep on: somebody else has done it without an
+        // event, or another loop has taken that.
+        if !is_running && !is_in_turn() {
             sys::post_nothing(&platform);
         }
     };
@@ -234,6 +245,10 @@ fn go_round(
                 // loop did that itself, and what is asked holds no more: AppKit runs
                 // the loop while a sheet slides, in the middle of what is under way.
                 if !has_ended_it.get() && !look() {
+                    app.quit();
+                }
+                // It may have come after the loop was told to end.
+                if IS_QUIT_ASKED.take() {
                     app.quit();
                 }
             }
@@ -264,6 +279,23 @@ fn end_loop(platform: &NSApplication) {
     match above {
         Some(menu) => menu.cancelTrackingWithoutAnimation(),
         None => sys::stop(platform),
+    }
+}
+
+/// A turn that is under way, also if a panic ends it.
+struct Turn;
+
+impl Turn {
+    fn new() -> Turn {
+        TURNS_UNDER_WAY.set(TURNS_UNDER_WAY.get() + 1);
+        Turn
+    }
+}
+
+impl Drop for Turn {
+    fn drop(&mut self) {
+        TURNS_UNDER_WAY.set(TURNS_UNDER_WAY.get() - 1);
+        TURNS_RUN.set(TURNS_RUN.get() + 1);
     }
 }
 
