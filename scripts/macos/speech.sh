@@ -42,16 +42,17 @@ done
 killall tccd || true
 
 # `open` makes it an application of its own, whose permissions count, and not those of the
-# shell. It does not tell how that has ended.
+# shell. It does not tell how that has ended. The two names have the program run this test
+# itself, and not in another one, for whose window macOS would not draw.
 open -W --stdout "$out/out" --stderr "$out/err" --env CI=true --env NATIVANE_BACKGROUND=1 \
-    "$app" --args "$name" &
+    --env NATIVANE_BROWSER_HOME=1 --env NATIVANE_BROWSER_CASE="$name" "$app" &
 opened=$!
 (sleep 240 && pkill -f "$app/Contents/MacOS/speech") &
 limit=$!
 wait "$opened" || true
 kill "$limit" 2> /dev/null || true
 cat "$out/out" "$out/err"
-if grep -q "left out" "$out/out" || ! grep -q "^test result: ok. 1 passed" "$out/out"; then
+if ! grep -q "^  refused each time" "$out/out"; then
     echo "a page can hear the user, or it was not possible to try" >&2
     exit 1
 fi

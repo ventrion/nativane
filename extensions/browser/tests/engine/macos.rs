@@ -8,8 +8,7 @@ use std::sync::{Arc, Mutex};
 use objc2::ffi::method_setImplementation;
 use objc2::rc::Retained;
 use objc2::runtime::{AnyObject, Imp, Sel};
-use objc2::{MainThreadOnly, class, msg_send, sel};
-use objc2_app_kit::{NSApplication, NSApplicationActivationPolicy};
+use objc2::{class, msg_send, sel};
 use objc2_foundation::{NSBundle, NSInteger, ns_string};
 
 use super::*;
@@ -73,7 +72,7 @@ fn no_page_can_ask_for_the_screen() {
                 frame('empty', () => {}),
                 frame('written', (one) => { one.srcdoc = 'x' }),
                 frame('loading', (one) => { one.src = '/never' }),
-                frame('page', (one) => { one.src = '/inside' }),
+                frame('inside', (one) => { one.src = '/inside' }),
                 frame('blob', (one) => {
                     one.src = URL.createObjectURL(new Blob(['x'], { type: 'text/html' })) }),
             ]);
@@ -182,10 +181,6 @@ fn a_page_cannot_hear_the_user() {
         );
         server.html("/page", &page);
         let all = shown();
-        // macOS lets an application with a bundle rest as long as nobody sees its window.
-        let platform = NSApplication::sharedApplication(all.desk.window.mtm());
-        platform.setActivationPolicy(NSApplicationActivationPolicy::Regular);
-        all.desk.window.orderFrontRegardless();
         // SAFETY: the function has the type of the method, and calls the one before.
         unsafe {
             let web = all.widget.subviews().firstObject().unwrap();
@@ -226,6 +221,8 @@ fn a_page_cannot_hear_the_user() {
             "{heard:?}"
         );
     }
+    // For the script, which does not learn how this program ends.
+    println!("  refused each time");
 }
 
 /// The library hides the page before it allows the next one, and tells the window server so at

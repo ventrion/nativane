@@ -21,8 +21,8 @@ use objc2_core_graphics::{
     CGWindowImageOption, CGWindowListOption,
 };
 use objc2_foundation::{
-    NSArray, NSDate, NSDefaultRunLoopMode, NSInteger, NSPoint, NSProcessInfo, NSRect, NSSize,
-    NSString, ns_string,
+    NSArray, NSBundle, NSDate, NSDefaultRunLoopMode, NSInteger, NSPoint, NSProcessInfo, NSRect,
+    NSSize, NSString, ns_string,
 };
 
 pub type Widget = Retained<NSView>;
@@ -40,9 +40,18 @@ fn platform() -> Retained<NSApplication> {
     NSApplication::sharedApplication(main_thread())
 }
 
+/// Whether this is an application with a bundle, as only `scripts/macos/speech.sh` makes one,
+/// on a machine of CI. macOS does not draw for it unless its window is in front.
+fn is_application() -> bool {
+    NSBundle::mainBundle().bundleIdentifier().is_some()
+}
+
 pub fn start() {
     let platform = platform();
-    platform.setActivationPolicy(NSApplicationActivationPolicy::Prohibited);
+    platform.setActivationPolicy(match is_application() {
+        true => NSApplicationActivationPolicy::Regular,
+        false => NSApplicationActivationPolicy::Prohibited,
+    });
     platform.finishLaunching();
     // Has the windows of this process alone say that they get the keys, and that the user
     // sees them. In one that does not, a page has no focus, and WebKit drops all clicks.
@@ -377,7 +386,10 @@ impl Desk {
             is_own: true,
         };
         desk.add(view);
-        desk.window.orderBack(None);
+        match is_application() {
+            true => desk.window.makeKeyAndOrderFront(None),
+            false => desk.window.orderBack(None),
+        }
         wait_until("the window", || desk.window.isVisible());
         desk
     }
