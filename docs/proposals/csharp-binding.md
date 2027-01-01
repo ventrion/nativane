@@ -1,10 +1,10 @@
 # A binding for C#
 
-Written on 2027-01-01 against .NET 10.0.16 and the branch `extensions`, for the owner to decide. Nothing of the binding is built yet. The [roadmap](../roadmap.md) has it as experimental at first. Terms are those of [CONTEXT.md](../../CONTEXT.md).
+Written on 2027-01-01 against .NET 10.0.16 and the branch `extensions`, and accepted by the owner on the same day. The [roadmap](../roadmap.md) has it as experimental at first. Terms are those of [CONTEXT.md](../../CONTEXT.md).
 
 ## In short
 
-**Recommendation: build it, for .NET 10, as a binding like those for Python and Go.**
+**We build it, for .NET 10, as a binding like those for Python and Go.**
 
 - **The shape of section 10 of the [architecture](../architecture.md#10-bindings) fits.** C# has overloading, so a property takes a value or a signal under one name, and the compiler refuses wrong names and types.
 - **The C ABI stays as it is.** No new function and no bridge in C: C# calls the library itself.
@@ -30,12 +30,12 @@ new App("org.example.Counter").Run(ui =>
 });
 ```
 
-**Questions to the owner:**
+**Decided by the owner on 2027-01-01:**
 
-1. **Is .NET 10 the oldest version that we support?** I recommend yes. It has support until [14 November 2028](https://dotnet.microsoft.com/platform/support/policy), and .NET 8 and 9 have had none since November 2026. Programs for .NET 11 can use the same package.
-2. **May a state be read and written as `count.Value`?** The other languages have `get`, `set` and `update`. I recommend yes: `count.Value++` is what somebody who writes C# expects. `Set` stays beside it, for `OnChange(name.Set)`.
-3. **One package with the library for all platforms?** I recommend yes: `Nativane`, about 9 MB. The other way is a small package that asks for one more for each platform, which is more to publish and only saves the download.
-4. **Will you take the name on NuGet?** There is no package `Nativane` today. We need it, and the prefix `Nativane.` for extensions such as `Nativane.Canvas`. Nothing else waits for it: it has to be there before the first release with C#.
+1. **.NET 10 is the oldest version that we support.** It has support until [14 November 2028](https://dotnet.microsoft.com/platform/support/policy), and .NET 8 and 9 have had none since November 2026. Programs for .NET 11 can use the same package.
+2. **A state is read and written as `count.Value`,** because a binding has to feel natural to those who write the language. The other languages have `get`, `set` and `update`. `Set` stays beside it, for `OnChange(name.Set)`.
+3. **One package, `Nativane`, has the library for all platforms,** about 9 MB.
+4. **The name on NuGet.** The organisation `Nativane` exists there. The name of a package belongs to us only with its first upload, and the prefix `Nativane.`, for extensions such as `Nativane.Canvas`, has to be [asked for](https://learn.microsoft.com/en-us/nuget/nuget-org/id-prefix-reservation). Both are steps of the owner, before the first release with C#.
 
 ## What was tried
 
@@ -217,7 +217,7 @@ new Stepper(ui).Id("stepper").Grow(1).Amount(amount).OnChange(amount.Set)
 
 Then it goes into the required checks.
 
-## If the answer is yes
+## The parts of the work
 
 Each part is for one worker and is read by somebody who has not written it. "Green" means `scripts/check.sh core` too, as it compares the generated files.
 
