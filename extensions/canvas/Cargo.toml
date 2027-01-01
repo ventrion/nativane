@@ -248,3 +248,7 @@ required-features = ["nativane"]
 name = "appkit"
 harness = false
 required-features = ["nativane"]
+
+[[test]]
+name = "panics"
+required-features = ["nativane"]
