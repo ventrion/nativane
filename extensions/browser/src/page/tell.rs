@@ -69,9 +69,15 @@ impl Page {
     }
 
     /// Whether an address waits to be told.
-    pub(super) fn has_news(&self) -> bool {
+    pub(super) fn tells_address(&self) -> bool {
         let told = self.told.borrow();
         told.iter().any(|one| matches!(one, Told::Address(_)))
+    }
+
+    /// Tells where the page is.
+    pub(super) fn tell_address(&self) {
+        let address = self.state.borrow().address.clone();
+        self.tell(Told::Address(address));
     }
 
     /// Forgets what waits of the same kind, as there is something newer.
@@ -158,6 +164,12 @@ impl Page {
                 kept.push_back(told);
                 continue;
             };
+            // A function that was called just now has run the loop, and the page has gone on.
+            if let Told::Address(address) = &told
+                && *address != self.state.borrow().address
+            {
+                continue;
+            }
             if told.is_replaced() {
                 self.rest();
             }

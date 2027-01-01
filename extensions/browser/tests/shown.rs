@@ -3,6 +3,22 @@
 //! every single step. Pages may be silent, be busy, never finish, come without a permission or
 //! in place of another, and the application may be slow. How a real engine keeps its part is
 //! tried in `engine`.
+//!
+//! **What the rule does not rest on:** whether `is_done` in `page.rs` is right, which says that
+//! an address that is given needs no load. It was wrong once: a page that had gone on and was
+//! stopped counted as the address that had led there, which was not noted, so the page was seen
+//! under that address. These orders find that, and with the repairs taken out in turn:
+//!
+//! | `is_done` | the address is noted with the answer | the rule |
+//! |---|---|---|
+//! | as it was | no | broken |
+//! | repaired | no | broken, in fewer orders |
+//! | as it was | yes | holds in all orders |
+//! | always true once there is a view for something | yes | holds in all orders |
+//! | repaired | yes | holds in all orders |
+//!
+//! So a mistake there costs a load, and shows no page under another address. Whoever changes
+//! `takes`, `given` or `has_news` there tries this again.
 #![cfg(all(feature = "nativane", not(feature = "widget")))]
 #![allow(clippy::unwrap_used)]
 
@@ -44,6 +60,15 @@ fn origin(address: &str) -> String {
     }
 }
 
+/// Gives an address. What the application takes for that of the page then is what the contract
+/// of the answer says: this one, or the one that the last event has told.
+fn gives(library: &Browser, address: &str, last: &RefCell<String>) -> String {
+    match library.set_address(address).unwrap() {
+        Given::Taken => address.into(),
+        Given::Kept => last.borrow().clone(),
+    }
+}
+
 #[test]
 fn a_page_is_shown_only_once_its_address_was_told() {
     let mut random = Random(20_270_101);
@@ -51,19 +76,31 @@ fn a_page_is_shown_only_once_its_address_was_told() {
     for sequence in 0..60_000 {
         let library = Browser::new().unwrap();
         let engine = take_made().pop().unwrap();
-        // What waits for the application, and the last errors.
+        // What waits for the application, what it was told last, and the errors.
         let events: Rc<RefCell<VecDeque<String>>> = Rc::default();
+        let last: Rc<RefCell<String>> = Rc::default();
         let errors: Rc<RefCell<usize>> = Rc::default();
         let (tell, fail) = (Rc::clone(&events), Rc::clone(&errors));
-        let tell = move |address| tell.borrow_mut().push_back(address);
+        let tells = Rc::clone(&last);
+        let tell = move |address: String| {
+            tells.borrow_mut().clone_from(&address);
+            tell.borrow_mut().push_back(address);
+        };
         library.on_address(Box::new(tell)).unwrap();
         library
             .on_error(Box::new(move |_| *fail.borrow_mut() += 1))
             .unwrap();
-        // What the application takes for the address of the page.
+        // What the application takes for the address of the page, and the address that it gives
+        // again and again, as with a button for it.
         let mut believes = String::new();
+        let mut own = PAGES[random.below(PAGES.len())];
         let (undoes, mut is_mute) = (random.below(4) == 0, false);
+        let is_slow = random.below(4) == 0;
         let (mut steps, mut hidden_for, mut was_covered) = (Vec::new(), Duration::ZERO, false);
+        // It begins with an address, as most applications do.
+        if random.below(8) > 0 {
+            believes = gives(&library, own, &last);
+        }
         for _ in 0..8 + random.below(24) {
             let page = PAGES[random.below(PAGES.len())];
             let all = engine.views();
@@ -77,7 +114,9 @@ fn a_page_is_shown_only_once_its_address_was_told() {
             // Mostly what an honest page and application do next, or nearly nothing is shown.
             let what = match random.below(4) {
                 0 => random.below(26),
-                _ if !events.borrow().is_empty() => 25,
+                _ if !events.borrow().is_empty() && !(is_slow && random.below(4) > 0) => 25,
+                // Some ways end after the permission.
+                _ if view.permitted().is_some() && random.below(3) == 0 => 19,
                 _ if view.permitted().is_some() => 9,
                 _ if view.coming().is_some() => 5,
                 _ if view.is_asked() => 13,
@@ -86,11 +125,13 @@ fn a_page_is_shown_only_once_its_address_was_told() {
             };
             let step = match what {
                 0..=2 => {
-                    // Where the server has led from there it goes on to take for it.
-                    if library.set_address(page).unwrap() == Given::Taken {
-                        believes = page.into();
+                    // Mostly the one that it has given before, whatever has become of that.
+                    let is_again = random.below(3) > 0;
+                    if !is_again {
+                        own = page;
                     }
-                    "gives"
+                    believes = gives(&library, own, &last);
+                    if is_again { "gives again" } else { "gives" }
                 }
                 3 => {
                     library.set_html("<p>One</p>").unwrap();
@@ -116,6 +157,13 @@ fn a_page_is_shown_only_once_its_address_was_told() {
                         "permission for what was given"
                     }
                     _ if view.coming().is_some() || view.has_page() => {
+                        // By a link or a script, or the server leads there, also to others.
+                        if view.has_page() && random.below(8) > 0 {
+                            view.begin();
+                        }
+                        if random.below(2) == 0 {
+                            view.redirect();
+                        }
                         view.permit(page);
                         "permission"
                     }
@@ -144,7 +192,9 @@ fn a_page_is_shown_only_once_its_address_was_told() {
                 }
                 18 => {
                     if view.has_page() && !view.address().starts_with("nativane") {
-                        view.push(&format!("{}/#{sequence}", origin(&view.address())));
+                        // Also back to the one that it had.
+                        let place = ["", "#place"][random.below(2)];
+                        view.push(&format!("{}/{place}", origin(&view.address())));
                     }
                     "has another address"
                 }
@@ -179,12 +229,8 @@ fn a_page_is_shown_only_once_its_address_was_told() {
                     if let Some(address) = event {
                         believes = address;
                         // A signal that nobody changes, which is compared after the last.
-                        if undoes
-                            && events.borrow().is_empty()
-                            && believes != PAGES[0]
-                            && library.set_address(PAGES[0]).unwrap() == Given::Taken
-                        {
-                            believes = PAGES[0].into();
+                        if undoes && events.borrow().is_empty() && believes != own {
+                            believes = gives(&library, own, &last);
                         }
                         library.address_heard().unwrap();
                         "handles"
@@ -196,10 +242,9 @@ fn a_page_is_shown_only_once_its_address_was_told() {
                 }
             };
             *kinds.entry(step).or_default() += 1;
-            steps.push(format!(
-                "{step} {page} {}",
-                if is_old { "(old)" } else { "" }
-            ));
+            let old = if is_old { "(old) " } else { "" };
+            let (now, told) = (engine.view().address(), events.borrow().len());
+            steps.push(format!("{step} {old}{own}: has {now:?}, {told} wait"));
 
             let view = engine.view();
             let here = view.address();
@@ -228,6 +273,9 @@ fn a_page_is_shown_only_once_its_address_was_told() {
             );
         }
         engine.cover(false);
+        // What is due is done now, and the page that it takes away is gone with the next turn.
+        engine.idle();
+        engine.idle();
         // All answer and handle what they have. What the application takes for the address is
         // then that of the page to the letter.
         if random.below(2) == 0 {
@@ -270,6 +318,8 @@ fn a_page_is_shown_only_once_its_address_was_told() {
         "is known to the letter",
         "steps",
         "handles",
+        "gives again",
+        "fails",
     ] {
         assert!(kinds[kind] > 5_000, "{kinds:?}");
     }

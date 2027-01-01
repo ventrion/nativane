@@ -441,7 +441,7 @@ impl Engine {
             Some(html) => {
                 view.commit_as(&address, true);
                 if !html.is_empty() {
-                    self.tell(&address, None);
+                    self.begins(&address);
                 }
             }
             None => {
@@ -589,6 +589,11 @@ impl Engine {
     /// The address of the page that is shown, also that of HTML.
     pub fn address(&self) -> String {
         self.view().address()
+    }
+
+    /// The script of the library in the HTML with this address says that it is there.
+    pub fn begins(&self, html: &str) {
+        self.tell(html, None);
     }
 
     fn tell(&self, html: &str, text: Option<&str>) {

@@ -138,6 +138,42 @@ fn only_html_of_the_application_has_messages() {
 }
 
 #[test]
+fn html_that_goes_to_a_place_in_it_keeps_its_messages() {
+    for is_early in [true, false] {
+        let all = Alone::new();
+        all.library.set_html("<p>One</p>").unwrap();
+        all.library.send("before").unwrap();
+        let view = all.engine.view();
+        let html = view.coming().unwrap();
+        let goes = || view.push(&format!("{html}#/start"));
+        view.commit_html();
+        // Its scripts run before it has said where it is.
+        all.engine.begins(&html);
+        all.engine.say_as(&html, "early");
+        if is_early {
+            goes();
+        }
+        all.engine.settle();
+        if !is_early {
+            goes();
+            all.engine.settle();
+        }
+        assert_eq!(view.seen(), Seen::Shown);
+        all.engine.say_as(&html, "later");
+        all.library.send("after").unwrap();
+        assert_eq!(all.engine.texts(), ["before", "after"], "{is_early}");
+        assert_eq!(all.told(), ["message early", "message later"], "{is_early}");
+        // Another page has nothing of it, whatever it says that it is.
+        assert!(all.engine.go(EVIL));
+        all.engine.say_as(&html, "forged");
+        all.engine.say_as(&format!("{html}#/start"), "forged");
+        all.library.send("secret").unwrap();
+        assert_eq!(all.engine.texts(), NOTHING);
+        assert_eq!(all.told(), [format!("address {EVIL}")]);
+    }
+}
+
+#[test]
 fn the_way_is_closed_whatever_brings_another_page() {
     type Leave = fn(&Running);
     let ways: [(&str, Leave); 5] = [
@@ -554,6 +590,97 @@ fn a_page_is_shown_once_its_address_was_handled() {
     all.engine.settle();
     assert_eq!((view.address(), view.seen()), (HOME.into(), Seen::Shown));
     assert_eq!(all.told(), NOTHING);
+}
+
+#[test]
+fn an_address_is_given_again_while_the_page_before_it_is_asked() {
+    const GO: &str = "https://bank.example/go";
+    type End = fn(&OneView);
+    let ends: [(&str, End); 2] = [
+        ("stopped", |view| view.stop()),
+        ("failed", |view| view.fail("Could not connect")),
+    ];
+    for (name, end) in ends {
+        // The server of the application leads to another page.
+        let all = Alone::new();
+        all.library.set_address(GO).unwrap();
+        all.engine.lead_to(EVIL);
+        assert_eq!(all.told(), [format!("address {EVIL}")]);
+        // That goes on and ends this after the permission, so it is asked where it is.
+        let view = all.engine.view();
+        view.begin();
+        assert!(view.permit("https://other.example/"));
+        end(&view);
+        assert!(view.seen() == Seen::Hidden && view.is_asked());
+        all.engine.loaded.take();
+        // It is no longer on its way, so its answer counts for nothing.
+        let given = all.library.set_address(GO).unwrap();
+        assert_eq!(given, Given::Taken, "{name}");
+        assert_eq!(all.engine.loaded.take(), [GO], "{name}");
+        assert!(!all.engine.has_page());
+        all.engine.lead_to(EVIL);
+        assert!(all.told().contains(&format!("address {EVIL}")), "{name}");
+        assert_eq!(all.engine.view().seen(), Seen::Shown);
+    }
+}
+
+#[test]
+fn an_older_event_that_is_handled_late_is_followed_by_the_address_of_the_page() {
+    let all = Alone::at(HOME);
+    let told = Rc::clone(&all.told);
+    let hear = move |address| told.borrow_mut().push(address);
+    all.library.on_address(Box::new(hear)).unwrap();
+    // The page goes elsewhere. Before the application has handled that, it gives its own.
+    let view = all.engine.view();
+    view.begin();
+    assert!(view.permit(EVIL));
+    view.commit(EVIL);
+    assert!(view.says_where());
+    all.engine.idle();
+    assert_eq!(all.told.take(), [EVIL]);
+    all.library.set_address(HOME).unwrap();
+    let view = all.engine.view();
+    assert!(view.permit(HOME));
+    view.commit(HOME);
+    assert!(view.says_where());
+    // In the pause between two addresses the page has another one for a moment.
+    for address in ["https://bank.example/#place", HOME] {
+        view.push(address);
+        assert!(view.says_where());
+    }
+    // It handles the older event now, and takes that address for the one of the page.
+    all.library.address_heard().unwrap();
+    assert!(!view.is_asked() && view.seen() == Seen::Hidden);
+    assert_eq!(all.told(), [HOME]);
+    all.library.address_heard().unwrap();
+    assert!(view.answer());
+    assert_eq!(view.seen(), Seen::Shown);
+}
+
+#[test]
+fn a_function_that_runs_the_loop_hears_of_no_older_address_afterwards() {
+    let all = Alone::at(HOME);
+    let view = all.engine.view();
+    let (told, engine) = (Rc::clone(&all.told), Rc::clone(&all.engine));
+    // As with a dialog that it waits for: the page goes elsewhere meanwhile, and is shown.
+    let hear = move |title: String| {
+        if title == "Home" {
+            assert!(engine.go(EVIL));
+            engine.pass(Duration::from_millis(200));
+            engine.settle();
+            assert_eq!(engine.view().seen(), Seen::Shown);
+        }
+        told.borrow_mut().push(format!("title {title}"));
+    };
+    all.library.on_title(Box::new(hear)).unwrap();
+    view.title("Home");
+    view.push("https://bank.example/#place");
+    assert!(view.says_where());
+    all.engine.idle();
+    assert_eq!(view.address(), EVIL);
+    let told = all.told();
+    let last = told.iter().rfind(|one| one.starts_with("address "));
+    assert_eq!(last, Some(&format!("address {EVIL}")), "{told:?}");
 }
 
 #[test]

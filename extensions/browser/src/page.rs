@@ -4,7 +4,7 @@
 //! be written by anybody.
 //!
 //! **A page is shown only once its address is known and has been told. Otherwise it is taken
-//! away, with an error.** Three sentences hold this, whatever a page does:
+//! away, with an error.** Four sentences hold this, whatever a page does:
 //!
 //! 1. No other document comes without a permission, and [`Page::permit`] hides the view of the
 //!    engine before it gives one. So nobody has to notice a new document in time.
@@ -12,6 +12,9 @@
 //!    leads on to [`Page::reveal`], which alone shows the view: the document says itself where
 //!    it is, and the application handles the event for that.
 //! 3. One clock runs while something is hidden. When it ends, the page is taken away.
+//! 4. What the application takes for the address of the page is noted together with the answer
+//!    to what it gives, in [`Page::takes`], and with each event. [`Page::go_on`] compares it
+//!    with the page that is there, and tells where that is if the two differ.
 //!
 //! | [`Stage`] | Seen, takes input | Leads on | Ends at the latest |
 //! |---|---|---|---|
@@ -19,7 +22,7 @@
 //! | `Coming`, in a new view | no | permission: `Asked`; a refusal, a failure: `Nothing` and an error | [`Limits::answer`] |
 //! | `Asked`: permission given, the old document may still be there | no | it has come and says where it is: `Telling`; it says something else or nothing: `Nothing` and an error; it does not come: the one before, if there is one, is asked | [`Limits::show`] |
 //! | `Telling`: the application is told | no | it has handled that, or knew it: `Painting` | the same |
-//! | `Painting`: the engine paints, where nobody sees it | no | it has painted: `Shown` | the same, but for the time in which the window is not drawn |
+//! | `Painting`: the engine paints, where nobody sees it | no | it has painted: `Shown` | the same, but for the time in which the view is not drawn |
 //! | `Shown` | yes | permission: `Asked` | rest |
 //!
 //! From each of them a document without a permission and the end of the process lead to
@@ -396,21 +399,35 @@ impl Page {
         self.tell(Told::Error(why.into()));
     }
 
+    /// Takes what the application has given: this address, or none for HTML. This alone says
+    /// what has become of it, and notes that the application takes that for the address of the
+    /// page from now on. So the two are one thing, and [`go_on`](Page::go_on) compares it with
+    /// the page that is there. If it `is_done` there is nothing to load, as the caller thinks.
+    /// Where that is wrong, a load is missing, but no page is shown under another address.
+    fn takes(&self, address: &str, is_done: bool, load: impl FnOnce()) -> Given {
+        let given = self.state.borrow().given(address).filter(|_| is_done);
+        let given = given.unwrap_or_else(|| {
+            load();
+            Given::Taken
+        });
+        if given == Given::Taken {
+            self.state.borrow_mut().takes(address);
+        }
+        given
+    }
+
     /// The property `address`. An address is loaded in a view of its own, always, but for two
     /// cases in which that is done already.
     pub fn set_address(&self, address: &str) -> Result<Given, Error> {
         if address.is_empty() {
-            self.set_no_address();
-            return Ok(Given::Taken);
+            return Ok(self.set_no_address());
         }
         let address = checked(address)?;
-        if self.is_done(address) {
-            let state = self.state.borrow();
-            return Ok(match state.is_known() && state.address != address {
-                true => Given::Kept,
-                false => Given::Taken,
-            });
-        }
+        Ok(self.takes(address, self.is_done(address), || self.load(address)))
+    }
+
+    /// Loads an address that the application has given.
+    fn load(&self, address: &str) {
         let is_too_often = self.is_too_often(address);
         let stage = match is_too_often {
             true => Stage::Nothing,
@@ -420,7 +437,6 @@ impl Page {
         let number = self.turn(stage, address, Messages::Closed, history);
         {
             let mut state = self.state.borrow_mut();
-            state.takes(address);
             state.given = Some(Answer {
                 address: address.into(),
                 ..Answer::default()
@@ -439,26 +455,29 @@ impl Page {
                  failed. If it leads elsewhere by itself, take the address over in on_address"
             )));
         }
-        Ok(Given::Taken)
     }
 
     /// Whether this address is there now, or on its way as the application has given it. In
-    /// the second case there is no page yet that could keep it from coming.
+    /// the second case there is no page yet that could keep it from coming, or it has just come
+    /// and has done nothing yet. What the application takes for the address of the page is the
+    /// business of [`takes`](Page::takes).
     fn is_done(&self, address: &str) -> bool {
         let state = self.state.borrow();
         let given = state.given.as_ref().filter(|one| one.address == address);
         match state.stage {
             Stage::Nothing => false,
             Stage::Coming => given.is_some(),
-            Stage::Asked => given.is_some() && state.document.is_first,
+            Stage::Asked => {
+                let document = &state.document;
+                given.is_some() && document.is_first && !document.has_gone_on
+            }
             // The engine writes `https://a.example` as `https://a.example/`.
             Stage::Telling | Stage::Painting | Stage::Shown => {
                 let is_given = |given: &Answer| {
                     given.is_answered || given.written.as_ref() == Some(&state.address)
                 };
                 let is_there = state.address == address || given.is_some_and(is_given);
-                let is_known = state.known == address || state.known == state.address;
-                is_there && is_known && !state.is_going
+                is_there && !state.is_going
             }
         }
     }
@@ -475,45 +494,46 @@ impl Page {
     }
 
     /// An empty address takes a page away, but no HTML.
-    fn set_no_address(&self) {
+    fn set_no_address(&self) -> Given {
         let (is_html, is_empty) = {
             let state = self.state.borrow();
             let is_empty = state.stage == Stage::Nothing && state.address.is_empty();
             (state.is_html, is_empty)
         };
-        if !is_html && !is_empty {
+        self.takes("", is_html || is_empty, || {
             self.show_nothing(self.history_after(""));
             self.state.borrow_mut().has_messages = false;
-        }
-        let mut state = self.state.borrow_mut();
-        state.takes("");
+        })
     }
 
     /// The property `html`.
     pub fn set_html(&self, html: &str) -> Result<(), Error> {
         whole(html)?;
-        {
+        let is_done = {
             let mut state = self.state.borrow_mut();
-            // As with an address.
-            let is_done = match state.stage {
+            // As with an address, but that this page is the application's own.
+            let is_there = match state.stage {
                 Stage::Nothing => false,
                 Stage::Coming => true,
                 Stage::Asked => state.document.is_first,
                 Stage::Telling | Stage::Painting | Stage::Shown => !state.is_going,
             };
-            if is_done && state.is_html && state.html == html {
-                return Ok(());
-            }
+            let is_done = is_there && state.is_html && state.html == html;
             state.html = html.into();
-            // The value that it begins with takes no page away.
+            // The value that it begins with takes no page away, and says nothing of `address`.
             if html.is_empty() && !state.is_html {
                 return Ok(());
             }
-            state.has_messages = true;
-            state.takes("");
-            state.times = Default::default();
-        }
-        self.show_html();
+            is_done
+        };
+        self.takes("", is_done, || {
+            {
+                let mut state = self.state.borrow_mut();
+                state.has_messages = true;
+                state.times = Default::default();
+            }
+            self.show_html();
+        });
         Ok(())
     }
 
@@ -771,8 +791,8 @@ impl Now {
     /// The document for which this permission was given says where it is, or nothing, as it
     /// was not possible to ask it.
     fn is_at(&self, number: u64, here: Option<String>) {
-        let (mut early, mut is_news) = (Vec::new(), false);
-        let (address, here) = {
+        let mut early = Vec::new();
+        let (html, is_news) = {
             let mut state = self.0.state.borrow_mut();
             if state.document.number != number {
                 return;
@@ -799,26 +819,23 @@ impl Now {
                     early = std::mem::take(&mut state.early);
                 }
                 state.stage = Stage::Telling;
-                if state.is_given && (state.is_unsure || state.heard < state.events) {
-                    is_news = true;
-                }
             } else {
                 state.has_gone_on();
             }
             state.address = address.into();
-            is_news |= state.known != address;
-            (address.to_owned(), here)
+            (state.document.address.clone(), state.has_news())
         };
         self.0.drop_told(&Told::Address(String::new()));
         if is_news {
-            self.0.tell(Told::Address(address));
+            self.0.tell_address();
         }
         let title = self.0.state.borrow_mut().next_title.take();
         if let Some(title) = title {
             self.0.titled(&title);
         }
+        // By the document, as it may have gone to another place in it meanwhile.
         for text in early {
-            self.says(&here, text.as_deref());
+            self.says(&html, text.as_deref());
         }
         self.0.go_on();
     }
@@ -918,16 +935,31 @@ impl State {
         matches!(self.stage, Stage::Telling | Stage::Painting | Stage::Shown)
     }
 
-    /// The application has given this address, or HTML.
-    fn takes(&mut self, address: &str) {
-        (self.known, self.is_given, self.is_unsure) = (address.into(), true, false);
+    /// What has become of an address, or of HTML, if nothing is loaded for it, or nothing if
+    /// it has to be loaded.
+    fn given(&self, address: &str) -> Option<Given> {
+        // The document that comes, or is asked, is compared with it once it says where it is.
+        if !self.is_known() || self.known == address {
+            return Some(Given::Taken);
+        }
+        // The application has to know where the page is, and by the last event.
+        (self.known == self.address && !self.is_given).then_some(Given::Kept)
     }
 
-    /// Whether the application knows the address of the document that is there, and has handled
-    /// all events. While one waits, it may still take another address for that of the page, and
-    /// a binding may give one.
-    fn is_told(&self) -> bool {
-        self.known == self.address && self.heard == self.events
+    /// The application has given this address, or HTML. If the last event has told the same,
+    /// that holds, as the application handles it after all others.
+    fn takes(&mut self, address: &str) {
+        if self.is_given || self.known != address {
+            (self.known, self.is_given, self.is_unsure) = (address.into(), true, false);
+        }
+    }
+
+    /// Whether the application has to be told where the document is that is there: it takes
+    /// another address for it, or may do so as it handles an older event after it has given
+    /// this one.
+    fn has_news(&self) -> bool {
+        let is_unsure = self.is_unsure || self.heard < self.events;
+        self.known != self.address || self.is_given && is_unsure
     }
 
     /// What is on its way or shown, and whether that is HTML of the application.
@@ -995,9 +1027,13 @@ impl Page {
             let old = std::mem::replace(&mut state.document, new);
             let stage = std::mem::replace(&mut state.stage, Stage::Asked);
             state.is_asked = false;
-            // If that one has not come, the one before it may still be there.
+            // If that one has not come, the one before it may still be there. It has gone on,
+            // also if the engine has not said so.
             if old.has_come {
-                state.before = Some(old);
+                state.before = Some(Document {
+                    has_gone_on: true,
+                    ..old
+                });
             }
             matches!(stage, Stage::Coming | Stage::Shown)
         };
@@ -1015,11 +1051,23 @@ impl Page {
     }
 
     /// Has the page paint where nobody sees it, once the application has handled what it was
-    /// told. Until then the engine has the picture of the document before.
+    /// told, and takes the address of the page for it. If it takes another one, it is told.
+    /// Until then the engine has the picture of the document before.
     fn go_on(&self) {
+        let (stage, has_news) = {
+            let state = self.state.borrow();
+            (state.stage, state.has_news())
+        };
+        if stage != Stage::Telling || self.tells_address() {
+            return;
+        }
+        if has_news {
+            return self.tell_address();
+        }
         let number = {
             let mut state = self.state.borrow_mut();
-            if state.stage != Stage::Telling || !state.is_told() || self.has_news() {
+            // While an event waits, a binding may still give something.
+            if state.heard < state.events {
                 return;
             }
             state.stage = Stage::Painting;
@@ -1085,7 +1133,8 @@ impl Page {
             if page.clock.get() != clock {
                 return;
             }
-            // No page paints in a window that is not drawn, which the platform says.
+            // No page paints in a window that is not drawn, and none in a view without a size,
+            // as in a Splitter that is closed, which the platform says.
             let is_painting = page.state.borrow().stage == Stage::Painting;
             let left = match is_painting && !page.view.is_drawn() {
                 true => left,
