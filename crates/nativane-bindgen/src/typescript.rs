@@ -97,6 +97,7 @@ const HANDLE_METHODS: &[&str] = &[
     "clear",
     "close",
     "constructor",
+    "content",
     "contextMenu",
     "destroy",
     "detach",
@@ -105,6 +106,8 @@ const HANDLE_METHODS: &[&str] = &[
     "insert",
     "open",
     "parts",
+    "records",
+    "removeContent",
     "removeContextMenu",
     "scrollIntoView",
     "scrollTo",
@@ -555,8 +558,8 @@ fn setter(out: &mut String, of: &Kind, property: &Property) {
         method(
             out,
             &doc,
-            &format!("{method_name}({method_name}: {ty}): this"),
-            &format!("return this.change_({what}, {set}, {method_name}.handle_);"),
+            &format!("{method_name}(value: {ty}): this"),
+            &format!("return this.change_({what}, {set}, value.handle_);"),
         );
         return;
     }
@@ -579,9 +582,10 @@ fn setter(out: &mut String, of: &Kind, property: &Property) {
     method(
         out,
         &doc,
-        &format!("{method_name}({method_name}: Property<{ty}>): this"),
+        // One name for all: that of the property may be a reserved word, such as `default`.
+        &format!("{method_name}(value: Property<{ty}>): this"),
         &format!(
-            "return this.property_({what}, {method_name}, {arguments}, {set}, {bind}, \
+            "return this.property_({what}, value, {arguments}, {set}, {bind}, \
              native.{pass});"
         ),
     );

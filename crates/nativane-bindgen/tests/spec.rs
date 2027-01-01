@@ -1066,8 +1066,8 @@ fn a_name_is_spelled_as_typescript_does_it() {
     for expected in [
         "  switch(): Switch {",
         "export class Switch extends Node {",
-        "  groupId(groupId: Property<number>): this {",
-        "  export(export: Property<Insets>): this {",
+        "  groupId(value: Property<number>): this {",
+        "  export(value: Property<Insets>): this {",
         "  onClick(handler: Handler): this {",
         "export type Align = \"space-between\";",
         "  switchSetGroupId: (node: bigint, value: number) => number;",

@@ -371,7 +371,8 @@ static void on_string_event(void *user_data, nva_node node, const char *text, si
     if (!enter(user_data, &now))
         return;
     napi_value argument = from_text(now.env, text, size);
-    call(&now, 1, &argument);
+    if (argument != NULL)
+        call(&now, 1, &argument);
     leave(&now);
 }
 

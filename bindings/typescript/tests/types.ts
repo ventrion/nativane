@@ -1,7 +1,7 @@
 // What compiles, and what must not. `tsc --noEmit` is the test: a line under
 // `@ts-expect-error` that compiles is an error of its own. Nothing here runs.
 
-import type { Align, Ui } from "../src/generated.ts";
+import type { Align, Column, Ui } from "../src/generated.ts";
 import type { State } from "../src/signal.ts";
 
 export function uses(ui: Ui, count: State<number>, name: State<string>, align: State<Align>): void {
@@ -58,6 +58,9 @@ export function mistakes(ui: Ui, count: State<number>, name: State<string>): voi
   ui.column().child(ui.window());
   // @ts-expect-error this is no handle
   ui.column().child({ handle_: 1n });
+  // A Row and a Column have the same methods, and only their marks differ.
+  // @ts-expect-error a Row is no Column
+  const column: Column = ui.row();
   // @ts-expect-error a text is no child
   ui.column().child("a");
   // @ts-expect-error a Window takes one child at a time

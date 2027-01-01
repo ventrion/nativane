@@ -1231,8 +1231,8 @@ export class Window extends Node {
    *
    * Default: `""`.
    */
-  id(id: Property<string>): this {
-    return this.property_("Window.id", id, one, native.windowSetId, native.windowBindId, native.valueSetString);
+  id(value: Property<string>): this {
+    return this.property_("Window.id", value, one, native.windowSetId, native.windowBindId, native.valueSetString);
   }
 
   /**
@@ -1240,8 +1240,8 @@ export class Window extends Node {
    *
    * Default: `true`.
    */
-  visible(visible: Property<boolean>): this {
-    return this.property_("Window.visible", visible, one, native.windowSetVisible, native.windowBindVisible, native.valueSetBool);
+  visible(value: Property<boolean>): this {
+    return this.property_("Window.visible", value, one, native.windowSetVisible, native.windowBindVisible, native.valueSetBool);
   }
 
   /**
@@ -1249,8 +1249,8 @@ export class Window extends Node {
    *
    * Default: `""`.
    */
-  accessibleLabel(accessibleLabel: Property<string>): this {
-    return this.property_("Window.accessibleLabel", accessibleLabel, one, native.windowSetAccessibleLabel, native.windowBindAccessibleLabel, native.valueSetString);
+  accessibleLabel(value: Property<string>): this {
+    return this.property_("Window.accessibleLabel", value, one, native.windowSetAccessibleLabel, native.windowBindAccessibleLabel, native.valueSetString);
   }
 
   /**
@@ -1258,8 +1258,8 @@ export class Window extends Node {
    *
    * Default: `""`.
    */
-  accessibleDescription(accessibleDescription: Property<string>): this {
-    return this.property_("Window.accessibleDescription", accessibleDescription, one, native.windowSetAccessibleDescription, native.windowBindAccessibleDescription, native.valueSetString);
+  accessibleDescription(value: Property<string>): this {
+    return this.property_("Window.accessibleDescription", value, one, native.windowSetAccessibleDescription, native.windowBindAccessibleDescription, native.valueSetString);
   }
 
   /**
@@ -1267,8 +1267,8 @@ export class Window extends Node {
    *
    * Default: `""`.
    */
-  title(title: Property<string>): this {
-    return this.property_("Window.title", title, one, native.windowSetTitle, native.windowBindTitle, native.valueSetString);
+  title(value: Property<string>): this {
+    return this.property_("Window.title", value, one, native.windowSetTitle, native.windowBindTitle, native.valueSetString);
   }
 
   /**
@@ -1276,8 +1276,8 @@ export class Window extends Node {
    *
    * Default: `"auto"`.
    */
-  width(width: Property<Length>): this {
-    return this.property_("Window.width", width, length, native.windowSetWidth, native.windowBindWidth, native.valueSetLength);
+  width(value: Property<Length>): this {
+    return this.property_("Window.width", value, length, native.windowSetWidth, native.windowBindWidth, native.valueSetLength);
   }
 
   /**
@@ -1285,8 +1285,8 @@ export class Window extends Node {
    *
    * Default: `"auto"`.
    */
-  height(height: Property<Length>): this {
-    return this.property_("Window.height", height, length, native.windowSetHeight, native.windowBindHeight, native.valueSetLength);
+  height(value: Property<Length>): this {
+    return this.property_("Window.height", value, length, native.windowSetHeight, native.windowBindHeight, native.valueSetLength);
   }
 
   /**
@@ -1339,8 +1339,8 @@ export class Dialog extends Node {
    *
    * Default: `""`.
    */
-  id(id: Property<string>): this {
-    return this.property_("Dialog.id", id, one, native.dialogSetId, native.dialogBindId, native.valueSetString);
+  id(value: Property<string>): this {
+    return this.property_("Dialog.id", value, one, native.dialogSetId, native.dialogBindId, native.valueSetString);
   }
 
   /**
@@ -1348,8 +1348,8 @@ export class Dialog extends Node {
    *
    * Default: `true`.
    */
-  visible(visible: Property<boolean>): this {
-    return this.property_("Dialog.visible", visible, one, native.dialogSetVisible, native.dialogBindVisible, native.valueSetBool);
+  visible(value: Property<boolean>): this {
+    return this.property_("Dialog.visible", value, one, native.dialogSetVisible, native.dialogBindVisible, native.valueSetBool);
   }
 
   /**
@@ -1357,8 +1357,8 @@ export class Dialog extends Node {
    *
    * Default: `""`.
    */
-  accessibleLabel(accessibleLabel: Property<string>): this {
-    return this.property_("Dialog.accessibleLabel", accessibleLabel, one, native.dialogSetAccessibleLabel, native.dialogBindAccessibleLabel, native.valueSetString);
+  accessibleLabel(value: Property<string>): this {
+    return this.property_("Dialog.accessibleLabel", value, one, native.dialogSetAccessibleLabel, native.dialogBindAccessibleLabel, native.valueSetString);
   }
 
   /**
@@ -1366,8 +1366,8 @@ export class Dialog extends Node {
    *
    * Default: `""`.
    */
-  accessibleDescription(accessibleDescription: Property<string>): this {
-    return this.property_("Dialog.accessibleDescription", accessibleDescription, one, native.dialogSetAccessibleDescription, native.dialogBindAccessibleDescription, native.valueSetString);
+  accessibleDescription(value: Property<string>): this {
+    return this.property_("Dialog.accessibleDescription", value, one, native.dialogSetAccessibleDescription, native.dialogBindAccessibleDescription, native.valueSetString);
   }
 
   /**
@@ -1375,8 +1375,8 @@ export class Dialog extends Node {
    *
    * Default: `""`.
    */
-  title(title: Property<string>): this {
-    return this.property_("Dialog.title", title, one, native.dialogSetTitle, native.dialogBindTitle, native.valueSetString);
+  title(value: Property<string>): this {
+    return this.property_("Dialog.title", value, one, native.dialogSetTitle, native.dialogBindTitle, native.valueSetString);
   }
 
   /**
@@ -1384,8 +1384,8 @@ export class Dialog extends Node {
    *
    * Default: `"auto"`.
    */
-  width(width: Property<Length>): this {
-    return this.property_("Dialog.width", width, length, native.dialogSetWidth, native.dialogBindWidth, native.valueSetLength);
+  width(value: Property<Length>): this {
+    return this.property_("Dialog.width", value, length, native.dialogSetWidth, native.dialogBindWidth, native.valueSetLength);
   }
 
   /**
@@ -1393,8 +1393,8 @@ export class Dialog extends Node {
    *
    * Default: `"auto"`.
    */
-  height(height: Property<Length>): this {
-    return this.property_("Dialog.height", height, length, native.dialogSetHeight, native.dialogBindHeight, native.valueSetLength);
+  height(value: Property<Length>): this {
+    return this.property_("Dialog.height", value, length, native.dialogSetHeight, native.dialogBindHeight, native.valueSetLength);
   }
 
   /**
@@ -1455,8 +1455,8 @@ export class Message extends Node {
    *
    * Default: `""`.
    */
-  id(id: Property<string>): this {
-    return this.property_("Message.id", id, one, native.messageSetId, native.messageBindId, native.valueSetString);
+  id(value: Property<string>): this {
+    return this.property_("Message.id", value, one, native.messageSetId, native.messageBindId, native.valueSetString);
   }
 
   /**
@@ -1464,8 +1464,8 @@ export class Message extends Node {
    *
    * Default: `true`.
    */
-  visible(visible: Property<boolean>): this {
-    return this.property_("Message.visible", visible, one, native.messageSetVisible, native.messageBindVisible, native.valueSetBool);
+  visible(value: Property<boolean>): this {
+    return this.property_("Message.visible", value, one, native.messageSetVisible, native.messageBindVisible, native.valueSetBool);
   }
 
   /**
@@ -1473,8 +1473,8 @@ export class Message extends Node {
    *
    * Default: `""`.
    */
-  accessibleLabel(accessibleLabel: Property<string>): this {
-    return this.property_("Message.accessibleLabel", accessibleLabel, one, native.messageSetAccessibleLabel, native.messageBindAccessibleLabel, native.valueSetString);
+  accessibleLabel(value: Property<string>): this {
+    return this.property_("Message.accessibleLabel", value, one, native.messageSetAccessibleLabel, native.messageBindAccessibleLabel, native.valueSetString);
   }
 
   /**
@@ -1482,8 +1482,8 @@ export class Message extends Node {
    *
    * Default: `""`.
    */
-  accessibleDescription(accessibleDescription: Property<string>): this {
-    return this.property_("Message.accessibleDescription", accessibleDescription, one, native.messageSetAccessibleDescription, native.messageBindAccessibleDescription, native.valueSetString);
+  accessibleDescription(value: Property<string>): this {
+    return this.property_("Message.accessibleDescription", value, one, native.messageSetAccessibleDescription, native.messageBindAccessibleDescription, native.valueSetString);
   }
 
   /**
@@ -1491,8 +1491,8 @@ export class Message extends Node {
    *
    * Default: `""`.
    */
-  title(title: Property<string>): this {
-    return this.property_("Message.title", title, one, native.messageSetTitle, native.messageBindTitle, native.valueSetString);
+  title(value: Property<string>): this {
+    return this.property_("Message.title", value, one, native.messageSetTitle, native.messageBindTitle, native.valueSetString);
   }
 
   /**
@@ -1500,8 +1500,8 @@ export class Message extends Node {
    *
    * Default: `""`.
    */
-  text(text: Property<string>): this {
-    return this.property_("Message.text", text, one, native.messageSetText, native.messageBindText, native.valueSetString);
+  text(value: Property<string>): this {
+    return this.property_("Message.text", value, one, native.messageSetText, native.messageBindText, native.valueSetString);
   }
 
   /**
@@ -1509,8 +1509,8 @@ export class Message extends Node {
    *
    * Default: `"OK"`.
    */
-  confirm(confirm: Property<string>): this {
-    return this.property_("Message.confirm", confirm, one, native.messageSetConfirm, native.messageBindConfirm, native.valueSetString);
+  confirm(value: Property<string>): this {
+    return this.property_("Message.confirm", value, one, native.messageSetConfirm, native.messageBindConfirm, native.valueSetString);
   }
 
   /**
@@ -1518,8 +1518,8 @@ export class Message extends Node {
    *
    * Default: `""`.
    */
-  reject(reject: Property<string>): this {
-    return this.property_("Message.reject", reject, one, native.messageSetReject, native.messageBindReject, native.valueSetString);
+  reject(value: Property<string>): this {
+    return this.property_("Message.reject", value, one, native.messageSetReject, native.messageBindReject, native.valueSetString);
   }
 
   /**
@@ -1527,8 +1527,8 @@ export class Message extends Node {
    *
    * Default: `""`.
    */
-  cancel(cancel: Property<string>): this {
-    return this.property_("Message.cancel", cancel, one, native.messageSetCancel, native.messageBindCancel, native.valueSetString);
+  cancel(value: Property<string>): this {
+    return this.property_("Message.cancel", value, one, native.messageSetCancel, native.messageBindCancel, native.valueSetString);
   }
 
   /**
@@ -1590,8 +1590,8 @@ export class OpenDialog extends Node {
    *
    * Default: `""`.
    */
-  id(id: Property<string>): this {
-    return this.property_("OpenDialog.id", id, one, native.openDialogSetId, native.openDialogBindId, native.valueSetString);
+  id(value: Property<string>): this {
+    return this.property_("OpenDialog.id", value, one, native.openDialogSetId, native.openDialogBindId, native.valueSetString);
   }
 
   /**
@@ -1599,8 +1599,8 @@ export class OpenDialog extends Node {
    *
    * Default: `true`.
    */
-  visible(visible: Property<boolean>): this {
-    return this.property_("OpenDialog.visible", visible, one, native.openDialogSetVisible, native.openDialogBindVisible, native.valueSetBool);
+  visible(value: Property<boolean>): this {
+    return this.property_("OpenDialog.visible", value, one, native.openDialogSetVisible, native.openDialogBindVisible, native.valueSetBool);
   }
 
   /**
@@ -1608,8 +1608,8 @@ export class OpenDialog extends Node {
    *
    * Default: `""`.
    */
-  accessibleLabel(accessibleLabel: Property<string>): this {
-    return this.property_("OpenDialog.accessibleLabel", accessibleLabel, one, native.openDialogSetAccessibleLabel, native.openDialogBindAccessibleLabel, native.valueSetString);
+  accessibleLabel(value: Property<string>): this {
+    return this.property_("OpenDialog.accessibleLabel", value, one, native.openDialogSetAccessibleLabel, native.openDialogBindAccessibleLabel, native.valueSetString);
   }
 
   /**
@@ -1617,8 +1617,8 @@ export class OpenDialog extends Node {
    *
    * Default: `""`.
    */
-  accessibleDescription(accessibleDescription: Property<string>): this {
-    return this.property_("OpenDialog.accessibleDescription", accessibleDescription, one, native.openDialogSetAccessibleDescription, native.openDialogBindAccessibleDescription, native.valueSetString);
+  accessibleDescription(value: Property<string>): this {
+    return this.property_("OpenDialog.accessibleDescription", value, one, native.openDialogSetAccessibleDescription, native.openDialogBindAccessibleDescription, native.valueSetString);
   }
 
   /**
@@ -1626,8 +1626,8 @@ export class OpenDialog extends Node {
    *
    * Default: `""`.
    */
-  title(title: Property<string>): this {
-    return this.property_("OpenDialog.title", title, one, native.openDialogSetTitle, native.openDialogBindTitle, native.valueSetString);
+  title(value: Property<string>): this {
+    return this.property_("OpenDialog.title", value, one, native.openDialogSetTitle, native.openDialogBindTitle, native.valueSetString);
   }
 
   /**
@@ -1635,8 +1635,8 @@ export class OpenDialog extends Node {
    *
    * Default: none.
    */
-  extensions(extensions: Property<readonly string[]>): this {
-    return this.property_("OpenDialog.extensions", extensions, one, native.openDialogSetExtensions, native.openDialogBindExtensions, native.valueSetStrings);
+  extensions(value: Property<readonly string[]>): this {
+    return this.property_("OpenDialog.extensions", value, one, native.openDialogSetExtensions, native.openDialogBindExtensions, native.valueSetStrings);
   }
 
   /**
@@ -1644,8 +1644,8 @@ export class OpenDialog extends Node {
    *
    * Default: `false`.
    */
-  multiple(multiple: Property<boolean>): this {
-    return this.property_("OpenDialog.multiple", multiple, one, native.openDialogSetMultiple, native.openDialogBindMultiple, native.valueSetBool);
+  multiple(value: Property<boolean>): this {
+    return this.property_("OpenDialog.multiple", value, one, native.openDialogSetMultiple, native.openDialogBindMultiple, native.valueSetBool);
   }
 
   /**
@@ -1653,8 +1653,8 @@ export class OpenDialog extends Node {
    *
    * Default: `false`.
    */
-  folder(folder: Property<boolean>): this {
-    return this.property_("OpenDialog.folder", folder, one, native.openDialogSetFolder, native.openDialogBindFolder, native.valueSetBool);
+  folder(value: Property<boolean>): this {
+    return this.property_("OpenDialog.folder", value, one, native.openDialogSetFolder, native.openDialogBindFolder, native.valueSetBool);
   }
 
   /**
@@ -1707,8 +1707,8 @@ export class SaveDialog extends Node {
    *
    * Default: `""`.
    */
-  id(id: Property<string>): this {
-    return this.property_("SaveDialog.id", id, one, native.saveDialogSetId, native.saveDialogBindId, native.valueSetString);
+  id(value: Property<string>): this {
+    return this.property_("SaveDialog.id", value, one, native.saveDialogSetId, native.saveDialogBindId, native.valueSetString);
   }
 
   /**
@@ -1716,8 +1716,8 @@ export class SaveDialog extends Node {
    *
    * Default: `true`.
    */
-  visible(visible: Property<boolean>): this {
-    return this.property_("SaveDialog.visible", visible, one, native.saveDialogSetVisible, native.saveDialogBindVisible, native.valueSetBool);
+  visible(value: Property<boolean>): this {
+    return this.property_("SaveDialog.visible", value, one, native.saveDialogSetVisible, native.saveDialogBindVisible, native.valueSetBool);
   }
 
   /**
@@ -1725,8 +1725,8 @@ export class SaveDialog extends Node {
    *
    * Default: `""`.
    */
-  accessibleLabel(accessibleLabel: Property<string>): this {
-    return this.property_("SaveDialog.accessibleLabel", accessibleLabel, one, native.saveDialogSetAccessibleLabel, native.saveDialogBindAccessibleLabel, native.valueSetString);
+  accessibleLabel(value: Property<string>): this {
+    return this.property_("SaveDialog.accessibleLabel", value, one, native.saveDialogSetAccessibleLabel, native.saveDialogBindAccessibleLabel, native.valueSetString);
   }
 
   /**
@@ -1734,8 +1734,8 @@ export class SaveDialog extends Node {
    *
    * Default: `""`.
    */
-  accessibleDescription(accessibleDescription: Property<string>): this {
-    return this.property_("SaveDialog.accessibleDescription", accessibleDescription, one, native.saveDialogSetAccessibleDescription, native.saveDialogBindAccessibleDescription, native.valueSetString);
+  accessibleDescription(value: Property<string>): this {
+    return this.property_("SaveDialog.accessibleDescription", value, one, native.saveDialogSetAccessibleDescription, native.saveDialogBindAccessibleDescription, native.valueSetString);
   }
 
   /**
@@ -1743,8 +1743,8 @@ export class SaveDialog extends Node {
    *
    * Default: `""`.
    */
-  title(title: Property<string>): this {
-    return this.property_("SaveDialog.title", title, one, native.saveDialogSetTitle, native.saveDialogBindTitle, native.valueSetString);
+  title(value: Property<string>): this {
+    return this.property_("SaveDialog.title", value, one, native.saveDialogSetTitle, native.saveDialogBindTitle, native.valueSetString);
   }
 
   /**
@@ -1752,8 +1752,8 @@ export class SaveDialog extends Node {
    *
    * Default: none.
    */
-  extensions(extensions: Property<readonly string[]>): this {
-    return this.property_("SaveDialog.extensions", extensions, one, native.saveDialogSetExtensions, native.saveDialogBindExtensions, native.valueSetStrings);
+  extensions(value: Property<readonly string[]>): this {
+    return this.property_("SaveDialog.extensions", value, one, native.saveDialogSetExtensions, native.saveDialogBindExtensions, native.valueSetStrings);
   }
 
   /**
@@ -1761,8 +1761,8 @@ export class SaveDialog extends Node {
    *
    * Default: `""`.
    */
-  fileName(fileName: Property<string>): this {
-    return this.property_("SaveDialog.fileName", fileName, one, native.saveDialogSetFileName, native.saveDialogBindFileName, native.valueSetString);
+  fileName(value: Property<string>): this {
+    return this.property_("SaveDialog.fileName", value, one, native.saveDialogSetFileName, native.saveDialogBindFileName, native.valueSetString);
   }
 
   /**
@@ -1816,8 +1816,8 @@ export class Column extends Node {
    *
    * Default: `""`.
    */
-  id(id: Property<string>): this {
-    return this.property_("Column.id", id, one, native.columnSetId, native.columnBindId, native.valueSetString);
+  id(value: Property<string>): this {
+    return this.property_("Column.id", value, one, native.columnSetId, native.columnBindId, native.valueSetString);
   }
 
   /**
@@ -1825,8 +1825,8 @@ export class Column extends Node {
    *
    * Default: `true`.
    */
-  visible(visible: Property<boolean>): this {
-    return this.property_("Column.visible", visible, one, native.columnSetVisible, native.columnBindVisible, native.valueSetBool);
+  visible(value: Property<boolean>): this {
+    return this.property_("Column.visible", value, one, native.columnSetVisible, native.columnBindVisible, native.valueSetBool);
   }
 
   /**
@@ -1834,8 +1834,8 @@ export class Column extends Node {
    *
    * Default: `""`.
    */
-  accessibleLabel(accessibleLabel: Property<string>): this {
-    return this.property_("Column.accessibleLabel", accessibleLabel, one, native.columnSetAccessibleLabel, native.columnBindAccessibleLabel, native.valueSetString);
+  accessibleLabel(value: Property<string>): this {
+    return this.property_("Column.accessibleLabel", value, one, native.columnSetAccessibleLabel, native.columnBindAccessibleLabel, native.valueSetString);
   }
 
   /**
@@ -1843,8 +1843,8 @@ export class Column extends Node {
    *
    * Default: `""`.
    */
-  accessibleDescription(accessibleDescription: Property<string>): this {
-    return this.property_("Column.accessibleDescription", accessibleDescription, one, native.columnSetAccessibleDescription, native.columnBindAccessibleDescription, native.valueSetString);
+  accessibleDescription(value: Property<string>): this {
+    return this.property_("Column.accessibleDescription", value, one, native.columnSetAccessibleDescription, native.columnBindAccessibleDescription, native.valueSetString);
   }
 
   /**
@@ -1852,8 +1852,8 @@ export class Column extends Node {
    *
    * Default: `true`.
    */
-  enabled(enabled: Property<boolean>): this {
-    return this.property_("Column.enabled", enabled, one, native.columnSetEnabled, native.columnBindEnabled, native.valueSetBool);
+  enabled(value: Property<boolean>): this {
+    return this.property_("Column.enabled", value, one, native.columnSetEnabled, native.columnBindEnabled, native.valueSetBool);
   }
 
   /**
@@ -1861,8 +1861,8 @@ export class Column extends Node {
    *
    * Default: `"auto"`.
    */
-  width(width: Property<Length>): this {
-    return this.property_("Column.width", width, length, native.columnSetWidth, native.columnBindWidth, native.valueSetLength);
+  width(value: Property<Length>): this {
+    return this.property_("Column.width", value, length, native.columnSetWidth, native.columnBindWidth, native.valueSetLength);
   }
 
   /**
@@ -1870,8 +1870,8 @@ export class Column extends Node {
    *
    * Default: `"auto"`.
    */
-  height(height: Property<Length>): this {
-    return this.property_("Column.height", height, length, native.columnSetHeight, native.columnBindHeight, native.valueSetLength);
+  height(value: Property<Length>): this {
+    return this.property_("Column.height", value, length, native.columnSetHeight, native.columnBindHeight, native.valueSetLength);
   }
 
   /**
@@ -1879,8 +1879,8 @@ export class Column extends Node {
    *
    * Default: `"auto"`.
    */
-  minWidth(minWidth: Property<Length>): this {
-    return this.property_("Column.minWidth", minWidth, length, native.columnSetMinWidth, native.columnBindMinWidth, native.valueSetLength);
+  minWidth(value: Property<Length>): this {
+    return this.property_("Column.minWidth", value, length, native.columnSetMinWidth, native.columnBindMinWidth, native.valueSetLength);
   }
 
   /**
@@ -1888,8 +1888,8 @@ export class Column extends Node {
    *
    * Default: `"auto"`.
    */
-  minHeight(minHeight: Property<Length>): this {
-    return this.property_("Column.minHeight", minHeight, length, native.columnSetMinHeight, native.columnBindMinHeight, native.valueSetLength);
+  minHeight(value: Property<Length>): this {
+    return this.property_("Column.minHeight", value, length, native.columnSetMinHeight, native.columnBindMinHeight, native.valueSetLength);
   }
 
   /**
@@ -1897,8 +1897,8 @@ export class Column extends Node {
    *
    * Default: `"auto"`.
    */
-  maxWidth(maxWidth: Property<Length>): this {
-    return this.property_("Column.maxWidth", maxWidth, length, native.columnSetMaxWidth, native.columnBindMaxWidth, native.valueSetLength);
+  maxWidth(value: Property<Length>): this {
+    return this.property_("Column.maxWidth", value, length, native.columnSetMaxWidth, native.columnBindMaxWidth, native.valueSetLength);
   }
 
   /**
@@ -1906,8 +1906,8 @@ export class Column extends Node {
    *
    * Default: `"auto"`.
    */
-  maxHeight(maxHeight: Property<Length>): this {
-    return this.property_("Column.maxHeight", maxHeight, length, native.columnSetMaxHeight, native.columnBindMaxHeight, native.valueSetLength);
+  maxHeight(value: Property<Length>): this {
+    return this.property_("Column.maxHeight", value, length, native.columnSetMaxHeight, native.columnBindMaxHeight, native.valueSetLength);
   }
 
   /**
@@ -1915,8 +1915,8 @@ export class Column extends Node {
    *
    * Default: 0. Smallest: `0`.
    */
-  grow(grow: Property<number>): this {
-    return this.property_("Column.grow", grow, one, native.columnSetGrow, native.columnBindGrow, native.valueSetF64);
+  grow(value: Property<number>): this {
+    return this.property_("Column.grow", value, one, native.columnSetGrow, native.columnBindGrow, native.valueSetF64);
   }
 
   /**
@@ -1924,8 +1924,8 @@ export class Column extends Node {
    *
    * Default: 1. Smallest: `0`.
    */
-  shrink(shrink: Property<number>): this {
-    return this.property_("Column.shrink", shrink, one, native.columnSetShrink, native.columnBindShrink, native.valueSetF64);
+  shrink(value: Property<number>): this {
+    return this.property_("Column.shrink", value, one, native.columnSetShrink, native.columnBindShrink, native.valueSetF64);
   }
 
   /**
@@ -1933,8 +1933,8 @@ export class Column extends Node {
    *
    * Default: `"auto"`.
    */
-  alignSelf(alignSelf: Property<AlignSelf>): this {
-    return this.property_("Column.alignSelf", alignSelf, alignSelfArguments, native.columnSetAlignSelf, native.columnBindAlignSelf, native.valueSetEnum);
+  alignSelf(value: Property<AlignSelf>): this {
+    return this.property_("Column.alignSelf", value, alignSelfArguments, native.columnSetAlignSelf, native.columnBindAlignSelf, native.valueSetEnum);
   }
 
   /**
@@ -1942,8 +1942,8 @@ export class Column extends Node {
    *
    * Default: 1. Smallest: `1`.
    */
-  columnSpan(columnSpan: Property<number>): this {
-    return this.property_("Column.columnSpan", columnSpan, one, native.columnSetColumnSpan, native.columnBindColumnSpan, native.valueSetF64);
+  columnSpan(value: Property<number>): this {
+    return this.property_("Column.columnSpan", value, one, native.columnSetColumnSpan, native.columnBindColumnSpan, native.valueSetF64);
   }
 
   /**
@@ -1951,8 +1951,8 @@ export class Column extends Node {
    *
    * Default: 0. Smallest: `0`.
    */
-  gap(gap: Property<number>): this {
-    return this.property_("Column.gap", gap, one, native.columnSetGap, native.columnBindGap, native.valueSetF64);
+  gap(value: Property<number>): this {
+    return this.property_("Column.gap", value, one, native.columnSetGap, native.columnBindGap, native.valueSetF64);
   }
 
   /**
@@ -1960,8 +1960,8 @@ export class Column extends Node {
    *
    * Default: 0 on all sides. Smallest: `0`.
    */
-  padding(padding: Property<Insets>): this {
-    return this.property_("Column.padding", padding, sides, native.columnSetPadding, native.columnBindPadding, native.valueSetInsets);
+  padding(value: Property<Insets>): this {
+    return this.property_("Column.padding", value, sides, native.columnSetPadding, native.columnBindPadding, native.valueSetInsets);
   }
 
   /**
@@ -1969,8 +1969,8 @@ export class Column extends Node {
    *
    * Default: `"start"`.
    */
-  align(align: Property<Align>): this {
-    return this.property_("Column.align", align, alignArguments, native.columnSetAlign, native.columnBindAlign, native.valueSetEnum);
+  align(value: Property<Align>): this {
+    return this.property_("Column.align", value, alignArguments, native.columnSetAlign, native.columnBindAlign, native.valueSetEnum);
   }
 
   /**
@@ -1978,8 +1978,8 @@ export class Column extends Node {
    *
    * Default: `"start"`.
    */
-  justify(justify: Property<Justify>): this {
-    return this.property_("Column.justify", justify, justifyArguments, native.columnSetJustify, native.columnBindJustify, native.valueSetEnum);
+  justify(value: Property<Justify>): this {
+    return this.property_("Column.justify", value, justifyArguments, native.columnSetJustify, native.columnBindJustify, native.valueSetEnum);
   }
 
   /**
@@ -2064,8 +2064,8 @@ export class Row extends Node {
    *
    * Default: `""`.
    */
-  id(id: Property<string>): this {
-    return this.property_("Row.id", id, one, native.rowSetId, native.rowBindId, native.valueSetString);
+  id(value: Property<string>): this {
+    return this.property_("Row.id", value, one, native.rowSetId, native.rowBindId, native.valueSetString);
   }
 
   /**
@@ -2073,8 +2073,8 @@ export class Row extends Node {
    *
    * Default: `true`.
    */
-  visible(visible: Property<boolean>): this {
-    return this.property_("Row.visible", visible, one, native.rowSetVisible, native.rowBindVisible, native.valueSetBool);
+  visible(value: Property<boolean>): this {
+    return this.property_("Row.visible", value, one, native.rowSetVisible, native.rowBindVisible, native.valueSetBool);
   }
 
   /**
@@ -2082,8 +2082,8 @@ export class Row extends Node {
    *
    * Default: `""`.
    */
-  accessibleLabel(accessibleLabel: Property<string>): this {
-    return this.property_("Row.accessibleLabel", accessibleLabel, one, native.rowSetAccessibleLabel, native.rowBindAccessibleLabel, native.valueSetString);
+  accessibleLabel(value: Property<string>): this {
+    return this.property_("Row.accessibleLabel", value, one, native.rowSetAccessibleLabel, native.rowBindAccessibleLabel, native.valueSetString);
   }
 
   /**
@@ -2091,8 +2091,8 @@ export class Row extends Node {
    *
    * Default: `""`.
    */
-  accessibleDescription(accessibleDescription: Property<string>): this {
-    return this.property_("Row.accessibleDescription", accessibleDescription, one, native.rowSetAccessibleDescription, native.rowBindAccessibleDescription, native.valueSetString);
+  accessibleDescription(value: Property<string>): this {
+    return this.property_("Row.accessibleDescription", value, one, native.rowSetAccessibleDescription, native.rowBindAccessibleDescription, native.valueSetString);
   }
 
   /**
@@ -2100,8 +2100,8 @@ export class Row extends Node {
    *
    * Default: `true`.
    */
-  enabled(enabled: Property<boolean>): this {
-    return this.property_("Row.enabled", enabled, one, native.rowSetEnabled, native.rowBindEnabled, native.valueSetBool);
+  enabled(value: Property<boolean>): this {
+    return this.property_("Row.enabled", value, one, native.rowSetEnabled, native.rowBindEnabled, native.valueSetBool);
   }
 
   /**
@@ -2109,8 +2109,8 @@ export class Row extends Node {
    *
    * Default: `"auto"`.
    */
-  width(width: Property<Length>): this {
-    return this.property_("Row.width", width, length, native.rowSetWidth, native.rowBindWidth, native.valueSetLength);
+  width(value: Property<Length>): this {
+    return this.property_("Row.width", value, length, native.rowSetWidth, native.rowBindWidth, native.valueSetLength);
   }
 
   /**
@@ -2118,8 +2118,8 @@ export class Row extends Node {
    *
    * Default: `"auto"`.
    */
-  height(height: Property<Length>): this {
-    return this.property_("Row.height", height, length, native.rowSetHeight, native.rowBindHeight, native.valueSetLength);
+  height(value: Property<Length>): this {
+    return this.property_("Row.height", value, length, native.rowSetHeight, native.rowBindHeight, native.valueSetLength);
   }
 
   /**
@@ -2127,8 +2127,8 @@ export class Row extends Node {
    *
    * Default: `"auto"`.
    */
-  minWidth(minWidth: Property<Length>): this {
-    return this.property_("Row.minWidth", minWidth, length, native.rowSetMinWidth, native.rowBindMinWidth, native.valueSetLength);
+  minWidth(value: Property<Length>): this {
+    return this.property_("Row.minWidth", value, length, native.rowSetMinWidth, native.rowBindMinWidth, native.valueSetLength);
   }
 
   /**
@@ -2136,8 +2136,8 @@ export class Row extends Node {
    *
    * Default: `"auto"`.
    */
-  minHeight(minHeight: Property<Length>): this {
-    return this.property_("Row.minHeight", minHeight, length, native.rowSetMinHeight, native.rowBindMinHeight, native.valueSetLength);
+  minHeight(value: Property<Length>): this {
+    return this.property_("Row.minHeight", value, length, native.rowSetMinHeight, native.rowBindMinHeight, native.valueSetLength);
   }
 
   /**
@@ -2145,8 +2145,8 @@ export class Row extends Node {
    *
    * Default: `"auto"`.
    */
-  maxWidth(maxWidth: Property<Length>): this {
-    return this.property_("Row.maxWidth", maxWidth, length, native.rowSetMaxWidth, native.rowBindMaxWidth, native.valueSetLength);
+  maxWidth(value: Property<Length>): this {
+    return this.property_("Row.maxWidth", value, length, native.rowSetMaxWidth, native.rowBindMaxWidth, native.valueSetLength);
   }
 
   /**
@@ -2154,8 +2154,8 @@ export class Row extends Node {
    *
    * Default: `"auto"`.
    */
-  maxHeight(maxHeight: Property<Length>): this {
-    return this.property_("Row.maxHeight", maxHeight, length, native.rowSetMaxHeight, native.rowBindMaxHeight, native.valueSetLength);
+  maxHeight(value: Property<Length>): this {
+    return this.property_("Row.maxHeight", value, length, native.rowSetMaxHeight, native.rowBindMaxHeight, native.valueSetLength);
   }
 
   /**
@@ -2163,8 +2163,8 @@ export class Row extends Node {
    *
    * Default: 0. Smallest: `0`.
    */
-  grow(grow: Property<number>): this {
-    return this.property_("Row.grow", grow, one, native.rowSetGrow, native.rowBindGrow, native.valueSetF64);
+  grow(value: Property<number>): this {
+    return this.property_("Row.grow", value, one, native.rowSetGrow, native.rowBindGrow, native.valueSetF64);
   }
 
   /**
@@ -2172,8 +2172,8 @@ export class Row extends Node {
    *
    * Default: 1. Smallest: `0`.
    */
-  shrink(shrink: Property<number>): this {
-    return this.property_("Row.shrink", shrink, one, native.rowSetShrink, native.rowBindShrink, native.valueSetF64);
+  shrink(value: Property<number>): this {
+    return this.property_("Row.shrink", value, one, native.rowSetShrink, native.rowBindShrink, native.valueSetF64);
   }
 
   /**
@@ -2181,8 +2181,8 @@ export class Row extends Node {
    *
    * Default: `"auto"`.
    */
-  alignSelf(alignSelf: Property<AlignSelf>): this {
-    return this.property_("Row.alignSelf", alignSelf, alignSelfArguments, native.rowSetAlignSelf, native.rowBindAlignSelf, native.valueSetEnum);
+  alignSelf(value: Property<AlignSelf>): this {
+    return this.property_("Row.alignSelf", value, alignSelfArguments, native.rowSetAlignSelf, native.rowBindAlignSelf, native.valueSetEnum);
   }
 
   /**
@@ -2190,8 +2190,8 @@ export class Row extends Node {
    *
    * Default: 1. Smallest: `1`.
    */
-  columnSpan(columnSpan: Property<number>): this {
-    return this.property_("Row.columnSpan", columnSpan, one, native.rowSetColumnSpan, native.rowBindColumnSpan, native.valueSetF64);
+  columnSpan(value: Property<number>): this {
+    return this.property_("Row.columnSpan", value, one, native.rowSetColumnSpan, native.rowBindColumnSpan, native.valueSetF64);
   }
 
   /**
@@ -2199,8 +2199,8 @@ export class Row extends Node {
    *
    * Default: 0. Smallest: `0`.
    */
-  gap(gap: Property<number>): this {
-    return this.property_("Row.gap", gap, one, native.rowSetGap, native.rowBindGap, native.valueSetF64);
+  gap(value: Property<number>): this {
+    return this.property_("Row.gap", value, one, native.rowSetGap, native.rowBindGap, native.valueSetF64);
   }
 
   /**
@@ -2208,8 +2208,8 @@ export class Row extends Node {
    *
    * Default: 0 on all sides. Smallest: `0`.
    */
-  padding(padding: Property<Insets>): this {
-    return this.property_("Row.padding", padding, sides, native.rowSetPadding, native.rowBindPadding, native.valueSetInsets);
+  padding(value: Property<Insets>): this {
+    return this.property_("Row.padding", value, sides, native.rowSetPadding, native.rowBindPadding, native.valueSetInsets);
   }
 
   /**
@@ -2217,8 +2217,8 @@ export class Row extends Node {
    *
    * Default: `"start"`.
    */
-  align(align: Property<Align>): this {
-    return this.property_("Row.align", align, alignArguments, native.rowSetAlign, native.rowBindAlign, native.valueSetEnum);
+  align(value: Property<Align>): this {
+    return this.property_("Row.align", value, alignArguments, native.rowSetAlign, native.rowBindAlign, native.valueSetEnum);
   }
 
   /**
@@ -2226,8 +2226,8 @@ export class Row extends Node {
    *
    * Default: `"start"`.
    */
-  justify(justify: Property<Justify>): this {
-    return this.property_("Row.justify", justify, justifyArguments, native.rowSetJustify, native.rowBindJustify, native.valueSetEnum);
+  justify(value: Property<Justify>): this {
+    return this.property_("Row.justify", value, justifyArguments, native.rowSetJustify, native.rowBindJustify, native.valueSetEnum);
   }
 
   /**
@@ -2312,8 +2312,8 @@ export class Grid extends Node {
    *
    * Default: `""`.
    */
-  id(id: Property<string>): this {
-    return this.property_("Grid.id", id, one, native.gridSetId, native.gridBindId, native.valueSetString);
+  id(value: Property<string>): this {
+    return this.property_("Grid.id", value, one, native.gridSetId, native.gridBindId, native.valueSetString);
   }
 
   /**
@@ -2321,8 +2321,8 @@ export class Grid extends Node {
    *
    * Default: `true`.
    */
-  visible(visible: Property<boolean>): this {
-    return this.property_("Grid.visible", visible, one, native.gridSetVisible, native.gridBindVisible, native.valueSetBool);
+  visible(value: Property<boolean>): this {
+    return this.property_("Grid.visible", value, one, native.gridSetVisible, native.gridBindVisible, native.valueSetBool);
   }
 
   /**
@@ -2330,8 +2330,8 @@ export class Grid extends Node {
    *
    * Default: `""`.
    */
-  accessibleLabel(accessibleLabel: Property<string>): this {
-    return this.property_("Grid.accessibleLabel", accessibleLabel, one, native.gridSetAccessibleLabel, native.gridBindAccessibleLabel, native.valueSetString);
+  accessibleLabel(value: Property<string>): this {
+    return this.property_("Grid.accessibleLabel", value, one, native.gridSetAccessibleLabel, native.gridBindAccessibleLabel, native.valueSetString);
   }
 
   /**
@@ -2339,8 +2339,8 @@ export class Grid extends Node {
    *
    * Default: `""`.
    */
-  accessibleDescription(accessibleDescription: Property<string>): this {
-    return this.property_("Grid.accessibleDescription", accessibleDescription, one, native.gridSetAccessibleDescription, native.gridBindAccessibleDescription, native.valueSetString);
+  accessibleDescription(value: Property<string>): this {
+    return this.property_("Grid.accessibleDescription", value, one, native.gridSetAccessibleDescription, native.gridBindAccessibleDescription, native.valueSetString);
   }
 
   /**
@@ -2348,8 +2348,8 @@ export class Grid extends Node {
    *
    * Default: `true`.
    */
-  enabled(enabled: Property<boolean>): this {
-    return this.property_("Grid.enabled", enabled, one, native.gridSetEnabled, native.gridBindEnabled, native.valueSetBool);
+  enabled(value: Property<boolean>): this {
+    return this.property_("Grid.enabled", value, one, native.gridSetEnabled, native.gridBindEnabled, native.valueSetBool);
   }
 
   /**
@@ -2357,8 +2357,8 @@ export class Grid extends Node {
    *
    * Default: `"auto"`.
    */
-  width(width: Property<Length>): this {
-    return this.property_("Grid.width", width, length, native.gridSetWidth, native.gridBindWidth, native.valueSetLength);
+  width(value: Property<Length>): this {
+    return this.property_("Grid.width", value, length, native.gridSetWidth, native.gridBindWidth, native.valueSetLength);
   }
 
   /**
@@ -2366,8 +2366,8 @@ export class Grid extends Node {
    *
    * Default: `"auto"`.
    */
-  height(height: Property<Length>): this {
-    return this.property_("Grid.height", height, length, native.gridSetHeight, native.gridBindHeight, native.valueSetLength);
+  height(value: Property<Length>): this {
+    return this.property_("Grid.height", value, length, native.gridSetHeight, native.gridBindHeight, native.valueSetLength);
   }
 
   /**
@@ -2375,8 +2375,8 @@ export class Grid extends Node {
    *
    * Default: `"auto"`.
    */
-  minWidth(minWidth: Property<Length>): this {
-    return this.property_("Grid.minWidth", minWidth, length, native.gridSetMinWidth, native.gridBindMinWidth, native.valueSetLength);
+  minWidth(value: Property<Length>): this {
+    return this.property_("Grid.minWidth", value, length, native.gridSetMinWidth, native.gridBindMinWidth, native.valueSetLength);
   }
 
   /**
@@ -2384,8 +2384,8 @@ export class Grid extends Node {
    *
    * Default: `"auto"`.
    */
-  minHeight(minHeight: Property<Length>): this {
-    return this.property_("Grid.minHeight", minHeight, length, native.gridSetMinHeight, native.gridBindMinHeight, native.valueSetLength);
+  minHeight(value: Property<Length>): this {
+    return this.property_("Grid.minHeight", value, length, native.gridSetMinHeight, native.gridBindMinHeight, native.valueSetLength);
   }
 
   /**
@@ -2393,8 +2393,8 @@ export class Grid extends Node {
    *
    * Default: `"auto"`.
    */
-  maxWidth(maxWidth: Property<Length>): this {
-    return this.property_("Grid.maxWidth", maxWidth, length, native.gridSetMaxWidth, native.gridBindMaxWidth, native.valueSetLength);
+  maxWidth(value: Property<Length>): this {
+    return this.property_("Grid.maxWidth", value, length, native.gridSetMaxWidth, native.gridBindMaxWidth, native.valueSetLength);
   }
 
   /**
@@ -2402,8 +2402,8 @@ export class Grid extends Node {
    *
    * Default: `"auto"`.
    */
-  maxHeight(maxHeight: Property<Length>): this {
-    return this.property_("Grid.maxHeight", maxHeight, length, native.gridSetMaxHeight, native.gridBindMaxHeight, native.valueSetLength);
+  maxHeight(value: Property<Length>): this {
+    return this.property_("Grid.maxHeight", value, length, native.gridSetMaxHeight, native.gridBindMaxHeight, native.valueSetLength);
   }
 
   /**
@@ -2411,8 +2411,8 @@ export class Grid extends Node {
    *
    * Default: 0. Smallest: `0`.
    */
-  grow(grow: Property<number>): this {
-    return this.property_("Grid.grow", grow, one, native.gridSetGrow, native.gridBindGrow, native.valueSetF64);
+  grow(value: Property<number>): this {
+    return this.property_("Grid.grow", value, one, native.gridSetGrow, native.gridBindGrow, native.valueSetF64);
   }
 
   /**
@@ -2420,8 +2420,8 @@ export class Grid extends Node {
    *
    * Default: 1. Smallest: `0`.
    */
-  shrink(shrink: Property<number>): this {
-    return this.property_("Grid.shrink", shrink, one, native.gridSetShrink, native.gridBindShrink, native.valueSetF64);
+  shrink(value: Property<number>): this {
+    return this.property_("Grid.shrink", value, one, native.gridSetShrink, native.gridBindShrink, native.valueSetF64);
   }
 
   /**
@@ -2429,8 +2429,8 @@ export class Grid extends Node {
    *
    * Default: `"auto"`.
    */
-  alignSelf(alignSelf: Property<AlignSelf>): this {
-    return this.property_("Grid.alignSelf", alignSelf, alignSelfArguments, native.gridSetAlignSelf, native.gridBindAlignSelf, native.valueSetEnum);
+  alignSelf(value: Property<AlignSelf>): this {
+    return this.property_("Grid.alignSelf", value, alignSelfArguments, native.gridSetAlignSelf, native.gridBindAlignSelf, native.valueSetEnum);
   }
 
   /**
@@ -2438,8 +2438,8 @@ export class Grid extends Node {
    *
    * Default: 1. Smallest: `1`.
    */
-  columnSpan(columnSpan: Property<number>): this {
-    return this.property_("Grid.columnSpan", columnSpan, one, native.gridSetColumnSpan, native.gridBindColumnSpan, native.valueSetF64);
+  columnSpan(value: Property<number>): this {
+    return this.property_("Grid.columnSpan", value, one, native.gridSetColumnSpan, native.gridBindColumnSpan, native.valueSetF64);
   }
 
   /**
@@ -2447,8 +2447,8 @@ export class Grid extends Node {
    *
    * Default: 1. Smallest: `1`.
    */
-  columns(columns: Property<number>): this {
-    return this.property_("Grid.columns", columns, one, native.gridSetColumns, native.gridBindColumns, native.valueSetF64);
+  columns(value: Property<number>): this {
+    return this.property_("Grid.columns", value, one, native.gridSetColumns, native.gridBindColumns, native.valueSetF64);
   }
 
   /**
@@ -2456,8 +2456,8 @@ export class Grid extends Node {
    *
    * Default: 0. Smallest: `0`.
    */
-  gap(gap: Property<number>): this {
-    return this.property_("Grid.gap", gap, one, native.gridSetGap, native.gridBindGap, native.valueSetF64);
+  gap(value: Property<number>): this {
+    return this.property_("Grid.gap", value, one, native.gridSetGap, native.gridBindGap, native.valueSetF64);
   }
 
   /**
@@ -2465,8 +2465,8 @@ export class Grid extends Node {
    *
    * Default: 0 on all sides. Smallest: `0`.
    */
-  padding(padding: Property<Insets>): this {
-    return this.property_("Grid.padding", padding, sides, native.gridSetPadding, native.gridBindPadding, native.valueSetInsets);
+  padding(value: Property<Insets>): this {
+    return this.property_("Grid.padding", value, sides, native.gridSetPadding, native.gridBindPadding, native.valueSetInsets);
   }
 
   /**
@@ -2474,8 +2474,8 @@ export class Grid extends Node {
    *
    * Default: `"start"`.
    */
-  align(align: Property<Align>): this {
-    return this.property_("Grid.align", align, alignArguments, native.gridSetAlign, native.gridBindAlign, native.valueSetEnum);
+  align(value: Property<Align>): this {
+    return this.property_("Grid.align", value, alignArguments, native.gridSetAlign, native.gridBindAlign, native.valueSetEnum);
   }
 
   /**
@@ -2560,8 +2560,8 @@ export class ScrollView extends Node {
    *
    * Default: `""`.
    */
-  id(id: Property<string>): this {
-    return this.property_("ScrollView.id", id, one, native.scrollViewSetId, native.scrollViewBindId, native.valueSetString);
+  id(value: Property<string>): this {
+    return this.property_("ScrollView.id", value, one, native.scrollViewSetId, native.scrollViewBindId, native.valueSetString);
   }
 
   /**
@@ -2569,8 +2569,8 @@ export class ScrollView extends Node {
    *
    * Default: `true`.
    */
-  visible(visible: Property<boolean>): this {
-    return this.property_("ScrollView.visible", visible, one, native.scrollViewSetVisible, native.scrollViewBindVisible, native.valueSetBool);
+  visible(value: Property<boolean>): this {
+    return this.property_("ScrollView.visible", value, one, native.scrollViewSetVisible, native.scrollViewBindVisible, native.valueSetBool);
   }
 
   /**
@@ -2578,8 +2578,8 @@ export class ScrollView extends Node {
    *
    * Default: `""`.
    */
-  accessibleLabel(accessibleLabel: Property<string>): this {
-    return this.property_("ScrollView.accessibleLabel", accessibleLabel, one, native.scrollViewSetAccessibleLabel, native.scrollViewBindAccessibleLabel, native.valueSetString);
+  accessibleLabel(value: Property<string>): this {
+    return this.property_("ScrollView.accessibleLabel", value, one, native.scrollViewSetAccessibleLabel, native.scrollViewBindAccessibleLabel, native.valueSetString);
   }
 
   /**
@@ -2587,8 +2587,8 @@ export class ScrollView extends Node {
    *
    * Default: `""`.
    */
-  accessibleDescription(accessibleDescription: Property<string>): this {
-    return this.property_("ScrollView.accessibleDescription", accessibleDescription, one, native.scrollViewSetAccessibleDescription, native.scrollViewBindAccessibleDescription, native.valueSetString);
+  accessibleDescription(value: Property<string>): this {
+    return this.property_("ScrollView.accessibleDescription", value, one, native.scrollViewSetAccessibleDescription, native.scrollViewBindAccessibleDescription, native.valueSetString);
   }
 
   /**
@@ -2596,8 +2596,8 @@ export class ScrollView extends Node {
    *
    * Default: `true`.
    */
-  enabled(enabled: Property<boolean>): this {
-    return this.property_("ScrollView.enabled", enabled, one, native.scrollViewSetEnabled, native.scrollViewBindEnabled, native.valueSetBool);
+  enabled(value: Property<boolean>): this {
+    return this.property_("ScrollView.enabled", value, one, native.scrollViewSetEnabled, native.scrollViewBindEnabled, native.valueSetBool);
   }
 
   /**
@@ -2605,8 +2605,8 @@ export class ScrollView extends Node {
    *
    * Default: `"auto"`.
    */
-  width(width: Property<Length>): this {
-    return this.property_("ScrollView.width", width, length, native.scrollViewSetWidth, native.scrollViewBindWidth, native.valueSetLength);
+  width(value: Property<Length>): this {
+    return this.property_("ScrollView.width", value, length, native.scrollViewSetWidth, native.scrollViewBindWidth, native.valueSetLength);
   }
 
   /**
@@ -2614,8 +2614,8 @@ export class ScrollView extends Node {
    *
    * Default: `"auto"`.
    */
-  height(height: Property<Length>): this {
-    return this.property_("ScrollView.height", height, length, native.scrollViewSetHeight, native.scrollViewBindHeight, native.valueSetLength);
+  height(value: Property<Length>): this {
+    return this.property_("ScrollView.height", value, length, native.scrollViewSetHeight, native.scrollViewBindHeight, native.valueSetLength);
   }
 
   /**
@@ -2623,8 +2623,8 @@ export class ScrollView extends Node {
    *
    * Default: `"auto"`.
    */
-  minWidth(minWidth: Property<Length>): this {
-    return this.property_("ScrollView.minWidth", minWidth, length, native.scrollViewSetMinWidth, native.scrollViewBindMinWidth, native.valueSetLength);
+  minWidth(value: Property<Length>): this {
+    return this.property_("ScrollView.minWidth", value, length, native.scrollViewSetMinWidth, native.scrollViewBindMinWidth, native.valueSetLength);
   }
 
   /**
@@ -2632,8 +2632,8 @@ export class ScrollView extends Node {
    *
    * Default: `"auto"`.
    */
-  minHeight(minHeight: Property<Length>): this {
-    return this.property_("ScrollView.minHeight", minHeight, length, native.scrollViewSetMinHeight, native.scrollViewBindMinHeight, native.valueSetLength);
+  minHeight(value: Property<Length>): this {
+    return this.property_("ScrollView.minHeight", value, length, native.scrollViewSetMinHeight, native.scrollViewBindMinHeight, native.valueSetLength);
   }
 
   /**
@@ -2641,8 +2641,8 @@ export class ScrollView extends Node {
    *
    * Default: `"auto"`.
    */
-  maxWidth(maxWidth: Property<Length>): this {
-    return this.property_("ScrollView.maxWidth", maxWidth, length, native.scrollViewSetMaxWidth, native.scrollViewBindMaxWidth, native.valueSetLength);
+  maxWidth(value: Property<Length>): this {
+    return this.property_("ScrollView.maxWidth", value, length, native.scrollViewSetMaxWidth, native.scrollViewBindMaxWidth, native.valueSetLength);
   }
 
   /**
@@ -2650,8 +2650,8 @@ export class ScrollView extends Node {
    *
    * Default: `"auto"`.
    */
-  maxHeight(maxHeight: Property<Length>): this {
-    return this.property_("ScrollView.maxHeight", maxHeight, length, native.scrollViewSetMaxHeight, native.scrollViewBindMaxHeight, native.valueSetLength);
+  maxHeight(value: Property<Length>): this {
+    return this.property_("ScrollView.maxHeight", value, length, native.scrollViewSetMaxHeight, native.scrollViewBindMaxHeight, native.valueSetLength);
   }
 
   /**
@@ -2659,8 +2659,8 @@ export class ScrollView extends Node {
    *
    * Default: 0. Smallest: `0`.
    */
-  grow(grow: Property<number>): this {
-    return this.property_("ScrollView.grow", grow, one, native.scrollViewSetGrow, native.scrollViewBindGrow, native.valueSetF64);
+  grow(value: Property<number>): this {
+    return this.property_("ScrollView.grow", value, one, native.scrollViewSetGrow, native.scrollViewBindGrow, native.valueSetF64);
   }
 
   /**
@@ -2668,8 +2668,8 @@ export class ScrollView extends Node {
    *
    * Default: 1. Smallest: `0`.
    */
-  shrink(shrink: Property<number>): this {
-    return this.property_("ScrollView.shrink", shrink, one, native.scrollViewSetShrink, native.scrollViewBindShrink, native.valueSetF64);
+  shrink(value: Property<number>): this {
+    return this.property_("ScrollView.shrink", value, one, native.scrollViewSetShrink, native.scrollViewBindShrink, native.valueSetF64);
   }
 
   /**
@@ -2677,8 +2677,8 @@ export class ScrollView extends Node {
    *
    * Default: `"auto"`.
    */
-  alignSelf(alignSelf: Property<AlignSelf>): this {
-    return this.property_("ScrollView.alignSelf", alignSelf, alignSelfArguments, native.scrollViewSetAlignSelf, native.scrollViewBindAlignSelf, native.valueSetEnum);
+  alignSelf(value: Property<AlignSelf>): this {
+    return this.property_("ScrollView.alignSelf", value, alignSelfArguments, native.scrollViewSetAlignSelf, native.scrollViewBindAlignSelf, native.valueSetEnum);
   }
 
   /**
@@ -2686,8 +2686,8 @@ export class ScrollView extends Node {
    *
    * Default: 1. Smallest: `1`.
    */
-  columnSpan(columnSpan: Property<number>): this {
-    return this.property_("ScrollView.columnSpan", columnSpan, one, native.scrollViewSetColumnSpan, native.scrollViewBindColumnSpan, native.valueSetF64);
+  columnSpan(value: Property<number>): this {
+    return this.property_("ScrollView.columnSpan", value, one, native.scrollViewSetColumnSpan, native.scrollViewBindColumnSpan, native.valueSetF64);
   }
 
   /**
@@ -2695,8 +2695,8 @@ export class ScrollView extends Node {
    *
    * Default: `"vertical"`.
    */
-  axis(axis: Property<ScrollAxis>): this {
-    return this.property_("ScrollView.axis", axis, scrollAxisArguments, native.scrollViewSetAxis, native.scrollViewBindAxis, native.valueSetEnum);
+  axis(value: Property<ScrollAxis>): this {
+    return this.property_("ScrollView.axis", value, scrollAxisArguments, native.scrollViewSetAxis, native.scrollViewBindAxis, native.valueSetEnum);
   }
 
   /**
@@ -2766,8 +2766,8 @@ export class Tabs extends Node {
    *
    * Default: `""`.
    */
-  id(id: Property<string>): this {
-    return this.property_("Tabs.id", id, one, native.tabsSetId, native.tabsBindId, native.valueSetString);
+  id(value: Property<string>): this {
+    return this.property_("Tabs.id", value, one, native.tabsSetId, native.tabsBindId, native.valueSetString);
   }
 
   /**
@@ -2775,8 +2775,8 @@ export class Tabs extends Node {
    *
    * Default: `true`.
    */
-  visible(visible: Property<boolean>): this {
-    return this.property_("Tabs.visible", visible, one, native.tabsSetVisible, native.tabsBindVisible, native.valueSetBool);
+  visible(value: Property<boolean>): this {
+    return this.property_("Tabs.visible", value, one, native.tabsSetVisible, native.tabsBindVisible, native.valueSetBool);
   }
 
   /**
@@ -2784,8 +2784,8 @@ export class Tabs extends Node {
    *
    * Default: `""`.
    */
-  accessibleLabel(accessibleLabel: Property<string>): this {
-    return this.property_("Tabs.accessibleLabel", accessibleLabel, one, native.tabsSetAccessibleLabel, native.tabsBindAccessibleLabel, native.valueSetString);
+  accessibleLabel(value: Property<string>): this {
+    return this.property_("Tabs.accessibleLabel", value, one, native.tabsSetAccessibleLabel, native.tabsBindAccessibleLabel, native.valueSetString);
   }
 
   /**
@@ -2793,8 +2793,8 @@ export class Tabs extends Node {
    *
    * Default: `""`.
    */
-  accessibleDescription(accessibleDescription: Property<string>): this {
-    return this.property_("Tabs.accessibleDescription", accessibleDescription, one, native.tabsSetAccessibleDescription, native.tabsBindAccessibleDescription, native.valueSetString);
+  accessibleDescription(value: Property<string>): this {
+    return this.property_("Tabs.accessibleDescription", value, one, native.tabsSetAccessibleDescription, native.tabsBindAccessibleDescription, native.valueSetString);
   }
 
   /**
@@ -2802,8 +2802,8 @@ export class Tabs extends Node {
    *
    * Default: `true`.
    */
-  enabled(enabled: Property<boolean>): this {
-    return this.property_("Tabs.enabled", enabled, one, native.tabsSetEnabled, native.tabsBindEnabled, native.valueSetBool);
+  enabled(value: Property<boolean>): this {
+    return this.property_("Tabs.enabled", value, one, native.tabsSetEnabled, native.tabsBindEnabled, native.valueSetBool);
   }
 
   /**
@@ -2811,8 +2811,8 @@ export class Tabs extends Node {
    *
    * Default: `"auto"`.
    */
-  width(width: Property<Length>): this {
-    return this.property_("Tabs.width", width, length, native.tabsSetWidth, native.tabsBindWidth, native.valueSetLength);
+  width(value: Property<Length>): this {
+    return this.property_("Tabs.width", value, length, native.tabsSetWidth, native.tabsBindWidth, native.valueSetLength);
   }
 
   /**
@@ -2820,8 +2820,8 @@ export class Tabs extends Node {
    *
    * Default: `"auto"`.
    */
-  height(height: Property<Length>): this {
-    return this.property_("Tabs.height", height, length, native.tabsSetHeight, native.tabsBindHeight, native.valueSetLength);
+  height(value: Property<Length>): this {
+    return this.property_("Tabs.height", value, length, native.tabsSetHeight, native.tabsBindHeight, native.valueSetLength);
   }
 
   /**
@@ -2829,8 +2829,8 @@ export class Tabs extends Node {
    *
    * Default: `"auto"`.
    */
-  minWidth(minWidth: Property<Length>): this {
-    return this.property_("Tabs.minWidth", minWidth, length, native.tabsSetMinWidth, native.tabsBindMinWidth, native.valueSetLength);
+  minWidth(value: Property<Length>): this {
+    return this.property_("Tabs.minWidth", value, length, native.tabsSetMinWidth, native.tabsBindMinWidth, native.valueSetLength);
   }
 
   /**
@@ -2838,8 +2838,8 @@ export class Tabs extends Node {
    *
    * Default: `"auto"`.
    */
-  minHeight(minHeight: Property<Length>): this {
-    return this.property_("Tabs.minHeight", minHeight, length, native.tabsSetMinHeight, native.tabsBindMinHeight, native.valueSetLength);
+  minHeight(value: Property<Length>): this {
+    return this.property_("Tabs.minHeight", value, length, native.tabsSetMinHeight, native.tabsBindMinHeight, native.valueSetLength);
   }
 
   /**
@@ -2847,8 +2847,8 @@ export class Tabs extends Node {
    *
    * Default: `"auto"`.
    */
-  maxWidth(maxWidth: Property<Length>): this {
-    return this.property_("Tabs.maxWidth", maxWidth, length, native.tabsSetMaxWidth, native.tabsBindMaxWidth, native.valueSetLength);
+  maxWidth(value: Property<Length>): this {
+    return this.property_("Tabs.maxWidth", value, length, native.tabsSetMaxWidth, native.tabsBindMaxWidth, native.valueSetLength);
   }
 
   /**
@@ -2856,8 +2856,8 @@ export class Tabs extends Node {
    *
    * Default: `"auto"`.
    */
-  maxHeight(maxHeight: Property<Length>): this {
-    return this.property_("Tabs.maxHeight", maxHeight, length, native.tabsSetMaxHeight, native.tabsBindMaxHeight, native.valueSetLength);
+  maxHeight(value: Property<Length>): this {
+    return this.property_("Tabs.maxHeight", value, length, native.tabsSetMaxHeight, native.tabsBindMaxHeight, native.valueSetLength);
   }
 
   /**
@@ -2865,8 +2865,8 @@ export class Tabs extends Node {
    *
    * Default: 0. Smallest: `0`.
    */
-  grow(grow: Property<number>): this {
-    return this.property_("Tabs.grow", grow, one, native.tabsSetGrow, native.tabsBindGrow, native.valueSetF64);
+  grow(value: Property<number>): this {
+    return this.property_("Tabs.grow", value, one, native.tabsSetGrow, native.tabsBindGrow, native.valueSetF64);
   }
 
   /**
@@ -2874,8 +2874,8 @@ export class Tabs extends Node {
    *
    * Default: 1. Smallest: `0`.
    */
-  shrink(shrink: Property<number>): this {
-    return this.property_("Tabs.shrink", shrink, one, native.tabsSetShrink, native.tabsBindShrink, native.valueSetF64);
+  shrink(value: Property<number>): this {
+    return this.property_("Tabs.shrink", value, one, native.tabsSetShrink, native.tabsBindShrink, native.valueSetF64);
   }
 
   /**
@@ -2883,8 +2883,8 @@ export class Tabs extends Node {
    *
    * Default: `"auto"`.
    */
-  alignSelf(alignSelf: Property<AlignSelf>): this {
-    return this.property_("Tabs.alignSelf", alignSelf, alignSelfArguments, native.tabsSetAlignSelf, native.tabsBindAlignSelf, native.valueSetEnum);
+  alignSelf(value: Property<AlignSelf>): this {
+    return this.property_("Tabs.alignSelf", value, alignSelfArguments, native.tabsSetAlignSelf, native.tabsBindAlignSelf, native.valueSetEnum);
   }
 
   /**
@@ -2892,8 +2892,8 @@ export class Tabs extends Node {
    *
    * Default: 1. Smallest: `1`.
    */
-  columnSpan(columnSpan: Property<number>): this {
-    return this.property_("Tabs.columnSpan", columnSpan, one, native.tabsSetColumnSpan, native.tabsBindColumnSpan, native.valueSetF64);
+  columnSpan(value: Property<number>): this {
+    return this.property_("Tabs.columnSpan", value, one, native.tabsSetColumnSpan, native.tabsBindColumnSpan, native.valueSetF64);
   }
 
   /**
@@ -3004,8 +3004,8 @@ export class Tab extends Node {
    *
    * Default: `""`.
    */
-  id(id: Property<string>): this {
-    return this.property_("Tab.id", id, one, native.tabSetId, native.tabBindId, native.valueSetString);
+  id(value: Property<string>): this {
+    return this.property_("Tab.id", value, one, native.tabSetId, native.tabBindId, native.valueSetString);
   }
 
   /**
@@ -3013,8 +3013,8 @@ export class Tab extends Node {
    *
    * Default: `true`.
    */
-  visible(visible: Property<boolean>): this {
-    return this.property_("Tab.visible", visible, one, native.tabSetVisible, native.tabBindVisible, native.valueSetBool);
+  visible(value: Property<boolean>): this {
+    return this.property_("Tab.visible", value, one, native.tabSetVisible, native.tabBindVisible, native.valueSetBool);
   }
 
   /**
@@ -3022,8 +3022,8 @@ export class Tab extends Node {
    *
    * Default: `""`.
    */
-  accessibleLabel(accessibleLabel: Property<string>): this {
-    return this.property_("Tab.accessibleLabel", accessibleLabel, one, native.tabSetAccessibleLabel, native.tabBindAccessibleLabel, native.valueSetString);
+  accessibleLabel(value: Property<string>): this {
+    return this.property_("Tab.accessibleLabel", value, one, native.tabSetAccessibleLabel, native.tabBindAccessibleLabel, native.valueSetString);
   }
 
   /**
@@ -3031,8 +3031,8 @@ export class Tab extends Node {
    *
    * Default: `""`.
    */
-  accessibleDescription(accessibleDescription: Property<string>): this {
-    return this.property_("Tab.accessibleDescription", accessibleDescription, one, native.tabSetAccessibleDescription, native.tabBindAccessibleDescription, native.valueSetString);
+  accessibleDescription(value: Property<string>): this {
+    return this.property_("Tab.accessibleDescription", value, one, native.tabSetAccessibleDescription, native.tabBindAccessibleDescription, native.valueSetString);
   }
 
   /**
@@ -3040,8 +3040,8 @@ export class Tab extends Node {
    *
    * Default: `true`.
    */
-  enabled(enabled: Property<boolean>): this {
-    return this.property_("Tab.enabled", enabled, one, native.tabSetEnabled, native.tabBindEnabled, native.valueSetBool);
+  enabled(value: Property<boolean>): this {
+    return this.property_("Tab.enabled", value, one, native.tabSetEnabled, native.tabBindEnabled, native.valueSetBool);
   }
 
   /**
@@ -3049,8 +3049,8 @@ export class Tab extends Node {
    *
    * Default: `""`.
    */
-  text(text: Property<string>): this {
-    return this.property_("Tab.text", text, one, native.tabSetText, native.tabBindText, native.valueSetString);
+  text(value: Property<string>): this {
+    return this.property_("Tab.text", value, one, native.tabSetText, native.tabBindText, native.valueSetString);
   }
 
   /**
@@ -3058,8 +3058,8 @@ export class Tab extends Node {
    *
    * Default: `""`.
    */
-  key(key: Property<string>): this {
-    return this.property_("Tab.key", key, one, native.tabSetKey, native.tabBindKey, native.valueSetString);
+  key(value: Property<string>): this {
+    return this.property_("Tab.key", value, one, native.tabSetKey, native.tabBindKey, native.valueSetString);
   }
 
   /**
@@ -3103,8 +3103,8 @@ export class Label extends Node {
    *
    * Default: `""`.
    */
-  id(id: Property<string>): this {
-    return this.property_("Label.id", id, one, native.labelSetId, native.labelBindId, native.valueSetString);
+  id(value: Property<string>): this {
+    return this.property_("Label.id", value, one, native.labelSetId, native.labelBindId, native.valueSetString);
   }
 
   /**
@@ -3112,8 +3112,8 @@ export class Label extends Node {
    *
    * Default: `true`.
    */
-  visible(visible: Property<boolean>): this {
-    return this.property_("Label.visible", visible, one, native.labelSetVisible, native.labelBindVisible, native.valueSetBool);
+  visible(value: Property<boolean>): this {
+    return this.property_("Label.visible", value, one, native.labelSetVisible, native.labelBindVisible, native.valueSetBool);
   }
 
   /**
@@ -3121,8 +3121,8 @@ export class Label extends Node {
    *
    * Default: `""`.
    */
-  accessibleLabel(accessibleLabel: Property<string>): this {
-    return this.property_("Label.accessibleLabel", accessibleLabel, one, native.labelSetAccessibleLabel, native.labelBindAccessibleLabel, native.valueSetString);
+  accessibleLabel(value: Property<string>): this {
+    return this.property_("Label.accessibleLabel", value, one, native.labelSetAccessibleLabel, native.labelBindAccessibleLabel, native.valueSetString);
   }
 
   /**
@@ -3130,8 +3130,8 @@ export class Label extends Node {
    *
    * Default: `""`.
    */
-  accessibleDescription(accessibleDescription: Property<string>): this {
-    return this.property_("Label.accessibleDescription", accessibleDescription, one, native.labelSetAccessibleDescription, native.labelBindAccessibleDescription, native.valueSetString);
+  accessibleDescription(value: Property<string>): this {
+    return this.property_("Label.accessibleDescription", value, one, native.labelSetAccessibleDescription, native.labelBindAccessibleDescription, native.valueSetString);
   }
 
   /**
@@ -3139,8 +3139,8 @@ export class Label extends Node {
    *
    * Default: `true`.
    */
-  enabled(enabled: Property<boolean>): this {
-    return this.property_("Label.enabled", enabled, one, native.labelSetEnabled, native.labelBindEnabled, native.valueSetBool);
+  enabled(value: Property<boolean>): this {
+    return this.property_("Label.enabled", value, one, native.labelSetEnabled, native.labelBindEnabled, native.valueSetBool);
   }
 
   /**
@@ -3148,8 +3148,8 @@ export class Label extends Node {
    *
    * Default: `"auto"`.
    */
-  width(width: Property<Length>): this {
-    return this.property_("Label.width", width, length, native.labelSetWidth, native.labelBindWidth, native.valueSetLength);
+  width(value: Property<Length>): this {
+    return this.property_("Label.width", value, length, native.labelSetWidth, native.labelBindWidth, native.valueSetLength);
   }
 
   /**
@@ -3157,8 +3157,8 @@ export class Label extends Node {
    *
    * Default: `"auto"`.
    */
-  height(height: Property<Length>): this {
-    return this.property_("Label.height", height, length, native.labelSetHeight, native.labelBindHeight, native.valueSetLength);
+  height(value: Property<Length>): this {
+    return this.property_("Label.height", value, length, native.labelSetHeight, native.labelBindHeight, native.valueSetLength);
   }
 
   /**
@@ -3166,8 +3166,8 @@ export class Label extends Node {
    *
    * Default: `"auto"`.
    */
-  minWidth(minWidth: Property<Length>): this {
-    return this.property_("Label.minWidth", minWidth, length, native.labelSetMinWidth, native.labelBindMinWidth, native.valueSetLength);
+  minWidth(value: Property<Length>): this {
+    return this.property_("Label.minWidth", value, length, native.labelSetMinWidth, native.labelBindMinWidth, native.valueSetLength);
   }
 
   /**
@@ -3175,8 +3175,8 @@ export class Label extends Node {
    *
    * Default: `"auto"`.
    */
-  minHeight(minHeight: Property<Length>): this {
-    return this.property_("Label.minHeight", minHeight, length, native.labelSetMinHeight, native.labelBindMinHeight, native.valueSetLength);
+  minHeight(value: Property<Length>): this {
+    return this.property_("Label.minHeight", value, length, native.labelSetMinHeight, native.labelBindMinHeight, native.valueSetLength);
   }
 
   /**
@@ -3184,8 +3184,8 @@ export class Label extends Node {
    *
    * Default: `"auto"`.
    */
-  maxWidth(maxWidth: Property<Length>): this {
-    return this.property_("Label.maxWidth", maxWidth, length, native.labelSetMaxWidth, native.labelBindMaxWidth, native.valueSetLength);
+  maxWidth(value: Property<Length>): this {
+    return this.property_("Label.maxWidth", value, length, native.labelSetMaxWidth, native.labelBindMaxWidth, native.valueSetLength);
   }
 
   /**
@@ -3193,8 +3193,8 @@ export class Label extends Node {
    *
    * Default: `"auto"`.
    */
-  maxHeight(maxHeight: Property<Length>): this {
-    return this.property_("Label.maxHeight", maxHeight, length, native.labelSetMaxHeight, native.labelBindMaxHeight, native.valueSetLength);
+  maxHeight(value: Property<Length>): this {
+    return this.property_("Label.maxHeight", value, length, native.labelSetMaxHeight, native.labelBindMaxHeight, native.valueSetLength);
   }
 
   /**
@@ -3202,8 +3202,8 @@ export class Label extends Node {
    *
    * Default: 0. Smallest: `0`.
    */
-  grow(grow: Property<number>): this {
-    return this.property_("Label.grow", grow, one, native.labelSetGrow, native.labelBindGrow, native.valueSetF64);
+  grow(value: Property<number>): this {
+    return this.property_("Label.grow", value, one, native.labelSetGrow, native.labelBindGrow, native.valueSetF64);
   }
 
   /**
@@ -3211,8 +3211,8 @@ export class Label extends Node {
    *
    * Default: 1. Smallest: `0`.
    */
-  shrink(shrink: Property<number>): this {
-    return this.property_("Label.shrink", shrink, one, native.labelSetShrink, native.labelBindShrink, native.valueSetF64);
+  shrink(value: Property<number>): this {
+    return this.property_("Label.shrink", value, one, native.labelSetShrink, native.labelBindShrink, native.valueSetF64);
   }
 
   /**
@@ -3220,8 +3220,8 @@ export class Label extends Node {
    *
    * Default: `"auto"`.
    */
-  alignSelf(alignSelf: Property<AlignSelf>): this {
-    return this.property_("Label.alignSelf", alignSelf, alignSelfArguments, native.labelSetAlignSelf, native.labelBindAlignSelf, native.valueSetEnum);
+  alignSelf(value: Property<AlignSelf>): this {
+    return this.property_("Label.alignSelf", value, alignSelfArguments, native.labelSetAlignSelf, native.labelBindAlignSelf, native.valueSetEnum);
   }
 
   /**
@@ -3229,8 +3229,8 @@ export class Label extends Node {
    *
    * Default: 1. Smallest: `1`.
    */
-  columnSpan(columnSpan: Property<number>): this {
-    return this.property_("Label.columnSpan", columnSpan, one, native.labelSetColumnSpan, native.labelBindColumnSpan, native.valueSetF64);
+  columnSpan(value: Property<number>): this {
+    return this.property_("Label.columnSpan", value, one, native.labelSetColumnSpan, native.labelBindColumnSpan, native.valueSetF64);
   }
 
   /**
@@ -3238,8 +3238,8 @@ export class Label extends Node {
    *
    * Default: `""`.
    */
-  text(text: Property<string>): this {
-    return this.property_("Label.text", text, one, native.labelSetText, native.labelBindText, native.valueSetString);
+  text(value: Property<string>): this {
+    return this.property_("Label.text", value, one, native.labelSetText, native.labelBindText, native.valueSetString);
   }
 
   /**
@@ -3247,8 +3247,8 @@ export class Label extends Node {
    *
    * Default: `true`.
    */
-  wrap(wrap: Property<boolean>): this {
-    return this.property_("Label.wrap", wrap, one, native.labelSetWrap, native.labelBindWrap, native.valueSetBool);
+  wrap(value: Property<boolean>): this {
+    return this.property_("Label.wrap", value, one, native.labelSetWrap, native.labelBindWrap, native.valueSetBool);
   }
 
   /**
@@ -3256,15 +3256,15 @@ export class Label extends Node {
    *
    * Default: `"body"`.
    */
-  style(style: Property<TextStyle>): this {
-    return this.property_("Label.style", style, textStyleArguments, native.labelSetStyle, native.labelBindStyle, native.valueSetEnum);
+  style(value: Property<TextStyle>): this {
+    return this.property_("Label.style", value, textStyleArguments, native.labelSetStyle, native.labelBindStyle, native.valueSetEnum);
   }
 
   /**
    * The node that the text of the Label names for assistive technology, as if it were its `accessible_label`, which wins if there is one.
    */
-  names(names: Child): this {
-    return this.change_("Label.names", native.labelSetNames, names.handle_);
+  names(value: Child): this {
+    return this.change_("Label.names", native.labelSetNames, value.handle_);
   }
 
   /**
@@ -3326,8 +3326,8 @@ export class Button extends Node {
    *
    * Default: `""`.
    */
-  id(id: Property<string>): this {
-    return this.property_("Button.id", id, one, native.buttonSetId, native.buttonBindId, native.valueSetString);
+  id(value: Property<string>): this {
+    return this.property_("Button.id", value, one, native.buttonSetId, native.buttonBindId, native.valueSetString);
   }
 
   /**
@@ -3335,8 +3335,8 @@ export class Button extends Node {
    *
    * Default: `true`.
    */
-  visible(visible: Property<boolean>): this {
-    return this.property_("Button.visible", visible, one, native.buttonSetVisible, native.buttonBindVisible, native.valueSetBool);
+  visible(value: Property<boolean>): this {
+    return this.property_("Button.visible", value, one, native.buttonSetVisible, native.buttonBindVisible, native.valueSetBool);
   }
 
   /**
@@ -3344,8 +3344,8 @@ export class Button extends Node {
    *
    * Default: `""`.
    */
-  accessibleLabel(accessibleLabel: Property<string>): this {
-    return this.property_("Button.accessibleLabel", accessibleLabel, one, native.buttonSetAccessibleLabel, native.buttonBindAccessibleLabel, native.valueSetString);
+  accessibleLabel(value: Property<string>): this {
+    return this.property_("Button.accessibleLabel", value, one, native.buttonSetAccessibleLabel, native.buttonBindAccessibleLabel, native.valueSetString);
   }
 
   /**
@@ -3353,8 +3353,8 @@ export class Button extends Node {
    *
    * Default: `""`.
    */
-  accessibleDescription(accessibleDescription: Property<string>): this {
-    return this.property_("Button.accessibleDescription", accessibleDescription, one, native.buttonSetAccessibleDescription, native.buttonBindAccessibleDescription, native.valueSetString);
+  accessibleDescription(value: Property<string>): this {
+    return this.property_("Button.accessibleDescription", value, one, native.buttonSetAccessibleDescription, native.buttonBindAccessibleDescription, native.valueSetString);
   }
 
   /**
@@ -3362,8 +3362,8 @@ export class Button extends Node {
    *
    * Default: `true`.
    */
-  enabled(enabled: Property<boolean>): this {
-    return this.property_("Button.enabled", enabled, one, native.buttonSetEnabled, native.buttonBindEnabled, native.valueSetBool);
+  enabled(value: Property<boolean>): this {
+    return this.property_("Button.enabled", value, one, native.buttonSetEnabled, native.buttonBindEnabled, native.valueSetBool);
   }
 
   /**
@@ -3371,8 +3371,8 @@ export class Button extends Node {
    *
    * Default: `"auto"`.
    */
-  width(width: Property<Length>): this {
-    return this.property_("Button.width", width, length, native.buttonSetWidth, native.buttonBindWidth, native.valueSetLength);
+  width(value: Property<Length>): this {
+    return this.property_("Button.width", value, length, native.buttonSetWidth, native.buttonBindWidth, native.valueSetLength);
   }
 
   /**
@@ -3380,8 +3380,8 @@ export class Button extends Node {
    *
    * Default: `"auto"`.
    */
-  height(height: Property<Length>): this {
-    return this.property_("Button.height", height, length, native.buttonSetHeight, native.buttonBindHeight, native.valueSetLength);
+  height(value: Property<Length>): this {
+    return this.property_("Button.height", value, length, native.buttonSetHeight, native.buttonBindHeight, native.valueSetLength);
   }
 
   /**
@@ -3389,8 +3389,8 @@ export class Button extends Node {
    *
    * Default: `"auto"`.
    */
-  minWidth(minWidth: Property<Length>): this {
-    return this.property_("Button.minWidth", minWidth, length, native.buttonSetMinWidth, native.buttonBindMinWidth, native.valueSetLength);
+  minWidth(value: Property<Length>): this {
+    return this.property_("Button.minWidth", value, length, native.buttonSetMinWidth, native.buttonBindMinWidth, native.valueSetLength);
   }
 
   /**
@@ -3398,8 +3398,8 @@ export class Button extends Node {
    *
    * Default: `"auto"`.
    */
-  minHeight(minHeight: Property<Length>): this {
-    return this.property_("Button.minHeight", minHeight, length, native.buttonSetMinHeight, native.buttonBindMinHeight, native.valueSetLength);
+  minHeight(value: Property<Length>): this {
+    return this.property_("Button.minHeight", value, length, native.buttonSetMinHeight, native.buttonBindMinHeight, native.valueSetLength);
   }
 
   /**
@@ -3407,8 +3407,8 @@ export class Button extends Node {
    *
    * Default: `"auto"`.
    */
-  maxWidth(maxWidth: Property<Length>): this {
-    return this.property_("Button.maxWidth", maxWidth, length, native.buttonSetMaxWidth, native.buttonBindMaxWidth, native.valueSetLength);
+  maxWidth(value: Property<Length>): this {
+    return this.property_("Button.maxWidth", value, length, native.buttonSetMaxWidth, native.buttonBindMaxWidth, native.valueSetLength);
   }
 
   /**
@@ -3416,8 +3416,8 @@ export class Button extends Node {
    *
    * Default: `"auto"`.
    */
-  maxHeight(maxHeight: Property<Length>): this {
-    return this.property_("Button.maxHeight", maxHeight, length, native.buttonSetMaxHeight, native.buttonBindMaxHeight, native.valueSetLength);
+  maxHeight(value: Property<Length>): this {
+    return this.property_("Button.maxHeight", value, length, native.buttonSetMaxHeight, native.buttonBindMaxHeight, native.valueSetLength);
   }
 
   /**
@@ -3425,8 +3425,8 @@ export class Button extends Node {
    *
    * Default: 0. Smallest: `0`.
    */
-  grow(grow: Property<number>): this {
-    return this.property_("Button.grow", grow, one, native.buttonSetGrow, native.buttonBindGrow, native.valueSetF64);
+  grow(value: Property<number>): this {
+    return this.property_("Button.grow", value, one, native.buttonSetGrow, native.buttonBindGrow, native.valueSetF64);
   }
 
   /**
@@ -3434,8 +3434,8 @@ export class Button extends Node {
    *
    * Default: 1. Smallest: `0`.
    */
-  shrink(shrink: Property<number>): this {
-    return this.property_("Button.shrink", shrink, one, native.buttonSetShrink, native.buttonBindShrink, native.valueSetF64);
+  shrink(value: Property<number>): this {
+    return this.property_("Button.shrink", value, one, native.buttonSetShrink, native.buttonBindShrink, native.valueSetF64);
   }
 
   /**
@@ -3443,8 +3443,8 @@ export class Button extends Node {
    *
    * Default: `"auto"`.
    */
-  alignSelf(alignSelf: Property<AlignSelf>): this {
-    return this.property_("Button.alignSelf", alignSelf, alignSelfArguments, native.buttonSetAlignSelf, native.buttonBindAlignSelf, native.valueSetEnum);
+  alignSelf(value: Property<AlignSelf>): this {
+    return this.property_("Button.alignSelf", value, alignSelfArguments, native.buttonSetAlignSelf, native.buttonBindAlignSelf, native.valueSetEnum);
   }
 
   /**
@@ -3452,8 +3452,8 @@ export class Button extends Node {
    *
    * Default: 1. Smallest: `1`.
    */
-  columnSpan(columnSpan: Property<number>): this {
-    return this.property_("Button.columnSpan", columnSpan, one, native.buttonSetColumnSpan, native.buttonBindColumnSpan, native.valueSetF64);
+  columnSpan(value: Property<number>): this {
+    return this.property_("Button.columnSpan", value, one, native.buttonSetColumnSpan, native.buttonBindColumnSpan, native.valueSetF64);
   }
 
   /**
@@ -3461,8 +3461,8 @@ export class Button extends Node {
    *
    * Default: `""`.
    */
-  text(text: Property<string>): this {
-    return this.property_("Button.text", text, one, native.buttonSetText, native.buttonBindText, native.valueSetString);
+  text(value: Property<string>): this {
+    return this.property_("Button.text", value, one, native.buttonSetText, native.buttonBindText, native.valueSetString);
   }
 
   /**
@@ -3470,8 +3470,8 @@ export class Button extends Node {
    *
    * Default: `false`.
    */
-  primary(primary: Property<boolean>): this {
-    return this.property_("Button.primary", primary, one, native.buttonSetPrimary, native.buttonBindPrimary, native.valueSetBool);
+  primary(value: Property<boolean>): this {
+    return this.property_("Button.primary", value, one, native.buttonSetPrimary, native.buttonBindPrimary, native.valueSetBool);
   }
 
   /**
@@ -3550,8 +3550,8 @@ export class TextInput extends Node {
    *
    * Default: `""`.
    */
-  id(id: Property<string>): this {
-    return this.property_("TextInput.id", id, one, native.textInputSetId, native.textInputBindId, native.valueSetString);
+  id(value: Property<string>): this {
+    return this.property_("TextInput.id", value, one, native.textInputSetId, native.textInputBindId, native.valueSetString);
   }
 
   /**
@@ -3559,8 +3559,8 @@ export class TextInput extends Node {
    *
    * Default: `true`.
    */
-  visible(visible: Property<boolean>): this {
-    return this.property_("TextInput.visible", visible, one, native.textInputSetVisible, native.textInputBindVisible, native.valueSetBool);
+  visible(value: Property<boolean>): this {
+    return this.property_("TextInput.visible", value, one, native.textInputSetVisible, native.textInputBindVisible, native.valueSetBool);
   }
 
   /**
@@ -3568,8 +3568,8 @@ export class TextInput extends Node {
    *
    * Default: `""`.
    */
-  accessibleLabel(accessibleLabel: Property<string>): this {
-    return this.property_("TextInput.accessibleLabel", accessibleLabel, one, native.textInputSetAccessibleLabel, native.textInputBindAccessibleLabel, native.valueSetString);
+  accessibleLabel(value: Property<string>): this {
+    return this.property_("TextInput.accessibleLabel", value, one, native.textInputSetAccessibleLabel, native.textInputBindAccessibleLabel, native.valueSetString);
   }
 
   /**
@@ -3577,8 +3577,8 @@ export class TextInput extends Node {
    *
    * Default: `""`.
    */
-  accessibleDescription(accessibleDescription: Property<string>): this {
-    return this.property_("TextInput.accessibleDescription", accessibleDescription, one, native.textInputSetAccessibleDescription, native.textInputBindAccessibleDescription, native.valueSetString);
+  accessibleDescription(value: Property<string>): this {
+    return this.property_("TextInput.accessibleDescription", value, one, native.textInputSetAccessibleDescription, native.textInputBindAccessibleDescription, native.valueSetString);
   }
 
   /**
@@ -3586,8 +3586,8 @@ export class TextInput extends Node {
    *
    * Default: `true`.
    */
-  enabled(enabled: Property<boolean>): this {
-    return this.property_("TextInput.enabled", enabled, one, native.textInputSetEnabled, native.textInputBindEnabled, native.valueSetBool);
+  enabled(value: Property<boolean>): this {
+    return this.property_("TextInput.enabled", value, one, native.textInputSetEnabled, native.textInputBindEnabled, native.valueSetBool);
   }
 
   /**
@@ -3595,8 +3595,8 @@ export class TextInput extends Node {
    *
    * Default: `"auto"`.
    */
-  width(width: Property<Length>): this {
-    return this.property_("TextInput.width", width, length, native.textInputSetWidth, native.textInputBindWidth, native.valueSetLength);
+  width(value: Property<Length>): this {
+    return this.property_("TextInput.width", value, length, native.textInputSetWidth, native.textInputBindWidth, native.valueSetLength);
   }
 
   /**
@@ -3604,8 +3604,8 @@ export class TextInput extends Node {
    *
    * Default: `"auto"`.
    */
-  height(height: Property<Length>): this {
-    return this.property_("TextInput.height", height, length, native.textInputSetHeight, native.textInputBindHeight, native.valueSetLength);
+  height(value: Property<Length>): this {
+    return this.property_("TextInput.height", value, length, native.textInputSetHeight, native.textInputBindHeight, native.valueSetLength);
   }
 
   /**
@@ -3613,8 +3613,8 @@ export class TextInput extends Node {
    *
    * Default: `"auto"`.
    */
-  minWidth(minWidth: Property<Length>): this {
-    return this.property_("TextInput.minWidth", minWidth, length, native.textInputSetMinWidth, native.textInputBindMinWidth, native.valueSetLength);
+  minWidth(value: Property<Length>): this {
+    return this.property_("TextInput.minWidth", value, length, native.textInputSetMinWidth, native.textInputBindMinWidth, native.valueSetLength);
   }
 
   /**
@@ -3622,8 +3622,8 @@ export class TextInput extends Node {
    *
    * Default: `"auto"`.
    */
-  minHeight(minHeight: Property<Length>): this {
-    return this.property_("TextInput.minHeight", minHeight, length, native.textInputSetMinHeight, native.textInputBindMinHeight, native.valueSetLength);
+  minHeight(value: Property<Length>): this {
+    return this.property_("TextInput.minHeight", value, length, native.textInputSetMinHeight, native.textInputBindMinHeight, native.valueSetLength);
   }
 
   /**
@@ -3631,8 +3631,8 @@ export class TextInput extends Node {
    *
    * Default: `"auto"`.
    */
-  maxWidth(maxWidth: Property<Length>): this {
-    return this.property_("TextInput.maxWidth", maxWidth, length, native.textInputSetMaxWidth, native.textInputBindMaxWidth, native.valueSetLength);
+  maxWidth(value: Property<Length>): this {
+    return this.property_("TextInput.maxWidth", value, length, native.textInputSetMaxWidth, native.textInputBindMaxWidth, native.valueSetLength);
   }
 
   /**
@@ -3640,8 +3640,8 @@ export class TextInput extends Node {
    *
    * Default: `"auto"`.
    */
-  maxHeight(maxHeight: Property<Length>): this {
-    return this.property_("TextInput.maxHeight", maxHeight, length, native.textInputSetMaxHeight, native.textInputBindMaxHeight, native.valueSetLength);
+  maxHeight(value: Property<Length>): this {
+    return this.property_("TextInput.maxHeight", value, length, native.textInputSetMaxHeight, native.textInputBindMaxHeight, native.valueSetLength);
   }
 
   /**
@@ -3649,8 +3649,8 @@ export class TextInput extends Node {
    *
    * Default: 0. Smallest: `0`.
    */
-  grow(grow: Property<number>): this {
-    return this.property_("TextInput.grow", grow, one, native.textInputSetGrow, native.textInputBindGrow, native.valueSetF64);
+  grow(value: Property<number>): this {
+    return this.property_("TextInput.grow", value, one, native.textInputSetGrow, native.textInputBindGrow, native.valueSetF64);
   }
 
   /**
@@ -3658,8 +3658,8 @@ export class TextInput extends Node {
    *
    * Default: 1. Smallest: `0`.
    */
-  shrink(shrink: Property<number>): this {
-    return this.property_("TextInput.shrink", shrink, one, native.textInputSetShrink, native.textInputBindShrink, native.valueSetF64);
+  shrink(value: Property<number>): this {
+    return this.property_("TextInput.shrink", value, one, native.textInputSetShrink, native.textInputBindShrink, native.valueSetF64);
   }
 
   /**
@@ -3667,8 +3667,8 @@ export class TextInput extends Node {
    *
    * Default: `"auto"`.
    */
-  alignSelf(alignSelf: Property<AlignSelf>): this {
-    return this.property_("TextInput.alignSelf", alignSelf, alignSelfArguments, native.textInputSetAlignSelf, native.textInputBindAlignSelf, native.valueSetEnum);
+  alignSelf(value: Property<AlignSelf>): this {
+    return this.property_("TextInput.alignSelf", value, alignSelfArguments, native.textInputSetAlignSelf, native.textInputBindAlignSelf, native.valueSetEnum);
   }
 
   /**
@@ -3676,8 +3676,8 @@ export class TextInput extends Node {
    *
    * Default: 1. Smallest: `1`.
    */
-  columnSpan(columnSpan: Property<number>): this {
-    return this.property_("TextInput.columnSpan", columnSpan, one, native.textInputSetColumnSpan, native.textInputBindColumnSpan, native.valueSetF64);
+  columnSpan(value: Property<number>): this {
+    return this.property_("TextInput.columnSpan", value, one, native.textInputSetColumnSpan, native.textInputBindColumnSpan, native.valueSetF64);
   }
 
   /**
@@ -3694,8 +3694,8 @@ export class TextInput extends Node {
    *
    * Default: `""`.
    */
-  placeholder(placeholder: Property<string>): this {
-    return this.property_("TextInput.placeholder", placeholder, one, native.textInputSetPlaceholder, native.textInputBindPlaceholder, native.valueSetString);
+  placeholder(value: Property<string>): this {
+    return this.property_("TextInput.placeholder", value, one, native.textInputSetPlaceholder, native.textInputBindPlaceholder, native.valueSetString);
   }
 
   /**
@@ -3783,8 +3783,8 @@ export class TextArea extends Node {
    *
    * Default: `""`.
    */
-  id(id: Property<string>): this {
-    return this.property_("TextArea.id", id, one, native.textAreaSetId, native.textAreaBindId, native.valueSetString);
+  id(value: Property<string>): this {
+    return this.property_("TextArea.id", value, one, native.textAreaSetId, native.textAreaBindId, native.valueSetString);
   }
 
   /**
@@ -3792,8 +3792,8 @@ export class TextArea extends Node {
    *
    * Default: `true`.
    */
-  visible(visible: Property<boolean>): this {
-    return this.property_("TextArea.visible", visible, one, native.textAreaSetVisible, native.textAreaBindVisible, native.valueSetBool);
+  visible(value: Property<boolean>): this {
+    return this.property_("TextArea.visible", value, one, native.textAreaSetVisible, native.textAreaBindVisible, native.valueSetBool);
   }
 
   /**
@@ -3801,8 +3801,8 @@ export class TextArea extends Node {
    *
    * Default: `""`.
    */
-  accessibleLabel(accessibleLabel: Property<string>): this {
-    return this.property_("TextArea.accessibleLabel", accessibleLabel, one, native.textAreaSetAccessibleLabel, native.textAreaBindAccessibleLabel, native.valueSetString);
+  accessibleLabel(value: Property<string>): this {
+    return this.property_("TextArea.accessibleLabel", value, one, native.textAreaSetAccessibleLabel, native.textAreaBindAccessibleLabel, native.valueSetString);
   }
 
   /**
@@ -3810,8 +3810,8 @@ export class TextArea extends Node {
    *
    * Default: `""`.
    */
-  accessibleDescription(accessibleDescription: Property<string>): this {
-    return this.property_("TextArea.accessibleDescription", accessibleDescription, one, native.textAreaSetAccessibleDescription, native.textAreaBindAccessibleDescription, native.valueSetString);
+  accessibleDescription(value: Property<string>): this {
+    return this.property_("TextArea.accessibleDescription", value, one, native.textAreaSetAccessibleDescription, native.textAreaBindAccessibleDescription, native.valueSetString);
   }
 
   /**
@@ -3819,8 +3819,8 @@ export class TextArea extends Node {
    *
    * Default: `true`.
    */
-  enabled(enabled: Property<boolean>): this {
-    return this.property_("TextArea.enabled", enabled, one, native.textAreaSetEnabled, native.textAreaBindEnabled, native.valueSetBool);
+  enabled(value: Property<boolean>): this {
+    return this.property_("TextArea.enabled", value, one, native.textAreaSetEnabled, native.textAreaBindEnabled, native.valueSetBool);
   }
 
   /**
@@ -3828,8 +3828,8 @@ export class TextArea extends Node {
    *
    * Default: `"auto"`.
    */
-  width(width: Property<Length>): this {
-    return this.property_("TextArea.width", width, length, native.textAreaSetWidth, native.textAreaBindWidth, native.valueSetLength);
+  width(value: Property<Length>): this {
+    return this.property_("TextArea.width", value, length, native.textAreaSetWidth, native.textAreaBindWidth, native.valueSetLength);
   }
 
   /**
@@ -3837,8 +3837,8 @@ export class TextArea extends Node {
    *
    * Default: `"auto"`.
    */
-  height(height: Property<Length>): this {
-    return this.property_("TextArea.height", height, length, native.textAreaSetHeight, native.textAreaBindHeight, native.valueSetLength);
+  height(value: Property<Length>): this {
+    return this.property_("TextArea.height", value, length, native.textAreaSetHeight, native.textAreaBindHeight, native.valueSetLength);
   }
 
   /**
@@ -3846,8 +3846,8 @@ export class TextArea extends Node {
    *
    * Default: `"auto"`.
    */
-  minWidth(minWidth: Property<Length>): this {
-    return this.property_("TextArea.minWidth", minWidth, length, native.textAreaSetMinWidth, native.textAreaBindMinWidth, native.valueSetLength);
+  minWidth(value: Property<Length>): this {
+    return this.property_("TextArea.minWidth", value, length, native.textAreaSetMinWidth, native.textAreaBindMinWidth, native.valueSetLength);
   }
 
   /**
@@ -3855,8 +3855,8 @@ export class TextArea extends Node {
    *
    * Default: `"auto"`.
    */
-  minHeight(minHeight: Property<Length>): this {
-    return this.property_("TextArea.minHeight", minHeight, length, native.textAreaSetMinHeight, native.textAreaBindMinHeight, native.valueSetLength);
+  minHeight(value: Property<Length>): this {
+    return this.property_("TextArea.minHeight", value, length, native.textAreaSetMinHeight, native.textAreaBindMinHeight, native.valueSetLength);
   }
 
   /**
@@ -3864,8 +3864,8 @@ export class TextArea extends Node {
    *
    * Default: `"auto"`.
    */
-  maxWidth(maxWidth: Property<Length>): this {
-    return this.property_("TextArea.maxWidth", maxWidth, length, native.textAreaSetMaxWidth, native.textAreaBindMaxWidth, native.valueSetLength);
+  maxWidth(value: Property<Length>): this {
+    return this.property_("TextArea.maxWidth", value, length, native.textAreaSetMaxWidth, native.textAreaBindMaxWidth, native.valueSetLength);
   }
 
   /**
@@ -3873,8 +3873,8 @@ export class TextArea extends Node {
    *
    * Default: `"auto"`.
    */
-  maxHeight(maxHeight: Property<Length>): this {
-    return this.property_("TextArea.maxHeight", maxHeight, length, native.textAreaSetMaxHeight, native.textAreaBindMaxHeight, native.valueSetLength);
+  maxHeight(value: Property<Length>): this {
+    return this.property_("TextArea.maxHeight", value, length, native.textAreaSetMaxHeight, native.textAreaBindMaxHeight, native.valueSetLength);
   }
 
   /**
@@ -3882,8 +3882,8 @@ export class TextArea extends Node {
    *
    * Default: 0. Smallest: `0`.
    */
-  grow(grow: Property<number>): this {
-    return this.property_("TextArea.grow", grow, one, native.textAreaSetGrow, native.textAreaBindGrow, native.valueSetF64);
+  grow(value: Property<number>): this {
+    return this.property_("TextArea.grow", value, one, native.textAreaSetGrow, native.textAreaBindGrow, native.valueSetF64);
   }
 
   /**
@@ -3891,8 +3891,8 @@ export class TextArea extends Node {
    *
    * Default: 1. Smallest: `0`.
    */
-  shrink(shrink: Property<number>): this {
-    return this.property_("TextArea.shrink", shrink, one, native.textAreaSetShrink, native.textAreaBindShrink, native.valueSetF64);
+  shrink(value: Property<number>): this {
+    return this.property_("TextArea.shrink", value, one, native.textAreaSetShrink, native.textAreaBindShrink, native.valueSetF64);
   }
 
   /**
@@ -3900,8 +3900,8 @@ export class TextArea extends Node {
    *
    * Default: `"auto"`.
    */
-  alignSelf(alignSelf: Property<AlignSelf>): this {
-    return this.property_("TextArea.alignSelf", alignSelf, alignSelfArguments, native.textAreaSetAlignSelf, native.textAreaBindAlignSelf, native.valueSetEnum);
+  alignSelf(value: Property<AlignSelf>): this {
+    return this.property_("TextArea.alignSelf", value, alignSelfArguments, native.textAreaSetAlignSelf, native.textAreaBindAlignSelf, native.valueSetEnum);
   }
 
   /**
@@ -3909,8 +3909,8 @@ export class TextArea extends Node {
    *
    * Default: 1. Smallest: `1`.
    */
-  columnSpan(columnSpan: Property<number>): this {
-    return this.property_("TextArea.columnSpan", columnSpan, one, native.textAreaSetColumnSpan, native.textAreaBindColumnSpan, native.valueSetF64);
+  columnSpan(value: Property<number>): this {
+    return this.property_("TextArea.columnSpan", value, one, native.textAreaSetColumnSpan, native.textAreaBindColumnSpan, native.valueSetF64);
   }
 
   /**
@@ -3927,8 +3927,8 @@ export class TextArea extends Node {
    *
    * Default: `true`.
    */
-  wrap(wrap: Property<boolean>): this {
-    return this.property_("TextArea.wrap", wrap, one, native.textAreaSetWrap, native.textAreaBindWrap, native.valueSetBool);
+  wrap(value: Property<boolean>): this {
+    return this.property_("TextArea.wrap", value, one, native.textAreaSetWrap, native.textAreaBindWrap, native.valueSetBool);
   }
 
   /**
@@ -4007,8 +4007,8 @@ export class Checkbox extends Node {
    *
    * Default: `""`.
    */
-  id(id: Property<string>): this {
-    return this.property_("Checkbox.id", id, one, native.checkboxSetId, native.checkboxBindId, native.valueSetString);
+  id(value: Property<string>): this {
+    return this.property_("Checkbox.id", value, one, native.checkboxSetId, native.checkboxBindId, native.valueSetString);
   }
 
   /**
@@ -4016,8 +4016,8 @@ export class Checkbox extends Node {
    *
    * Default: `true`.
    */
-  visible(visible: Property<boolean>): this {
-    return this.property_("Checkbox.visible", visible, one, native.checkboxSetVisible, native.checkboxBindVisible, native.valueSetBool);
+  visible(value: Property<boolean>): this {
+    return this.property_("Checkbox.visible", value, one, native.checkboxSetVisible, native.checkboxBindVisible, native.valueSetBool);
   }
 
   /**
@@ -4025,8 +4025,8 @@ export class Checkbox extends Node {
    *
    * Default: `""`.
    */
-  accessibleLabel(accessibleLabel: Property<string>): this {
-    return this.property_("Checkbox.accessibleLabel", accessibleLabel, one, native.checkboxSetAccessibleLabel, native.checkboxBindAccessibleLabel, native.valueSetString);
+  accessibleLabel(value: Property<string>): this {
+    return this.property_("Checkbox.accessibleLabel", value, one, native.checkboxSetAccessibleLabel, native.checkboxBindAccessibleLabel, native.valueSetString);
   }
 
   /**
@@ -4034,8 +4034,8 @@ export class Checkbox extends Node {
    *
    * Default: `""`.
    */
-  accessibleDescription(accessibleDescription: Property<string>): this {
-    return this.property_("Checkbox.accessibleDescription", accessibleDescription, one, native.checkboxSetAccessibleDescription, native.checkboxBindAccessibleDescription, native.valueSetString);
+  accessibleDescription(value: Property<string>): this {
+    return this.property_("Checkbox.accessibleDescription", value, one, native.checkboxSetAccessibleDescription, native.checkboxBindAccessibleDescription, native.valueSetString);
   }
 
   /**
@@ -4043,8 +4043,8 @@ export class Checkbox extends Node {
    *
    * Default: `true`.
    */
-  enabled(enabled: Property<boolean>): this {
-    return this.property_("Checkbox.enabled", enabled, one, native.checkboxSetEnabled, native.checkboxBindEnabled, native.valueSetBool);
+  enabled(value: Property<boolean>): this {
+    return this.property_("Checkbox.enabled", value, one, native.checkboxSetEnabled, native.checkboxBindEnabled, native.valueSetBool);
   }
 
   /**
@@ -4052,8 +4052,8 @@ export class Checkbox extends Node {
    *
    * Default: `"auto"`.
    */
-  width(width: Property<Length>): this {
-    return this.property_("Checkbox.width", width, length, native.checkboxSetWidth, native.checkboxBindWidth, native.valueSetLength);
+  width(value: Property<Length>): this {
+    return this.property_("Checkbox.width", value, length, native.checkboxSetWidth, native.checkboxBindWidth, native.valueSetLength);
   }
 
   /**
@@ -4061,8 +4061,8 @@ export class Checkbox extends Node {
    *
    * Default: `"auto"`.
    */
-  height(height: Property<Length>): this {
-    return this.property_("Checkbox.height", height, length, native.checkboxSetHeight, native.checkboxBindHeight, native.valueSetLength);
+  height(value: Property<Length>): this {
+    return this.property_("Checkbox.height", value, length, native.checkboxSetHeight, native.checkboxBindHeight, native.valueSetLength);
   }
 
   /**
@@ -4070,8 +4070,8 @@ export class Checkbox extends Node {
    *
    * Default: `"auto"`.
    */
-  minWidth(minWidth: Property<Length>): this {
-    return this.property_("Checkbox.minWidth", minWidth, length, native.checkboxSetMinWidth, native.checkboxBindMinWidth, native.valueSetLength);
+  minWidth(value: Property<Length>): this {
+    return this.property_("Checkbox.minWidth", value, length, native.checkboxSetMinWidth, native.checkboxBindMinWidth, native.valueSetLength);
   }
 
   /**
@@ -4079,8 +4079,8 @@ export class Checkbox extends Node {
    *
    * Default: `"auto"`.
    */
-  minHeight(minHeight: Property<Length>): this {
-    return this.property_("Checkbox.minHeight", minHeight, length, native.checkboxSetMinHeight, native.checkboxBindMinHeight, native.valueSetLength);
+  minHeight(value: Property<Length>): this {
+    return this.property_("Checkbox.minHeight", value, length, native.checkboxSetMinHeight, native.checkboxBindMinHeight, native.valueSetLength);
   }
 
   /**
@@ -4088,8 +4088,8 @@ export class Checkbox extends Node {
    *
    * Default: `"auto"`.
    */
-  maxWidth(maxWidth: Property<Length>): this {
-    return this.property_("Checkbox.maxWidth", maxWidth, length, native.checkboxSetMaxWidth, native.checkboxBindMaxWidth, native.valueSetLength);
+  maxWidth(value: Property<Length>): this {
+    return this.property_("Checkbox.maxWidth", value, length, native.checkboxSetMaxWidth, native.checkboxBindMaxWidth, native.valueSetLength);
   }
 
   /**
@@ -4097,8 +4097,8 @@ export class Checkbox extends Node {
    *
    * Default: `"auto"`.
    */
-  maxHeight(maxHeight: Property<Length>): this {
-    return this.property_("Checkbox.maxHeight", maxHeight, length, native.checkboxSetMaxHeight, native.checkboxBindMaxHeight, native.valueSetLength);
+  maxHeight(value: Property<Length>): this {
+    return this.property_("Checkbox.maxHeight", value, length, native.checkboxSetMaxHeight, native.checkboxBindMaxHeight, native.valueSetLength);
   }
 
   /**
@@ -4106,8 +4106,8 @@ export class Checkbox extends Node {
    *
    * Default: 0. Smallest: `0`.
    */
-  grow(grow: Property<number>): this {
-    return this.property_("Checkbox.grow", grow, one, native.checkboxSetGrow, native.checkboxBindGrow, native.valueSetF64);
+  grow(value: Property<number>): this {
+    return this.property_("Checkbox.grow", value, one, native.checkboxSetGrow, native.checkboxBindGrow, native.valueSetF64);
   }
 
   /**
@@ -4115,8 +4115,8 @@ export class Checkbox extends Node {
    *
    * Default: 1. Smallest: `0`.
    */
-  shrink(shrink: Property<number>): this {
-    return this.property_("Checkbox.shrink", shrink, one, native.checkboxSetShrink, native.checkboxBindShrink, native.valueSetF64);
+  shrink(value: Property<number>): this {
+    return this.property_("Checkbox.shrink", value, one, native.checkboxSetShrink, native.checkboxBindShrink, native.valueSetF64);
   }
 
   /**
@@ -4124,8 +4124,8 @@ export class Checkbox extends Node {
    *
    * Default: `"auto"`.
    */
-  alignSelf(alignSelf: Property<AlignSelf>): this {
-    return this.property_("Checkbox.alignSelf", alignSelf, alignSelfArguments, native.checkboxSetAlignSelf, native.checkboxBindAlignSelf, native.valueSetEnum);
+  alignSelf(value: Property<AlignSelf>): this {
+    return this.property_("Checkbox.alignSelf", value, alignSelfArguments, native.checkboxSetAlignSelf, native.checkboxBindAlignSelf, native.valueSetEnum);
   }
 
   /**
@@ -4133,8 +4133,8 @@ export class Checkbox extends Node {
    *
    * Default: 1. Smallest: `1`.
    */
-  columnSpan(columnSpan: Property<number>): this {
-    return this.property_("Checkbox.columnSpan", columnSpan, one, native.checkboxSetColumnSpan, native.checkboxBindColumnSpan, native.valueSetF64);
+  columnSpan(value: Property<number>): this {
+    return this.property_("Checkbox.columnSpan", value, one, native.checkboxSetColumnSpan, native.checkboxBindColumnSpan, native.valueSetF64);
   }
 
   /**
@@ -4142,8 +4142,8 @@ export class Checkbox extends Node {
    *
    * Default: `""`.
    */
-  text(text: Property<string>): this {
-    return this.property_("Checkbox.text", text, one, native.checkboxSetText, native.checkboxBindText, native.valueSetString);
+  text(value: Property<string>): this {
+    return this.property_("Checkbox.text", value, one, native.checkboxSetText, native.checkboxBindText, native.valueSetString);
   }
 
   /**
@@ -4151,8 +4151,8 @@ export class Checkbox extends Node {
    *
    * Default: `false`.
    */
-  checked(checked: Property<boolean>): this {
-    return this.property_("Checkbox.checked", checked, one, native.checkboxSetChecked, native.checkboxBindChecked, native.valueSetBool);
+  checked(value: Property<boolean>): this {
+    return this.property_("Checkbox.checked", value, one, native.checkboxSetChecked, native.checkboxBindChecked, native.valueSetBool);
   }
 
   /**
@@ -4231,8 +4231,8 @@ export class Toggle extends Node {
    *
    * Default: `""`.
    */
-  id(id: Property<string>): this {
-    return this.property_("Toggle.id", id, one, native.toggleSetId, native.toggleBindId, native.valueSetString);
+  id(value: Property<string>): this {
+    return this.property_("Toggle.id", value, one, native.toggleSetId, native.toggleBindId, native.valueSetString);
   }
 
   /**
@@ -4240,8 +4240,8 @@ export class Toggle extends Node {
    *
    * Default: `true`.
    */
-  visible(visible: Property<boolean>): this {
-    return this.property_("Toggle.visible", visible, one, native.toggleSetVisible, native.toggleBindVisible, native.valueSetBool);
+  visible(value: Property<boolean>): this {
+    return this.property_("Toggle.visible", value, one, native.toggleSetVisible, native.toggleBindVisible, native.valueSetBool);
   }
 
   /**
@@ -4249,8 +4249,8 @@ export class Toggle extends Node {
    *
    * Default: `""`.
    */
-  accessibleLabel(accessibleLabel: Property<string>): this {
-    return this.property_("Toggle.accessibleLabel", accessibleLabel, one, native.toggleSetAccessibleLabel, native.toggleBindAccessibleLabel, native.valueSetString);
+  accessibleLabel(value: Property<string>): this {
+    return this.property_("Toggle.accessibleLabel", value, one, native.toggleSetAccessibleLabel, native.toggleBindAccessibleLabel, native.valueSetString);
   }
 
   /**
@@ -4258,8 +4258,8 @@ export class Toggle extends Node {
    *
    * Default: `""`.
    */
-  accessibleDescription(accessibleDescription: Property<string>): this {
-    return this.property_("Toggle.accessibleDescription", accessibleDescription, one, native.toggleSetAccessibleDescription, native.toggleBindAccessibleDescription, native.valueSetString);
+  accessibleDescription(value: Property<string>): this {
+    return this.property_("Toggle.accessibleDescription", value, one, native.toggleSetAccessibleDescription, native.toggleBindAccessibleDescription, native.valueSetString);
   }
 
   /**
@@ -4267,8 +4267,8 @@ export class Toggle extends Node {
    *
    * Default: `true`.
    */
-  enabled(enabled: Property<boolean>): this {
-    return this.property_("Toggle.enabled", enabled, one, native.toggleSetEnabled, native.toggleBindEnabled, native.valueSetBool);
+  enabled(value: Property<boolean>): this {
+    return this.property_("Toggle.enabled", value, one, native.toggleSetEnabled, native.toggleBindEnabled, native.valueSetBool);
   }
 
   /**
@@ -4276,8 +4276,8 @@ export class Toggle extends Node {
    *
    * Default: `"auto"`.
    */
-  width(width: Property<Length>): this {
-    return this.property_("Toggle.width", width, length, native.toggleSetWidth, native.toggleBindWidth, native.valueSetLength);
+  width(value: Property<Length>): this {
+    return this.property_("Toggle.width", value, length, native.toggleSetWidth, native.toggleBindWidth, native.valueSetLength);
   }
 
   /**
@@ -4285,8 +4285,8 @@ export class Toggle extends Node {
    *
    * Default: `"auto"`.
    */
-  height(height: Property<Length>): this {
-    return this.property_("Toggle.height", height, length, native.toggleSetHeight, native.toggleBindHeight, native.valueSetLength);
+  height(value: Property<Length>): this {
+    return this.property_("Toggle.height", value, length, native.toggleSetHeight, native.toggleBindHeight, native.valueSetLength);
   }
 
   /**
@@ -4294,8 +4294,8 @@ export class Toggle extends Node {
    *
    * Default: `"auto"`.
    */
-  minWidth(minWidth: Property<Length>): this {
-    return this.property_("Toggle.minWidth", minWidth, length, native.toggleSetMinWidth, native.toggleBindMinWidth, native.valueSetLength);
+  minWidth(value: Property<Length>): this {
+    return this.property_("Toggle.minWidth", value, length, native.toggleSetMinWidth, native.toggleBindMinWidth, native.valueSetLength);
   }
 
   /**
@@ -4303,8 +4303,8 @@ export class Toggle extends Node {
    *
    * Default: `"auto"`.
    */
-  minHeight(minHeight: Property<Length>): this {
-    return this.property_("Toggle.minHeight", minHeight, length, native.toggleSetMinHeight, native.toggleBindMinHeight, native.valueSetLength);
+  minHeight(value: Property<Length>): this {
+    return this.property_("Toggle.minHeight", value, length, native.toggleSetMinHeight, native.toggleBindMinHeight, native.valueSetLength);
   }
 
   /**
@@ -4312,8 +4312,8 @@ export class Toggle extends Node {
    *
    * Default: `"auto"`.
    */
-  maxWidth(maxWidth: Property<Length>): this {
-    return this.property_("Toggle.maxWidth", maxWidth, length, native.toggleSetMaxWidth, native.toggleBindMaxWidth, native.valueSetLength);
+  maxWidth(value: Property<Length>): this {
+    return this.property_("Toggle.maxWidth", value, length, native.toggleSetMaxWidth, native.toggleBindMaxWidth, native.valueSetLength);
   }
 
   /**
@@ -4321,8 +4321,8 @@ export class Toggle extends Node {
    *
    * Default: `"auto"`.
    */
-  maxHeight(maxHeight: Property<Length>): this {
-    return this.property_("Toggle.maxHeight", maxHeight, length, native.toggleSetMaxHeight, native.toggleBindMaxHeight, native.valueSetLength);
+  maxHeight(value: Property<Length>): this {
+    return this.property_("Toggle.maxHeight", value, length, native.toggleSetMaxHeight, native.toggleBindMaxHeight, native.valueSetLength);
   }
 
   /**
@@ -4330,8 +4330,8 @@ export class Toggle extends Node {
    *
    * Default: 0. Smallest: `0`.
    */
-  grow(grow: Property<number>): this {
-    return this.property_("Toggle.grow", grow, one, native.toggleSetGrow, native.toggleBindGrow, native.valueSetF64);
+  grow(value: Property<number>): this {
+    return this.property_("Toggle.grow", value, one, native.toggleSetGrow, native.toggleBindGrow, native.valueSetF64);
   }
 
   /**
@@ -4339,8 +4339,8 @@ export class Toggle extends Node {
    *
    * Default: 1. Smallest: `0`.
    */
-  shrink(shrink: Property<number>): this {
-    return this.property_("Toggle.shrink", shrink, one, native.toggleSetShrink, native.toggleBindShrink, native.valueSetF64);
+  shrink(value: Property<number>): this {
+    return this.property_("Toggle.shrink", value, one, native.toggleSetShrink, native.toggleBindShrink, native.valueSetF64);
   }
 
   /**
@@ -4348,8 +4348,8 @@ export class Toggle extends Node {
    *
    * Default: `"auto"`.
    */
-  alignSelf(alignSelf: Property<AlignSelf>): this {
-    return this.property_("Toggle.alignSelf", alignSelf, alignSelfArguments, native.toggleSetAlignSelf, native.toggleBindAlignSelf, native.valueSetEnum);
+  alignSelf(value: Property<AlignSelf>): this {
+    return this.property_("Toggle.alignSelf", value, alignSelfArguments, native.toggleSetAlignSelf, native.toggleBindAlignSelf, native.valueSetEnum);
   }
 
   /**
@@ -4357,8 +4357,8 @@ export class Toggle extends Node {
    *
    * Default: 1. Smallest: `1`.
    */
-  columnSpan(columnSpan: Property<number>): this {
-    return this.property_("Toggle.columnSpan", columnSpan, one, native.toggleSetColumnSpan, native.toggleBindColumnSpan, native.valueSetF64);
+  columnSpan(value: Property<number>): this {
+    return this.property_("Toggle.columnSpan", value, one, native.toggleSetColumnSpan, native.toggleBindColumnSpan, native.valueSetF64);
   }
 
   /**
@@ -4366,8 +4366,8 @@ export class Toggle extends Node {
    *
    * Default: `""`.
    */
-  text(text: Property<string>): this {
-    return this.property_("Toggle.text", text, one, native.toggleSetText, native.toggleBindText, native.valueSetString);
+  text(value: Property<string>): this {
+    return this.property_("Toggle.text", value, one, native.toggleSetText, native.toggleBindText, native.valueSetString);
   }
 
   /**
@@ -4375,8 +4375,8 @@ export class Toggle extends Node {
    *
    * Default: `false`.
    */
-  checked(checked: Property<boolean>): this {
-    return this.property_("Toggle.checked", checked, one, native.toggleSetChecked, native.toggleBindChecked, native.valueSetBool);
+  checked(value: Property<boolean>): this {
+    return this.property_("Toggle.checked", value, one, native.toggleSetChecked, native.toggleBindChecked, native.valueSetBool);
   }
 
   /**
@@ -4455,8 +4455,8 @@ export class Slider extends Node {
    *
    * Default: `""`.
    */
-  id(id: Property<string>): this {
-    return this.property_("Slider.id", id, one, native.sliderSetId, native.sliderBindId, native.valueSetString);
+  id(value: Property<string>): this {
+    return this.property_("Slider.id", value, one, native.sliderSetId, native.sliderBindId, native.valueSetString);
   }
 
   /**
@@ -4464,8 +4464,8 @@ export class Slider extends Node {
    *
    * Default: `true`.
    */
-  visible(visible: Property<boolean>): this {
-    return this.property_("Slider.visible", visible, one, native.sliderSetVisible, native.sliderBindVisible, native.valueSetBool);
+  visible(value: Property<boolean>): this {
+    return this.property_("Slider.visible", value, one, native.sliderSetVisible, native.sliderBindVisible, native.valueSetBool);
   }
 
   /**
@@ -4473,8 +4473,8 @@ export class Slider extends Node {
    *
    * Default: `""`.
    */
-  accessibleLabel(accessibleLabel: Property<string>): this {
-    return this.property_("Slider.accessibleLabel", accessibleLabel, one, native.sliderSetAccessibleLabel, native.sliderBindAccessibleLabel, native.valueSetString);
+  accessibleLabel(value: Property<string>): this {
+    return this.property_("Slider.accessibleLabel", value, one, native.sliderSetAccessibleLabel, native.sliderBindAccessibleLabel, native.valueSetString);
   }
 
   /**
@@ -4482,8 +4482,8 @@ export class Slider extends Node {
    *
    * Default: `""`.
    */
-  accessibleDescription(accessibleDescription: Property<string>): this {
-    return this.property_("Slider.accessibleDescription", accessibleDescription, one, native.sliderSetAccessibleDescription, native.sliderBindAccessibleDescription, native.valueSetString);
+  accessibleDescription(value: Property<string>): this {
+    return this.property_("Slider.accessibleDescription", value, one, native.sliderSetAccessibleDescription, native.sliderBindAccessibleDescription, native.valueSetString);
   }
 
   /**
@@ -4491,8 +4491,8 @@ export class Slider extends Node {
    *
    * Default: `true`.
    */
-  enabled(enabled: Property<boolean>): this {
-    return this.property_("Slider.enabled", enabled, one, native.sliderSetEnabled, native.sliderBindEnabled, native.valueSetBool);
+  enabled(value: Property<boolean>): this {
+    return this.property_("Slider.enabled", value, one, native.sliderSetEnabled, native.sliderBindEnabled, native.valueSetBool);
   }
 
   /**
@@ -4500,8 +4500,8 @@ export class Slider extends Node {
    *
    * Default: `"auto"`.
    */
-  width(width: Property<Length>): this {
-    return this.property_("Slider.width", width, length, native.sliderSetWidth, native.sliderBindWidth, native.valueSetLength);
+  width(value: Property<Length>): this {
+    return this.property_("Slider.width", value, length, native.sliderSetWidth, native.sliderBindWidth, native.valueSetLength);
   }
 
   /**
@@ -4509,8 +4509,8 @@ export class Slider extends Node {
    *
    * Default: `"auto"`.
    */
-  height(height: Property<Length>): this {
-    return this.property_("Slider.height", height, length, native.sliderSetHeight, native.sliderBindHeight, native.valueSetLength);
+  height(value: Property<Length>): this {
+    return this.property_("Slider.height", value, length, native.sliderSetHeight, native.sliderBindHeight, native.valueSetLength);
   }
 
   /**
@@ -4518,8 +4518,8 @@ export class Slider extends Node {
    *
    * Default: `"auto"`.
    */
-  minWidth(minWidth: Property<Length>): this {
-    return this.property_("Slider.minWidth", minWidth, length, native.sliderSetMinWidth, native.sliderBindMinWidth, native.valueSetLength);
+  minWidth(value: Property<Length>): this {
+    return this.property_("Slider.minWidth", value, length, native.sliderSetMinWidth, native.sliderBindMinWidth, native.valueSetLength);
   }
 
   /**
@@ -4527,8 +4527,8 @@ export class Slider extends Node {
    *
    * Default: `"auto"`.
    */
-  minHeight(minHeight: Property<Length>): this {
-    return this.property_("Slider.minHeight", minHeight, length, native.sliderSetMinHeight, native.sliderBindMinHeight, native.valueSetLength);
+  minHeight(value: Property<Length>): this {
+    return this.property_("Slider.minHeight", value, length, native.sliderSetMinHeight, native.sliderBindMinHeight, native.valueSetLength);
   }
 
   /**
@@ -4536,8 +4536,8 @@ export class Slider extends Node {
    *
    * Default: `"auto"`.
    */
-  maxWidth(maxWidth: Property<Length>): this {
-    return this.property_("Slider.maxWidth", maxWidth, length, native.sliderSetMaxWidth, native.sliderBindMaxWidth, native.valueSetLength);
+  maxWidth(value: Property<Length>): this {
+    return this.property_("Slider.maxWidth", value, length, native.sliderSetMaxWidth, native.sliderBindMaxWidth, native.valueSetLength);
   }
 
   /**
@@ -4545,8 +4545,8 @@ export class Slider extends Node {
    *
    * Default: `"auto"`.
    */
-  maxHeight(maxHeight: Property<Length>): this {
-    return this.property_("Slider.maxHeight", maxHeight, length, native.sliderSetMaxHeight, native.sliderBindMaxHeight, native.valueSetLength);
+  maxHeight(value: Property<Length>): this {
+    return this.property_("Slider.maxHeight", value, length, native.sliderSetMaxHeight, native.sliderBindMaxHeight, native.valueSetLength);
   }
 
   /**
@@ -4554,8 +4554,8 @@ export class Slider extends Node {
    *
    * Default: 0. Smallest: `0`.
    */
-  grow(grow: Property<number>): this {
-    return this.property_("Slider.grow", grow, one, native.sliderSetGrow, native.sliderBindGrow, native.valueSetF64);
+  grow(value: Property<number>): this {
+    return this.property_("Slider.grow", value, one, native.sliderSetGrow, native.sliderBindGrow, native.valueSetF64);
   }
 
   /**
@@ -4563,8 +4563,8 @@ export class Slider extends Node {
    *
    * Default: 1. Smallest: `0`.
    */
-  shrink(shrink: Property<number>): this {
-    return this.property_("Slider.shrink", shrink, one, native.sliderSetShrink, native.sliderBindShrink, native.valueSetF64);
+  shrink(value: Property<number>): this {
+    return this.property_("Slider.shrink", value, one, native.sliderSetShrink, native.sliderBindShrink, native.valueSetF64);
   }
 
   /**
@@ -4572,8 +4572,8 @@ export class Slider extends Node {
    *
    * Default: `"auto"`.
    */
-  alignSelf(alignSelf: Property<AlignSelf>): this {
-    return this.property_("Slider.alignSelf", alignSelf, alignSelfArguments, native.sliderSetAlignSelf, native.sliderBindAlignSelf, native.valueSetEnum);
+  alignSelf(value: Property<AlignSelf>): this {
+    return this.property_("Slider.alignSelf", value, alignSelfArguments, native.sliderSetAlignSelf, native.sliderBindAlignSelf, native.valueSetEnum);
   }
 
   /**
@@ -4581,8 +4581,8 @@ export class Slider extends Node {
    *
    * Default: 1. Smallest: `1`.
    */
-  columnSpan(columnSpan: Property<number>): this {
-    return this.property_("Slider.columnSpan", columnSpan, one, native.sliderSetColumnSpan, native.sliderBindColumnSpan, native.valueSetF64);
+  columnSpan(value: Property<number>): this {
+    return this.property_("Slider.columnSpan", value, one, native.sliderSetColumnSpan, native.sliderBindColumnSpan, native.valueSetF64);
   }
 
   /**
@@ -4599,8 +4599,8 @@ export class Slider extends Node {
    *
    * Default: 0.
    */
-  minimum(minimum: Property<number>): this {
-    return this.property_("Slider.minimum", minimum, one, native.sliderSetMinimum, native.sliderBindMinimum, native.valueSetF64);
+  minimum(value: Property<number>): this {
+    return this.property_("Slider.minimum", value, one, native.sliderSetMinimum, native.sliderBindMinimum, native.valueSetF64);
   }
 
   /**
@@ -4608,8 +4608,8 @@ export class Slider extends Node {
    *
    * Default: 100.
    */
-  maximum(maximum: Property<number>): this {
-    return this.property_("Slider.maximum", maximum, one, native.sliderSetMaximum, native.sliderBindMaximum, native.valueSetF64);
+  maximum(value: Property<number>): this {
+    return this.property_("Slider.maximum", value, one, native.sliderSetMaximum, native.sliderBindMaximum, native.valueSetF64);
   }
 
   /**
@@ -4617,8 +4617,8 @@ export class Slider extends Node {
    *
    * Default: 1. Smallest: `0`.
    */
-  step(step: Property<number>): this {
-    return this.property_("Slider.step", step, one, native.sliderSetStep, native.sliderBindStep, native.valueSetF64);
+  step(value: Property<number>): this {
+    return this.property_("Slider.step", value, one, native.sliderSetStep, native.sliderBindStep, native.valueSetF64);
   }
 
   /**
@@ -4697,8 +4697,8 @@ export class ProgressBar extends Node {
    *
    * Default: `""`.
    */
-  id(id: Property<string>): this {
-    return this.property_("ProgressBar.id", id, one, native.progressBarSetId, native.progressBarBindId, native.valueSetString);
+  id(value: Property<string>): this {
+    return this.property_("ProgressBar.id", value, one, native.progressBarSetId, native.progressBarBindId, native.valueSetString);
   }
 
   /**
@@ -4706,8 +4706,8 @@ export class ProgressBar extends Node {
    *
    * Default: `true`.
    */
-  visible(visible: Property<boolean>): this {
-    return this.property_("ProgressBar.visible", visible, one, native.progressBarSetVisible, native.progressBarBindVisible, native.valueSetBool);
+  visible(value: Property<boolean>): this {
+    return this.property_("ProgressBar.visible", value, one, native.progressBarSetVisible, native.progressBarBindVisible, native.valueSetBool);
   }
 
   /**
@@ -4715,8 +4715,8 @@ export class ProgressBar extends Node {
    *
    * Default: `""`.
    */
-  accessibleLabel(accessibleLabel: Property<string>): this {
-    return this.property_("ProgressBar.accessibleLabel", accessibleLabel, one, native.progressBarSetAccessibleLabel, native.progressBarBindAccessibleLabel, native.valueSetString);
+  accessibleLabel(value: Property<string>): this {
+    return this.property_("ProgressBar.accessibleLabel", value, one, native.progressBarSetAccessibleLabel, native.progressBarBindAccessibleLabel, native.valueSetString);
   }
 
   /**
@@ -4724,8 +4724,8 @@ export class ProgressBar extends Node {
    *
    * Default: `""`.
    */
-  accessibleDescription(accessibleDescription: Property<string>): this {
-    return this.property_("ProgressBar.accessibleDescription", accessibleDescription, one, native.progressBarSetAccessibleDescription, native.progressBarBindAccessibleDescription, native.valueSetString);
+  accessibleDescription(value: Property<string>): this {
+    return this.property_("ProgressBar.accessibleDescription", value, one, native.progressBarSetAccessibleDescription, native.progressBarBindAccessibleDescription, native.valueSetString);
   }
 
   /**
@@ -4733,8 +4733,8 @@ export class ProgressBar extends Node {
    *
    * Default: `true`.
    */
-  enabled(enabled: Property<boolean>): this {
-    return this.property_("ProgressBar.enabled", enabled, one, native.progressBarSetEnabled, native.progressBarBindEnabled, native.valueSetBool);
+  enabled(value: Property<boolean>): this {
+    return this.property_("ProgressBar.enabled", value, one, native.progressBarSetEnabled, native.progressBarBindEnabled, native.valueSetBool);
   }
 
   /**
@@ -4742,8 +4742,8 @@ export class ProgressBar extends Node {
    *
    * Default: `"auto"`.
    */
-  width(width: Property<Length>): this {
-    return this.property_("ProgressBar.width", width, length, native.progressBarSetWidth, native.progressBarBindWidth, native.valueSetLength);
+  width(value: Property<Length>): this {
+    return this.property_("ProgressBar.width", value, length, native.progressBarSetWidth, native.progressBarBindWidth, native.valueSetLength);
   }
 
   /**
@@ -4751,8 +4751,8 @@ export class ProgressBar extends Node {
    *
    * Default: `"auto"`.
    */
-  height(height: Property<Length>): this {
-    return this.property_("ProgressBar.height", height, length, native.progressBarSetHeight, native.progressBarBindHeight, native.valueSetLength);
+  height(value: Property<Length>): this {
+    return this.property_("ProgressBar.height", value, length, native.progressBarSetHeight, native.progressBarBindHeight, native.valueSetLength);
   }
 
   /**
@@ -4760,8 +4760,8 @@ export class ProgressBar extends Node {
    *
    * Default: `"auto"`.
    */
-  minWidth(minWidth: Property<Length>): this {
-    return this.property_("ProgressBar.minWidth", minWidth, length, native.progressBarSetMinWidth, native.progressBarBindMinWidth, native.valueSetLength);
+  minWidth(value: Property<Length>): this {
+    return this.property_("ProgressBar.minWidth", value, length, native.progressBarSetMinWidth, native.progressBarBindMinWidth, native.valueSetLength);
   }
 
   /**
@@ -4769,8 +4769,8 @@ export class ProgressBar extends Node {
    *
    * Default: `"auto"`.
    */
-  minHeight(minHeight: Property<Length>): this {
-    return this.property_("ProgressBar.minHeight", minHeight, length, native.progressBarSetMinHeight, native.progressBarBindMinHeight, native.valueSetLength);
+  minHeight(value: Property<Length>): this {
+    return this.property_("ProgressBar.minHeight", value, length, native.progressBarSetMinHeight, native.progressBarBindMinHeight, native.valueSetLength);
   }
 
   /**
@@ -4778,8 +4778,8 @@ export class ProgressBar extends Node {
    *
    * Default: `"auto"`.
    */
-  maxWidth(maxWidth: Property<Length>): this {
-    return this.property_("ProgressBar.maxWidth", maxWidth, length, native.progressBarSetMaxWidth, native.progressBarBindMaxWidth, native.valueSetLength);
+  maxWidth(value: Property<Length>): this {
+    return this.property_("ProgressBar.maxWidth", value, length, native.progressBarSetMaxWidth, native.progressBarBindMaxWidth, native.valueSetLength);
   }
 
   /**
@@ -4787,8 +4787,8 @@ export class ProgressBar extends Node {
    *
    * Default: `"auto"`.
    */
-  maxHeight(maxHeight: Property<Length>): this {
-    return this.property_("ProgressBar.maxHeight", maxHeight, length, native.progressBarSetMaxHeight, native.progressBarBindMaxHeight, native.valueSetLength);
+  maxHeight(value: Property<Length>): this {
+    return this.property_("ProgressBar.maxHeight", value, length, native.progressBarSetMaxHeight, native.progressBarBindMaxHeight, native.valueSetLength);
   }
 
   /**
@@ -4796,8 +4796,8 @@ export class ProgressBar extends Node {
    *
    * Default: 0. Smallest: `0`.
    */
-  grow(grow: Property<number>): this {
-    return this.property_("ProgressBar.grow", grow, one, native.progressBarSetGrow, native.progressBarBindGrow, native.valueSetF64);
+  grow(value: Property<number>): this {
+    return this.property_("ProgressBar.grow", value, one, native.progressBarSetGrow, native.progressBarBindGrow, native.valueSetF64);
   }
 
   /**
@@ -4805,8 +4805,8 @@ export class ProgressBar extends Node {
    *
    * Default: 1. Smallest: `0`.
    */
-  shrink(shrink: Property<number>): this {
-    return this.property_("ProgressBar.shrink", shrink, one, native.progressBarSetShrink, native.progressBarBindShrink, native.valueSetF64);
+  shrink(value: Property<number>): this {
+    return this.property_("ProgressBar.shrink", value, one, native.progressBarSetShrink, native.progressBarBindShrink, native.valueSetF64);
   }
 
   /**
@@ -4814,8 +4814,8 @@ export class ProgressBar extends Node {
    *
    * Default: `"auto"`.
    */
-  alignSelf(alignSelf: Property<AlignSelf>): this {
-    return this.property_("ProgressBar.alignSelf", alignSelf, alignSelfArguments, native.progressBarSetAlignSelf, native.progressBarBindAlignSelf, native.valueSetEnum);
+  alignSelf(value: Property<AlignSelf>): this {
+    return this.property_("ProgressBar.alignSelf", value, alignSelfArguments, native.progressBarSetAlignSelf, native.progressBarBindAlignSelf, native.valueSetEnum);
   }
 
   /**
@@ -4823,8 +4823,8 @@ export class ProgressBar extends Node {
    *
    * Default: 1. Smallest: `1`.
    */
-  columnSpan(columnSpan: Property<number>): this {
-    return this.property_("ProgressBar.columnSpan", columnSpan, one, native.progressBarSetColumnSpan, native.progressBarBindColumnSpan, native.valueSetF64);
+  columnSpan(value: Property<number>): this {
+    return this.property_("ProgressBar.columnSpan", value, one, native.progressBarSetColumnSpan, native.progressBarBindColumnSpan, native.valueSetF64);
   }
 
   /**
@@ -4841,8 +4841,8 @@ export class ProgressBar extends Node {
    *
    * Default: 100.
    */
-  maximum(maximum: Property<number>): this {
-    return this.property_("ProgressBar.maximum", maximum, one, native.progressBarSetMaximum, native.progressBarBindMaximum, native.valueSetF64);
+  maximum(value: Property<number>): this {
+    return this.property_("ProgressBar.maximum", value, one, native.progressBarSetMaximum, native.progressBarBindMaximum, native.valueSetF64);
   }
 
   /**
@@ -4850,8 +4850,8 @@ export class ProgressBar extends Node {
    *
    * Default: `false`.
    */
-  indeterminate(indeterminate: Property<boolean>): this {
-    return this.property_("ProgressBar.indeterminate", indeterminate, one, native.progressBarSetIndeterminate, native.progressBarBindIndeterminate, native.valueSetBool);
+  indeterminate(value: Property<boolean>): this {
+    return this.property_("ProgressBar.indeterminate", value, one, native.progressBarSetIndeterminate, native.progressBarBindIndeterminate, native.valueSetBool);
   }
 
   /**
@@ -4913,8 +4913,8 @@ export class Image extends Node {
    *
    * Default: `""`.
    */
-  id(id: Property<string>): this {
-    return this.property_("Image.id", id, one, native.imageSetId, native.imageBindId, native.valueSetString);
+  id(value: Property<string>): this {
+    return this.property_("Image.id", value, one, native.imageSetId, native.imageBindId, native.valueSetString);
   }
 
   /**
@@ -4922,8 +4922,8 @@ export class Image extends Node {
    *
    * Default: `true`.
    */
-  visible(visible: Property<boolean>): this {
-    return this.property_("Image.visible", visible, one, native.imageSetVisible, native.imageBindVisible, native.valueSetBool);
+  visible(value: Property<boolean>): this {
+    return this.property_("Image.visible", value, one, native.imageSetVisible, native.imageBindVisible, native.valueSetBool);
   }
 
   /**
@@ -4931,8 +4931,8 @@ export class Image extends Node {
    *
    * Default: `""`.
    */
-  accessibleLabel(accessibleLabel: Property<string>): this {
-    return this.property_("Image.accessibleLabel", accessibleLabel, one, native.imageSetAccessibleLabel, native.imageBindAccessibleLabel, native.valueSetString);
+  accessibleLabel(value: Property<string>): this {
+    return this.property_("Image.accessibleLabel", value, one, native.imageSetAccessibleLabel, native.imageBindAccessibleLabel, native.valueSetString);
   }
 
   /**
@@ -4940,8 +4940,8 @@ export class Image extends Node {
    *
    * Default: `""`.
    */
-  accessibleDescription(accessibleDescription: Property<string>): this {
-    return this.property_("Image.accessibleDescription", accessibleDescription, one, native.imageSetAccessibleDescription, native.imageBindAccessibleDescription, native.valueSetString);
+  accessibleDescription(value: Property<string>): this {
+    return this.property_("Image.accessibleDescription", value, one, native.imageSetAccessibleDescription, native.imageBindAccessibleDescription, native.valueSetString);
   }
 
   /**
@@ -4949,8 +4949,8 @@ export class Image extends Node {
    *
    * Default: `true`.
    */
-  enabled(enabled: Property<boolean>): this {
-    return this.property_("Image.enabled", enabled, one, native.imageSetEnabled, native.imageBindEnabled, native.valueSetBool);
+  enabled(value: Property<boolean>): this {
+    return this.property_("Image.enabled", value, one, native.imageSetEnabled, native.imageBindEnabled, native.valueSetBool);
   }
 
   /**
@@ -4958,8 +4958,8 @@ export class Image extends Node {
    *
    * Default: `"auto"`.
    */
-  width(width: Property<Length>): this {
-    return this.property_("Image.width", width, length, native.imageSetWidth, native.imageBindWidth, native.valueSetLength);
+  width(value: Property<Length>): this {
+    return this.property_("Image.width", value, length, native.imageSetWidth, native.imageBindWidth, native.valueSetLength);
   }
 
   /**
@@ -4967,8 +4967,8 @@ export class Image extends Node {
    *
    * Default: `"auto"`.
    */
-  height(height: Property<Length>): this {
-    return this.property_("Image.height", height, length, native.imageSetHeight, native.imageBindHeight, native.valueSetLength);
+  height(value: Property<Length>): this {
+    return this.property_("Image.height", value, length, native.imageSetHeight, native.imageBindHeight, native.valueSetLength);
   }
 
   /**
@@ -4976,8 +4976,8 @@ export class Image extends Node {
    *
    * Default: `"auto"`.
    */
-  minWidth(minWidth: Property<Length>): this {
-    return this.property_("Image.minWidth", minWidth, length, native.imageSetMinWidth, native.imageBindMinWidth, native.valueSetLength);
+  minWidth(value: Property<Length>): this {
+    return this.property_("Image.minWidth", value, length, native.imageSetMinWidth, native.imageBindMinWidth, native.valueSetLength);
   }
 
   /**
@@ -4985,8 +4985,8 @@ export class Image extends Node {
    *
    * Default: `"auto"`.
    */
-  minHeight(minHeight: Property<Length>): this {
-    return this.property_("Image.minHeight", minHeight, length, native.imageSetMinHeight, native.imageBindMinHeight, native.valueSetLength);
+  minHeight(value: Property<Length>): this {
+    return this.property_("Image.minHeight", value, length, native.imageSetMinHeight, native.imageBindMinHeight, native.valueSetLength);
   }
 
   /**
@@ -4994,8 +4994,8 @@ export class Image extends Node {
    *
    * Default: `"auto"`.
    */
-  maxWidth(maxWidth: Property<Length>): this {
-    return this.property_("Image.maxWidth", maxWidth, length, native.imageSetMaxWidth, native.imageBindMaxWidth, native.valueSetLength);
+  maxWidth(value: Property<Length>): this {
+    return this.property_("Image.maxWidth", value, length, native.imageSetMaxWidth, native.imageBindMaxWidth, native.valueSetLength);
   }
 
   /**
@@ -5003,8 +5003,8 @@ export class Image extends Node {
    *
    * Default: `"auto"`.
    */
-  maxHeight(maxHeight: Property<Length>): this {
-    return this.property_("Image.maxHeight", maxHeight, length, native.imageSetMaxHeight, native.imageBindMaxHeight, native.valueSetLength);
+  maxHeight(value: Property<Length>): this {
+    return this.property_("Image.maxHeight", value, length, native.imageSetMaxHeight, native.imageBindMaxHeight, native.valueSetLength);
   }
 
   /**
@@ -5012,8 +5012,8 @@ export class Image extends Node {
    *
    * Default: 0. Smallest: `0`.
    */
-  grow(grow: Property<number>): this {
-    return this.property_("Image.grow", grow, one, native.imageSetGrow, native.imageBindGrow, native.valueSetF64);
+  grow(value: Property<number>): this {
+    return this.property_("Image.grow", value, one, native.imageSetGrow, native.imageBindGrow, native.valueSetF64);
   }
 
   /**
@@ -5021,8 +5021,8 @@ export class Image extends Node {
    *
    * Default: 1. Smallest: `0`.
    */
-  shrink(shrink: Property<number>): this {
-    return this.property_("Image.shrink", shrink, one, native.imageSetShrink, native.imageBindShrink, native.valueSetF64);
+  shrink(value: Property<number>): this {
+    return this.property_("Image.shrink", value, one, native.imageSetShrink, native.imageBindShrink, native.valueSetF64);
   }
 
   /**
@@ -5030,8 +5030,8 @@ export class Image extends Node {
    *
    * Default: `"auto"`.
    */
-  alignSelf(alignSelf: Property<AlignSelf>): this {
-    return this.property_("Image.alignSelf", alignSelf, alignSelfArguments, native.imageSetAlignSelf, native.imageBindAlignSelf, native.valueSetEnum);
+  alignSelf(value: Property<AlignSelf>): this {
+    return this.property_("Image.alignSelf", value, alignSelfArguments, native.imageSetAlignSelf, native.imageBindAlignSelf, native.valueSetEnum);
   }
 
   /**
@@ -5039,8 +5039,8 @@ export class Image extends Node {
    *
    * Default: 1. Smallest: `1`.
    */
-  columnSpan(columnSpan: Property<number>): this {
-    return this.property_("Image.columnSpan", columnSpan, one, native.imageSetColumnSpan, native.imageBindColumnSpan, native.valueSetF64);
+  columnSpan(value: Property<number>): this {
+    return this.property_("Image.columnSpan", value, one, native.imageSetColumnSpan, native.imageBindColumnSpan, native.valueSetF64);
   }
 
   /**
@@ -5048,8 +5048,8 @@ export class Image extends Node {
    *
    * Default: none.
    */
-  data(data: Property<Uint8Array>): this {
-    return this.property_("Image.data", data, one, native.imageSetData, native.imageBindData, native.valueSetBytes);
+  data(value: Property<Uint8Array>): this {
+    return this.property_("Image.data", value, one, native.imageSetData, native.imageBindData, native.valueSetBytes);
   }
 
   /**
@@ -5057,8 +5057,8 @@ export class Image extends Node {
    *
    * Default: `"contain"`.
    */
-  fit(fit: Property<ImageFit>): this {
-    return this.property_("Image.fit", fit, imageFitArguments, native.imageSetFit, native.imageBindFit, native.valueSetEnum);
+  fit(value: Property<ImageFit>): this {
+    return this.property_("Image.fit", value, imageFitArguments, native.imageSetFit, native.imageBindFit, native.valueSetEnum);
   }
 
   /**
@@ -5120,8 +5120,8 @@ export class Select extends Node {
    *
    * Default: `""`.
    */
-  id(id: Property<string>): this {
-    return this.property_("Select.id", id, one, native.selectSetId, native.selectBindId, native.valueSetString);
+  id(value: Property<string>): this {
+    return this.property_("Select.id", value, one, native.selectSetId, native.selectBindId, native.valueSetString);
   }
 
   /**
@@ -5129,8 +5129,8 @@ export class Select extends Node {
    *
    * Default: `true`.
    */
-  visible(visible: Property<boolean>): this {
-    return this.property_("Select.visible", visible, one, native.selectSetVisible, native.selectBindVisible, native.valueSetBool);
+  visible(value: Property<boolean>): this {
+    return this.property_("Select.visible", value, one, native.selectSetVisible, native.selectBindVisible, native.valueSetBool);
   }
 
   /**
@@ -5138,8 +5138,8 @@ export class Select extends Node {
    *
    * Default: `""`.
    */
-  accessibleLabel(accessibleLabel: Property<string>): this {
-    return this.property_("Select.accessibleLabel", accessibleLabel, one, native.selectSetAccessibleLabel, native.selectBindAccessibleLabel, native.valueSetString);
+  accessibleLabel(value: Property<string>): this {
+    return this.property_("Select.accessibleLabel", value, one, native.selectSetAccessibleLabel, native.selectBindAccessibleLabel, native.valueSetString);
   }
 
   /**
@@ -5147,8 +5147,8 @@ export class Select extends Node {
    *
    * Default: `""`.
    */
-  accessibleDescription(accessibleDescription: Property<string>): this {
-    return this.property_("Select.accessibleDescription", accessibleDescription, one, native.selectSetAccessibleDescription, native.selectBindAccessibleDescription, native.valueSetString);
+  accessibleDescription(value: Property<string>): this {
+    return this.property_("Select.accessibleDescription", value, one, native.selectSetAccessibleDescription, native.selectBindAccessibleDescription, native.valueSetString);
   }
 
   /**
@@ -5156,8 +5156,8 @@ export class Select extends Node {
    *
    * Default: `true`.
    */
-  enabled(enabled: Property<boolean>): this {
-    return this.property_("Select.enabled", enabled, one, native.selectSetEnabled, native.selectBindEnabled, native.valueSetBool);
+  enabled(value: Property<boolean>): this {
+    return this.property_("Select.enabled", value, one, native.selectSetEnabled, native.selectBindEnabled, native.valueSetBool);
   }
 
   /**
@@ -5165,8 +5165,8 @@ export class Select extends Node {
    *
    * Default: `"auto"`.
    */
-  width(width: Property<Length>): this {
-    return this.property_("Select.width", width, length, native.selectSetWidth, native.selectBindWidth, native.valueSetLength);
+  width(value: Property<Length>): this {
+    return this.property_("Select.width", value, length, native.selectSetWidth, native.selectBindWidth, native.valueSetLength);
   }
 
   /**
@@ -5174,8 +5174,8 @@ export class Select extends Node {
    *
    * Default: `"auto"`.
    */
-  height(height: Property<Length>): this {
-    return this.property_("Select.height", height, length, native.selectSetHeight, native.selectBindHeight, native.valueSetLength);
+  height(value: Property<Length>): this {
+    return this.property_("Select.height", value, length, native.selectSetHeight, native.selectBindHeight, native.valueSetLength);
   }
 
   /**
@@ -5183,8 +5183,8 @@ export class Select extends Node {
    *
    * Default: `"auto"`.
    */
-  minWidth(minWidth: Property<Length>): this {
-    return this.property_("Select.minWidth", minWidth, length, native.selectSetMinWidth, native.selectBindMinWidth, native.valueSetLength);
+  minWidth(value: Property<Length>): this {
+    return this.property_("Select.minWidth", value, length, native.selectSetMinWidth, native.selectBindMinWidth, native.valueSetLength);
   }
 
   /**
@@ -5192,8 +5192,8 @@ export class Select extends Node {
    *
    * Default: `"auto"`.
    */
-  minHeight(minHeight: Property<Length>): this {
-    return this.property_("Select.minHeight", minHeight, length, native.selectSetMinHeight, native.selectBindMinHeight, native.valueSetLength);
+  minHeight(value: Property<Length>): this {
+    return this.property_("Select.minHeight", value, length, native.selectSetMinHeight, native.selectBindMinHeight, native.valueSetLength);
   }
 
   /**
@@ -5201,8 +5201,8 @@ export class Select extends Node {
    *
    * Default: `"auto"`.
    */
-  maxWidth(maxWidth: Property<Length>): this {
-    return this.property_("Select.maxWidth", maxWidth, length, native.selectSetMaxWidth, native.selectBindMaxWidth, native.valueSetLength);
+  maxWidth(value: Property<Length>): this {
+    return this.property_("Select.maxWidth", value, length, native.selectSetMaxWidth, native.selectBindMaxWidth, native.valueSetLength);
   }
 
   /**
@@ -5210,8 +5210,8 @@ export class Select extends Node {
    *
    * Default: `"auto"`.
    */
-  maxHeight(maxHeight: Property<Length>): this {
-    return this.property_("Select.maxHeight", maxHeight, length, native.selectSetMaxHeight, native.selectBindMaxHeight, native.valueSetLength);
+  maxHeight(value: Property<Length>): this {
+    return this.property_("Select.maxHeight", value, length, native.selectSetMaxHeight, native.selectBindMaxHeight, native.valueSetLength);
   }
 
   /**
@@ -5219,8 +5219,8 @@ export class Select extends Node {
    *
    * Default: 0. Smallest: `0`.
    */
-  grow(grow: Property<number>): this {
-    return this.property_("Select.grow", grow, one, native.selectSetGrow, native.selectBindGrow, native.valueSetF64);
+  grow(value: Property<number>): this {
+    return this.property_("Select.grow", value, one, native.selectSetGrow, native.selectBindGrow, native.valueSetF64);
   }
 
   /**
@@ -5228,8 +5228,8 @@ export class Select extends Node {
    *
    * Default: 1. Smallest: `0`.
    */
-  shrink(shrink: Property<number>): this {
-    return this.property_("Select.shrink", shrink, one, native.selectSetShrink, native.selectBindShrink, native.valueSetF64);
+  shrink(value: Property<number>): this {
+    return this.property_("Select.shrink", value, one, native.selectSetShrink, native.selectBindShrink, native.valueSetF64);
   }
 
   /**
@@ -5237,8 +5237,8 @@ export class Select extends Node {
    *
    * Default: `"auto"`.
    */
-  alignSelf(alignSelf: Property<AlignSelf>): this {
-    return this.property_("Select.alignSelf", alignSelf, alignSelfArguments, native.selectSetAlignSelf, native.selectBindAlignSelf, native.valueSetEnum);
+  alignSelf(value: Property<AlignSelf>): this {
+    return this.property_("Select.alignSelf", value, alignSelfArguments, native.selectSetAlignSelf, native.selectBindAlignSelf, native.valueSetEnum);
   }
 
   /**
@@ -5246,8 +5246,8 @@ export class Select extends Node {
    *
    * Default: 1. Smallest: `1`.
    */
-  columnSpan(columnSpan: Property<number>): this {
-    return this.property_("Select.columnSpan", columnSpan, one, native.selectSetColumnSpan, native.selectBindColumnSpan, native.valueSetF64);
+  columnSpan(value: Property<number>): this {
+    return this.property_("Select.columnSpan", value, one, native.selectSetColumnSpan, native.selectBindColumnSpan, native.valueSetF64);
   }
 
   /**
@@ -5255,8 +5255,8 @@ export class Select extends Node {
    *
    * Default: none.
    */
-  options(options: Property<readonly string[]>): this {
-    return this.property_("Select.options", options, one, native.selectSetOptions, native.selectBindOptions, native.valueSetStrings);
+  options(value: Property<readonly string[]>): this {
+    return this.property_("Select.options", value, one, native.selectSetOptions, native.selectBindOptions, native.valueSetStrings);
   }
 
   /**
@@ -5344,8 +5344,8 @@ export class RadioGroup extends Node {
    *
    * Default: `""`.
    */
-  id(id: Property<string>): this {
-    return this.property_("RadioGroup.id", id, one, native.radioGroupSetId, native.radioGroupBindId, native.valueSetString);
+  id(value: Property<string>): this {
+    return this.property_("RadioGroup.id", value, one, native.radioGroupSetId, native.radioGroupBindId, native.valueSetString);
   }
 
   /**
@@ -5353,8 +5353,8 @@ export class RadioGroup extends Node {
    *
    * Default: `true`.
    */
-  visible(visible: Property<boolean>): this {
-    return this.property_("RadioGroup.visible", visible, one, native.radioGroupSetVisible, native.radioGroupBindVisible, native.valueSetBool);
+  visible(value: Property<boolean>): this {
+    return this.property_("RadioGroup.visible", value, one, native.radioGroupSetVisible, native.radioGroupBindVisible, native.valueSetBool);
   }
 
   /**
@@ -5362,8 +5362,8 @@ export class RadioGroup extends Node {
    *
    * Default: `""`.
    */
-  accessibleLabel(accessibleLabel: Property<string>): this {
-    return this.property_("RadioGroup.accessibleLabel", accessibleLabel, one, native.radioGroupSetAccessibleLabel, native.radioGroupBindAccessibleLabel, native.valueSetString);
+  accessibleLabel(value: Property<string>): this {
+    return this.property_("RadioGroup.accessibleLabel", value, one, native.radioGroupSetAccessibleLabel, native.radioGroupBindAccessibleLabel, native.valueSetString);
   }
 
   /**
@@ -5371,8 +5371,8 @@ export class RadioGroup extends Node {
    *
    * Default: `""`.
    */
-  accessibleDescription(accessibleDescription: Property<string>): this {
-    return this.property_("RadioGroup.accessibleDescription", accessibleDescription, one, native.radioGroupSetAccessibleDescription, native.radioGroupBindAccessibleDescription, native.valueSetString);
+  accessibleDescription(value: Property<string>): this {
+    return this.property_("RadioGroup.accessibleDescription", value, one, native.radioGroupSetAccessibleDescription, native.radioGroupBindAccessibleDescription, native.valueSetString);
   }
 
   /**
@@ -5380,8 +5380,8 @@ export class RadioGroup extends Node {
    *
    * Default: `true`.
    */
-  enabled(enabled: Property<boolean>): this {
-    return this.property_("RadioGroup.enabled", enabled, one, native.radioGroupSetEnabled, native.radioGroupBindEnabled, native.valueSetBool);
+  enabled(value: Property<boolean>): this {
+    return this.property_("RadioGroup.enabled", value, one, native.radioGroupSetEnabled, native.radioGroupBindEnabled, native.valueSetBool);
   }
 
   /**
@@ -5389,8 +5389,8 @@ export class RadioGroup extends Node {
    *
    * Default: `"auto"`.
    */
-  width(width: Property<Length>): this {
-    return this.property_("RadioGroup.width", width, length, native.radioGroupSetWidth, native.radioGroupBindWidth, native.valueSetLength);
+  width(value: Property<Length>): this {
+    return this.property_("RadioGroup.width", value, length, native.radioGroupSetWidth, native.radioGroupBindWidth, native.valueSetLength);
   }
 
   /**
@@ -5398,8 +5398,8 @@ export class RadioGroup extends Node {
    *
    * Default: `"auto"`.
    */
-  height(height: Property<Length>): this {
-    return this.property_("RadioGroup.height", height, length, native.radioGroupSetHeight, native.radioGroupBindHeight, native.valueSetLength);
+  height(value: Property<Length>): this {
+    return this.property_("RadioGroup.height", value, length, native.radioGroupSetHeight, native.radioGroupBindHeight, native.valueSetLength);
   }
 
   /**
@@ -5407,8 +5407,8 @@ export class RadioGroup extends Node {
    *
    * Default: `"auto"`.
    */
-  minWidth(minWidth: Property<Length>): this {
-    return this.property_("RadioGroup.minWidth", minWidth, length, native.radioGroupSetMinWidth, native.radioGroupBindMinWidth, native.valueSetLength);
+  minWidth(value: Property<Length>): this {
+    return this.property_("RadioGroup.minWidth", value, length, native.radioGroupSetMinWidth, native.radioGroupBindMinWidth, native.valueSetLength);
   }
 
   /**
@@ -5416,8 +5416,8 @@ export class RadioGroup extends Node {
    *
    * Default: `"auto"`.
    */
-  minHeight(minHeight: Property<Length>): this {
-    return this.property_("RadioGroup.minHeight", minHeight, length, native.radioGroupSetMinHeight, native.radioGroupBindMinHeight, native.valueSetLength);
+  minHeight(value: Property<Length>): this {
+    return this.property_("RadioGroup.minHeight", value, length, native.radioGroupSetMinHeight, native.radioGroupBindMinHeight, native.valueSetLength);
   }
 
   /**
@@ -5425,8 +5425,8 @@ export class RadioGroup extends Node {
    *
    * Default: `"auto"`.
    */
-  maxWidth(maxWidth: Property<Length>): this {
-    return this.property_("RadioGroup.maxWidth", maxWidth, length, native.radioGroupSetMaxWidth, native.radioGroupBindMaxWidth, native.valueSetLength);
+  maxWidth(value: Property<Length>): this {
+    return this.property_("RadioGroup.maxWidth", value, length, native.radioGroupSetMaxWidth, native.radioGroupBindMaxWidth, native.valueSetLength);
   }
 
   /**
@@ -5434,8 +5434,8 @@ export class RadioGroup extends Node {
    *
    * Default: `"auto"`.
    */
-  maxHeight(maxHeight: Property<Length>): this {
-    return this.property_("RadioGroup.maxHeight", maxHeight, length, native.radioGroupSetMaxHeight, native.radioGroupBindMaxHeight, native.valueSetLength);
+  maxHeight(value: Property<Length>): this {
+    return this.property_("RadioGroup.maxHeight", value, length, native.radioGroupSetMaxHeight, native.radioGroupBindMaxHeight, native.valueSetLength);
   }
 
   /**
@@ -5443,8 +5443,8 @@ export class RadioGroup extends Node {
    *
    * Default: 0. Smallest: `0`.
    */
-  grow(grow: Property<number>): this {
-    return this.property_("RadioGroup.grow", grow, one, native.radioGroupSetGrow, native.radioGroupBindGrow, native.valueSetF64);
+  grow(value: Property<number>): this {
+    return this.property_("RadioGroup.grow", value, one, native.radioGroupSetGrow, native.radioGroupBindGrow, native.valueSetF64);
   }
 
   /**
@@ -5452,8 +5452,8 @@ export class RadioGroup extends Node {
    *
    * Default: 1. Smallest: `0`.
    */
-  shrink(shrink: Property<number>): this {
-    return this.property_("RadioGroup.shrink", shrink, one, native.radioGroupSetShrink, native.radioGroupBindShrink, native.valueSetF64);
+  shrink(value: Property<number>): this {
+    return this.property_("RadioGroup.shrink", value, one, native.radioGroupSetShrink, native.radioGroupBindShrink, native.valueSetF64);
   }
 
   /**
@@ -5461,8 +5461,8 @@ export class RadioGroup extends Node {
    *
    * Default: `"auto"`.
    */
-  alignSelf(alignSelf: Property<AlignSelf>): this {
-    return this.property_("RadioGroup.alignSelf", alignSelf, alignSelfArguments, native.radioGroupSetAlignSelf, native.radioGroupBindAlignSelf, native.valueSetEnum);
+  alignSelf(value: Property<AlignSelf>): this {
+    return this.property_("RadioGroup.alignSelf", value, alignSelfArguments, native.radioGroupSetAlignSelf, native.radioGroupBindAlignSelf, native.valueSetEnum);
   }
 
   /**
@@ -5470,8 +5470,8 @@ export class RadioGroup extends Node {
    *
    * Default: 1. Smallest: `1`.
    */
-  columnSpan(columnSpan: Property<number>): this {
-    return this.property_("RadioGroup.columnSpan", columnSpan, one, native.radioGroupSetColumnSpan, native.radioGroupBindColumnSpan, native.valueSetF64);
+  columnSpan(value: Property<number>): this {
+    return this.property_("RadioGroup.columnSpan", value, one, native.radioGroupSetColumnSpan, native.radioGroupBindColumnSpan, native.valueSetF64);
   }
 
   /**
@@ -5479,8 +5479,8 @@ export class RadioGroup extends Node {
    *
    * Default: none.
    */
-  options(options: Property<readonly string[]>): this {
-    return this.property_("RadioGroup.options", options, one, native.radioGroupSetOptions, native.radioGroupBindOptions, native.valueSetStrings);
+  options(value: Property<readonly string[]>): this {
+    return this.property_("RadioGroup.options", value, one, native.radioGroupSetOptions, native.radioGroupBindOptions, native.valueSetStrings);
   }
 
   /**
@@ -5568,8 +5568,8 @@ export class Table extends Node {
    *
    * Default: `""`.
    */
-  id(id: Property<string>): this {
-    return this.property_("Table.id", id, one, native.tableSetId, native.tableBindId, native.valueSetString);
+  id(value: Property<string>): this {
+    return this.property_("Table.id", value, one, native.tableSetId, native.tableBindId, native.valueSetString);
   }
 
   /**
@@ -5577,8 +5577,8 @@ export class Table extends Node {
    *
    * Default: `true`.
    */
-  visible(visible: Property<boolean>): this {
-    return this.property_("Table.visible", visible, one, native.tableSetVisible, native.tableBindVisible, native.valueSetBool);
+  visible(value: Property<boolean>): this {
+    return this.property_("Table.visible", value, one, native.tableSetVisible, native.tableBindVisible, native.valueSetBool);
   }
 
   /**
@@ -5586,8 +5586,8 @@ export class Table extends Node {
    *
    * Default: `""`.
    */
-  accessibleLabel(accessibleLabel: Property<string>): this {
-    return this.property_("Table.accessibleLabel", accessibleLabel, one, native.tableSetAccessibleLabel, native.tableBindAccessibleLabel, native.valueSetString);
+  accessibleLabel(value: Property<string>): this {
+    return this.property_("Table.accessibleLabel", value, one, native.tableSetAccessibleLabel, native.tableBindAccessibleLabel, native.valueSetString);
   }
 
   /**
@@ -5595,8 +5595,8 @@ export class Table extends Node {
    *
    * Default: `""`.
    */
-  accessibleDescription(accessibleDescription: Property<string>): this {
-    return this.property_("Table.accessibleDescription", accessibleDescription, one, native.tableSetAccessibleDescription, native.tableBindAccessibleDescription, native.valueSetString);
+  accessibleDescription(value: Property<string>): this {
+    return this.property_("Table.accessibleDescription", value, one, native.tableSetAccessibleDescription, native.tableBindAccessibleDescription, native.valueSetString);
   }
 
   /**
@@ -5604,8 +5604,8 @@ export class Table extends Node {
    *
    * Default: `true`.
    */
-  enabled(enabled: Property<boolean>): this {
-    return this.property_("Table.enabled", enabled, one, native.tableSetEnabled, native.tableBindEnabled, native.valueSetBool);
+  enabled(value: Property<boolean>): this {
+    return this.property_("Table.enabled", value, one, native.tableSetEnabled, native.tableBindEnabled, native.valueSetBool);
   }
 
   /**
@@ -5613,8 +5613,8 @@ export class Table extends Node {
    *
    * Default: `"auto"`.
    */
-  width(width: Property<Length>): this {
-    return this.property_("Table.width", width, length, native.tableSetWidth, native.tableBindWidth, native.valueSetLength);
+  width(value: Property<Length>): this {
+    return this.property_("Table.width", value, length, native.tableSetWidth, native.tableBindWidth, native.valueSetLength);
   }
 
   /**
@@ -5622,8 +5622,8 @@ export class Table extends Node {
    *
    * Default: `"auto"`.
    */
-  height(height: Property<Length>): this {
-    return this.property_("Table.height", height, length, native.tableSetHeight, native.tableBindHeight, native.valueSetLength);
+  height(value: Property<Length>): this {
+    return this.property_("Table.height", value, length, native.tableSetHeight, native.tableBindHeight, native.valueSetLength);
   }
 
   /**
@@ -5631,8 +5631,8 @@ export class Table extends Node {
    *
    * Default: `"auto"`.
    */
-  minWidth(minWidth: Property<Length>): this {
-    return this.property_("Table.minWidth", minWidth, length, native.tableSetMinWidth, native.tableBindMinWidth, native.valueSetLength);
+  minWidth(value: Property<Length>): this {
+    return this.property_("Table.minWidth", value, length, native.tableSetMinWidth, native.tableBindMinWidth, native.valueSetLength);
   }
 
   /**
@@ -5640,8 +5640,8 @@ export class Table extends Node {
    *
    * Default: `"auto"`.
    */
-  minHeight(minHeight: Property<Length>): this {
-    return this.property_("Table.minHeight", minHeight, length, native.tableSetMinHeight, native.tableBindMinHeight, native.valueSetLength);
+  minHeight(value: Property<Length>): this {
+    return this.property_("Table.minHeight", value, length, native.tableSetMinHeight, native.tableBindMinHeight, native.valueSetLength);
   }
 
   /**
@@ -5649,8 +5649,8 @@ export class Table extends Node {
    *
    * Default: `"auto"`.
    */
-  maxWidth(maxWidth: Property<Length>): this {
-    return this.property_("Table.maxWidth", maxWidth, length, native.tableSetMaxWidth, native.tableBindMaxWidth, native.valueSetLength);
+  maxWidth(value: Property<Length>): this {
+    return this.property_("Table.maxWidth", value, length, native.tableSetMaxWidth, native.tableBindMaxWidth, native.valueSetLength);
   }
 
   /**
@@ -5658,8 +5658,8 @@ export class Table extends Node {
    *
    * Default: `"auto"`.
    */
-  maxHeight(maxHeight: Property<Length>): this {
-    return this.property_("Table.maxHeight", maxHeight, length, native.tableSetMaxHeight, native.tableBindMaxHeight, native.valueSetLength);
+  maxHeight(value: Property<Length>): this {
+    return this.property_("Table.maxHeight", value, length, native.tableSetMaxHeight, native.tableBindMaxHeight, native.valueSetLength);
   }
 
   /**
@@ -5667,8 +5667,8 @@ export class Table extends Node {
    *
    * Default: 0. Smallest: `0`.
    */
-  grow(grow: Property<number>): this {
-    return this.property_("Table.grow", grow, one, native.tableSetGrow, native.tableBindGrow, native.valueSetF64);
+  grow(value: Property<number>): this {
+    return this.property_("Table.grow", value, one, native.tableSetGrow, native.tableBindGrow, native.valueSetF64);
   }
 
   /**
@@ -5676,8 +5676,8 @@ export class Table extends Node {
    *
    * Default: 1. Smallest: `0`.
    */
-  shrink(shrink: Property<number>): this {
-    return this.property_("Table.shrink", shrink, one, native.tableSetShrink, native.tableBindShrink, native.valueSetF64);
+  shrink(value: Property<number>): this {
+    return this.property_("Table.shrink", value, one, native.tableSetShrink, native.tableBindShrink, native.valueSetF64);
   }
 
   /**
@@ -5685,8 +5685,8 @@ export class Table extends Node {
    *
    * Default: `"auto"`.
    */
-  alignSelf(alignSelf: Property<AlignSelf>): this {
-    return this.property_("Table.alignSelf", alignSelf, alignSelfArguments, native.tableSetAlignSelf, native.tableBindAlignSelf, native.valueSetEnum);
+  alignSelf(value: Property<AlignSelf>): this {
+    return this.property_("Table.alignSelf", value, alignSelfArguments, native.tableSetAlignSelf, native.tableBindAlignSelf, native.valueSetEnum);
   }
 
   /**
@@ -5694,8 +5694,8 @@ export class Table extends Node {
    *
    * Default: 1. Smallest: `1`.
    */
-  columnSpan(columnSpan: Property<number>): this {
-    return this.property_("Table.columnSpan", columnSpan, one, native.tableSetColumnSpan, native.tableBindColumnSpan, native.valueSetF64);
+  columnSpan(value: Property<number>): this {
+    return this.property_("Table.columnSpan", value, one, native.tableSetColumnSpan, native.tableBindColumnSpan, native.valueSetF64);
   }
 
   /**
@@ -5703,8 +5703,8 @@ export class Table extends Node {
    *
    * Default: none.
    */
-  selection(selection: Property<readonly string[]>): this {
-    return this.property_("Table.selection", selection, one, native.tableSetSelection, native.tableBindSelection, native.valueSetStrings);
+  selection(value: Property<readonly string[]>): this {
+    return this.property_("Table.selection", value, one, native.tableSetSelection, native.tableBindSelection, native.valueSetStrings);
   }
 
   /**
@@ -5712,8 +5712,8 @@ export class Table extends Node {
    *
    * Default: `false`.
    */
-  multiple(multiple: Property<boolean>): this {
-    return this.property_("Table.multiple", multiple, one, native.tableSetMultiple, native.tableBindMultiple, native.valueSetBool);
+  multiple(value: Property<boolean>): this {
+    return this.property_("Table.multiple", value, one, native.tableSetMultiple, native.tableBindMultiple, native.valueSetBool);
   }
 
   /**
@@ -5833,8 +5833,8 @@ export class TableColumn extends Node {
    *
    * Default: `""`.
    */
-  id(id: Property<string>): this {
-    return this.property_("TableColumn.id", id, one, native.tableColumnSetId, native.tableColumnBindId, native.valueSetString);
+  id(value: Property<string>): this {
+    return this.property_("TableColumn.id", value, one, native.tableColumnSetId, native.tableColumnBindId, native.valueSetString);
   }
 
   /**
@@ -5842,8 +5842,8 @@ export class TableColumn extends Node {
    *
    * Default: `true`.
    */
-  visible(visible: Property<boolean>): this {
-    return this.property_("TableColumn.visible", visible, one, native.tableColumnSetVisible, native.tableColumnBindVisible, native.valueSetBool);
+  visible(value: Property<boolean>): this {
+    return this.property_("TableColumn.visible", value, one, native.tableColumnSetVisible, native.tableColumnBindVisible, native.valueSetBool);
   }
 
   /**
@@ -5851,8 +5851,8 @@ export class TableColumn extends Node {
    *
    * Default: `""`.
    */
-  accessibleLabel(accessibleLabel: Property<string>): this {
-    return this.property_("TableColumn.accessibleLabel", accessibleLabel, one, native.tableColumnSetAccessibleLabel, native.tableColumnBindAccessibleLabel, native.valueSetString);
+  accessibleLabel(value: Property<string>): this {
+    return this.property_("TableColumn.accessibleLabel", value, one, native.tableColumnSetAccessibleLabel, native.tableColumnBindAccessibleLabel, native.valueSetString);
   }
 
   /**
@@ -5860,8 +5860,8 @@ export class TableColumn extends Node {
    *
    * Default: `""`.
    */
-  accessibleDescription(accessibleDescription: Property<string>): this {
-    return this.property_("TableColumn.accessibleDescription", accessibleDescription, one, native.tableColumnSetAccessibleDescription, native.tableColumnBindAccessibleDescription, native.valueSetString);
+  accessibleDescription(value: Property<string>): this {
+    return this.property_("TableColumn.accessibleDescription", value, one, native.tableColumnSetAccessibleDescription, native.tableColumnBindAccessibleDescription, native.valueSetString);
   }
 
   /**
@@ -5869,8 +5869,8 @@ export class TableColumn extends Node {
    *
    * Default: `""`.
    */
-  text(text: Property<string>): this {
-    return this.property_("TableColumn.text", text, one, native.tableColumnSetText, native.tableColumnBindText, native.valueSetString);
+  text(value: Property<string>): this {
+    return this.property_("TableColumn.text", value, one, native.tableColumnSetText, native.tableColumnBindText, native.valueSetString);
   }
 
   /**
@@ -5878,8 +5878,8 @@ export class TableColumn extends Node {
    *
    * Default: `"auto"`.
    */
-  width(width: Property<Length>): this {
-    return this.property_("TableColumn.width", width, length, native.tableColumnSetWidth, native.tableColumnBindWidth, native.valueSetLength);
+  width(value: Property<Length>): this {
+    return this.property_("TableColumn.width", value, length, native.tableColumnSetWidth, native.tableColumnBindWidth, native.valueSetLength);
   }
 
   /**
@@ -5887,8 +5887,8 @@ export class TableColumn extends Node {
    *
    * Default: 0. Smallest: `0`.
    */
-  grow(grow: Property<number>): this {
-    return this.property_("TableColumn.grow", grow, one, native.tableColumnSetGrow, native.tableColumnBindGrow, native.valueSetF64);
+  grow(value: Property<number>): this {
+    return this.property_("TableColumn.grow", value, one, native.tableColumnSetGrow, native.tableColumnBindGrow, native.valueSetF64);
   }
 
   /**
@@ -5896,8 +5896,8 @@ export class TableColumn extends Node {
    *
    * Default: `"start"`.
    */
-  textAlign(textAlign: Property<TextAlign>): this {
-    return this.property_("TableColumn.textAlign", textAlign, textAlignArguments, native.tableColumnSetTextAlign, native.tableColumnBindTextAlign, native.valueSetEnum);
+  textAlign(value: Property<TextAlign>): this {
+    return this.property_("TableColumn.textAlign", value, textAlignArguments, native.tableColumnSetTextAlign, native.tableColumnBindTextAlign, native.valueSetEnum);
   }
 
   /**
@@ -5905,8 +5905,8 @@ export class TableColumn extends Node {
    *
    * Default: `"none"`.
    */
-  sort(sort: Property<SortOrder>): this {
-    return this.property_("TableColumn.sort", sort, sortOrderArguments, native.tableColumnSetSort, native.tableColumnBindSort, native.valueSetEnum);
+  sort(value: Property<SortOrder>): this {
+    return this.property_("TableColumn.sort", value, sortOrderArguments, native.tableColumnSetSort, native.tableColumnBindSort, native.valueSetEnum);
   }
 
   /**
@@ -5951,8 +5951,8 @@ export class Separator extends Node {
    *
    * Default: `""`.
    */
-  id(id: Property<string>): this {
-    return this.property_("Separator.id", id, one, native.separatorSetId, native.separatorBindId, native.valueSetString);
+  id(value: Property<string>): this {
+    return this.property_("Separator.id", value, one, native.separatorSetId, native.separatorBindId, native.valueSetString);
   }
 
   /**
@@ -5960,8 +5960,8 @@ export class Separator extends Node {
    *
    * Default: `true`.
    */
-  visible(visible: Property<boolean>): this {
-    return this.property_("Separator.visible", visible, one, native.separatorSetVisible, native.separatorBindVisible, native.valueSetBool);
+  visible(value: Property<boolean>): this {
+    return this.property_("Separator.visible", value, one, native.separatorSetVisible, native.separatorBindVisible, native.valueSetBool);
   }
 
   /**
@@ -5969,8 +5969,8 @@ export class Separator extends Node {
    *
    * Default: `""`.
    */
-  accessibleLabel(accessibleLabel: Property<string>): this {
-    return this.property_("Separator.accessibleLabel", accessibleLabel, one, native.separatorSetAccessibleLabel, native.separatorBindAccessibleLabel, native.valueSetString);
+  accessibleLabel(value: Property<string>): this {
+    return this.property_("Separator.accessibleLabel", value, one, native.separatorSetAccessibleLabel, native.separatorBindAccessibleLabel, native.valueSetString);
   }
 
   /**
@@ -5978,8 +5978,8 @@ export class Separator extends Node {
    *
    * Default: `""`.
    */
-  accessibleDescription(accessibleDescription: Property<string>): this {
-    return this.property_("Separator.accessibleDescription", accessibleDescription, one, native.separatorSetAccessibleDescription, native.separatorBindAccessibleDescription, native.valueSetString);
+  accessibleDescription(value: Property<string>): this {
+    return this.property_("Separator.accessibleDescription", value, one, native.separatorSetAccessibleDescription, native.separatorBindAccessibleDescription, native.valueSetString);
   }
 
   /**
@@ -5987,8 +5987,8 @@ export class Separator extends Node {
    *
    * Default: `true`.
    */
-  enabled(enabled: Property<boolean>): this {
-    return this.property_("Separator.enabled", enabled, one, native.separatorSetEnabled, native.separatorBindEnabled, native.valueSetBool);
+  enabled(value: Property<boolean>): this {
+    return this.property_("Separator.enabled", value, one, native.separatorSetEnabled, native.separatorBindEnabled, native.valueSetBool);
   }
 
   /**
@@ -5996,8 +5996,8 @@ export class Separator extends Node {
    *
    * Default: `"auto"`.
    */
-  width(width: Property<Length>): this {
-    return this.property_("Separator.width", width, length, native.separatorSetWidth, native.separatorBindWidth, native.valueSetLength);
+  width(value: Property<Length>): this {
+    return this.property_("Separator.width", value, length, native.separatorSetWidth, native.separatorBindWidth, native.valueSetLength);
   }
 
   /**
@@ -6005,8 +6005,8 @@ export class Separator extends Node {
    *
    * Default: `"auto"`.
    */
-  height(height: Property<Length>): this {
-    return this.property_("Separator.height", height, length, native.separatorSetHeight, native.separatorBindHeight, native.valueSetLength);
+  height(value: Property<Length>): this {
+    return this.property_("Separator.height", value, length, native.separatorSetHeight, native.separatorBindHeight, native.valueSetLength);
   }
 
   /**
@@ -6014,8 +6014,8 @@ export class Separator extends Node {
    *
    * Default: `"auto"`.
    */
-  minWidth(minWidth: Property<Length>): this {
-    return this.property_("Separator.minWidth", minWidth, length, native.separatorSetMinWidth, native.separatorBindMinWidth, native.valueSetLength);
+  minWidth(value: Property<Length>): this {
+    return this.property_("Separator.minWidth", value, length, native.separatorSetMinWidth, native.separatorBindMinWidth, native.valueSetLength);
   }
 
   /**
@@ -6023,8 +6023,8 @@ export class Separator extends Node {
    *
    * Default: `"auto"`.
    */
-  minHeight(minHeight: Property<Length>): this {
-    return this.property_("Separator.minHeight", minHeight, length, native.separatorSetMinHeight, native.separatorBindMinHeight, native.valueSetLength);
+  minHeight(value: Property<Length>): this {
+    return this.property_("Separator.minHeight", value, length, native.separatorSetMinHeight, native.separatorBindMinHeight, native.valueSetLength);
   }
 
   /**
@@ -6032,8 +6032,8 @@ export class Separator extends Node {
    *
    * Default: `"auto"`.
    */
-  maxWidth(maxWidth: Property<Length>): this {
-    return this.property_("Separator.maxWidth", maxWidth, length, native.separatorSetMaxWidth, native.separatorBindMaxWidth, native.valueSetLength);
+  maxWidth(value: Property<Length>): this {
+    return this.property_("Separator.maxWidth", value, length, native.separatorSetMaxWidth, native.separatorBindMaxWidth, native.valueSetLength);
   }
 
   /**
@@ -6041,8 +6041,8 @@ export class Separator extends Node {
    *
    * Default: `"auto"`.
    */
-  maxHeight(maxHeight: Property<Length>): this {
-    return this.property_("Separator.maxHeight", maxHeight, length, native.separatorSetMaxHeight, native.separatorBindMaxHeight, native.valueSetLength);
+  maxHeight(value: Property<Length>): this {
+    return this.property_("Separator.maxHeight", value, length, native.separatorSetMaxHeight, native.separatorBindMaxHeight, native.valueSetLength);
   }
 
   /**
@@ -6050,8 +6050,8 @@ export class Separator extends Node {
    *
    * Default: 0. Smallest: `0`.
    */
-  grow(grow: Property<number>): this {
-    return this.property_("Separator.grow", grow, one, native.separatorSetGrow, native.separatorBindGrow, native.valueSetF64);
+  grow(value: Property<number>): this {
+    return this.property_("Separator.grow", value, one, native.separatorSetGrow, native.separatorBindGrow, native.valueSetF64);
   }
 
   /**
@@ -6059,8 +6059,8 @@ export class Separator extends Node {
    *
    * Default: 1. Smallest: `0`.
    */
-  shrink(shrink: Property<number>): this {
-    return this.property_("Separator.shrink", shrink, one, native.separatorSetShrink, native.separatorBindShrink, native.valueSetF64);
+  shrink(value: Property<number>): this {
+    return this.property_("Separator.shrink", value, one, native.separatorSetShrink, native.separatorBindShrink, native.valueSetF64);
   }
 
   /**
@@ -6068,8 +6068,8 @@ export class Separator extends Node {
    *
    * Default: `"auto"`.
    */
-  alignSelf(alignSelf: Property<AlignSelf>): this {
-    return this.property_("Separator.alignSelf", alignSelf, alignSelfArguments, native.separatorSetAlignSelf, native.separatorBindAlignSelf, native.valueSetEnum);
+  alignSelf(value: Property<AlignSelf>): this {
+    return this.property_("Separator.alignSelf", value, alignSelfArguments, native.separatorSetAlignSelf, native.separatorBindAlignSelf, native.valueSetEnum);
   }
 
   /**
@@ -6077,8 +6077,8 @@ export class Separator extends Node {
    *
    * Default: 1. Smallest: `1`.
    */
-  columnSpan(columnSpan: Property<number>): this {
-    return this.property_("Separator.columnSpan", columnSpan, one, native.separatorSetColumnSpan, native.separatorBindColumnSpan, native.valueSetF64);
+  columnSpan(value: Property<number>): this {
+    return this.property_("Separator.columnSpan", value, one, native.separatorSetColumnSpan, native.separatorBindColumnSpan, native.valueSetF64);
   }
 
   /**
@@ -6140,8 +6140,8 @@ export class Menu extends Node {
    *
    * Default: `""`.
    */
-  id(id: Property<string>): this {
-    return this.property_("Menu.id", id, one, native.menuSetId, native.menuBindId, native.valueSetString);
+  id(value: Property<string>): this {
+    return this.property_("Menu.id", value, one, native.menuSetId, native.menuBindId, native.valueSetString);
   }
 
   /**
@@ -6149,8 +6149,8 @@ export class Menu extends Node {
    *
    * Default: `true`.
    */
-  visible(visible: Property<boolean>): this {
-    return this.property_("Menu.visible", visible, one, native.menuSetVisible, native.menuBindVisible, native.valueSetBool);
+  visible(value: Property<boolean>): this {
+    return this.property_("Menu.visible", value, one, native.menuSetVisible, native.menuBindVisible, native.valueSetBool);
   }
 
   /**
@@ -6158,8 +6158,8 @@ export class Menu extends Node {
    *
    * Default: `""`.
    */
-  accessibleLabel(accessibleLabel: Property<string>): this {
-    return this.property_("Menu.accessibleLabel", accessibleLabel, one, native.menuSetAccessibleLabel, native.menuBindAccessibleLabel, native.valueSetString);
+  accessibleLabel(value: Property<string>): this {
+    return this.property_("Menu.accessibleLabel", value, one, native.menuSetAccessibleLabel, native.menuBindAccessibleLabel, native.valueSetString);
   }
 
   /**
@@ -6167,8 +6167,8 @@ export class Menu extends Node {
    *
    * Default: `""`.
    */
-  accessibleDescription(accessibleDescription: Property<string>): this {
-    return this.property_("Menu.accessibleDescription", accessibleDescription, one, native.menuSetAccessibleDescription, native.menuBindAccessibleDescription, native.valueSetString);
+  accessibleDescription(value: Property<string>): this {
+    return this.property_("Menu.accessibleDescription", value, one, native.menuSetAccessibleDescription, native.menuBindAccessibleDescription, native.valueSetString);
   }
 
   /**
@@ -6176,8 +6176,8 @@ export class Menu extends Node {
    *
    * Default: `true`.
    */
-  enabled(enabled: Property<boolean>): this {
-    return this.property_("Menu.enabled", enabled, one, native.menuSetEnabled, native.menuBindEnabled, native.valueSetBool);
+  enabled(value: Property<boolean>): this {
+    return this.property_("Menu.enabled", value, one, native.menuSetEnabled, native.menuBindEnabled, native.valueSetBool);
   }
 
   /**
@@ -6185,8 +6185,8 @@ export class Menu extends Node {
    *
    * Default: `""`.
    */
-  text(text: Property<string>): this {
-    return this.property_("Menu.text", text, one, native.menuSetText, native.menuBindText, native.valueSetString);
+  text(value: Property<string>): this {
+    return this.property_("Menu.text", value, one, native.menuSetText, native.menuBindText, native.valueSetString);
   }
 
   /**
@@ -6245,8 +6245,8 @@ export class MenuItem extends Node {
    *
    * Default: `""`.
    */
-  id(id: Property<string>): this {
-    return this.property_("MenuItem.id", id, one, native.menuItemSetId, native.menuItemBindId, native.valueSetString);
+  id(value: Property<string>): this {
+    return this.property_("MenuItem.id", value, one, native.menuItemSetId, native.menuItemBindId, native.valueSetString);
   }
 
   /**
@@ -6254,8 +6254,8 @@ export class MenuItem extends Node {
    *
    * Default: `true`.
    */
-  visible(visible: Property<boolean>): this {
-    return this.property_("MenuItem.visible", visible, one, native.menuItemSetVisible, native.menuItemBindVisible, native.valueSetBool);
+  visible(value: Property<boolean>): this {
+    return this.property_("MenuItem.visible", value, one, native.menuItemSetVisible, native.menuItemBindVisible, native.valueSetBool);
   }
 
   /**
@@ -6263,8 +6263,8 @@ export class MenuItem extends Node {
    *
    * Default: `""`.
    */
-  accessibleLabel(accessibleLabel: Property<string>): this {
-    return this.property_("MenuItem.accessibleLabel", accessibleLabel, one, native.menuItemSetAccessibleLabel, native.menuItemBindAccessibleLabel, native.valueSetString);
+  accessibleLabel(value: Property<string>): this {
+    return this.property_("MenuItem.accessibleLabel", value, one, native.menuItemSetAccessibleLabel, native.menuItemBindAccessibleLabel, native.valueSetString);
   }
 
   /**
@@ -6272,8 +6272,8 @@ export class MenuItem extends Node {
    *
    * Default: `""`.
    */
-  accessibleDescription(accessibleDescription: Property<string>): this {
-    return this.property_("MenuItem.accessibleDescription", accessibleDescription, one, native.menuItemSetAccessibleDescription, native.menuItemBindAccessibleDescription, native.valueSetString);
+  accessibleDescription(value: Property<string>): this {
+    return this.property_("MenuItem.accessibleDescription", value, one, native.menuItemSetAccessibleDescription, native.menuItemBindAccessibleDescription, native.valueSetString);
   }
 
   /**
@@ -6281,8 +6281,8 @@ export class MenuItem extends Node {
    *
    * Default: `true`.
    */
-  enabled(enabled: Property<boolean>): this {
-    return this.property_("MenuItem.enabled", enabled, one, native.menuItemSetEnabled, native.menuItemBindEnabled, native.valueSetBool);
+  enabled(value: Property<boolean>): this {
+    return this.property_("MenuItem.enabled", value, one, native.menuItemSetEnabled, native.menuItemBindEnabled, native.valueSetBool);
   }
 
   /**
@@ -6290,8 +6290,8 @@ export class MenuItem extends Node {
    *
    * Default: `""`.
    */
-  text(text: Property<string>): this {
-    return this.property_("MenuItem.text", text, one, native.menuItemSetText, native.menuItemBindText, native.valueSetString);
+  text(value: Property<string>): this {
+    return this.property_("MenuItem.text", value, one, native.menuItemSetText, native.menuItemBindText, native.valueSetString);
   }
 
   /**
@@ -6299,8 +6299,8 @@ export class MenuItem extends Node {
    *
    * Default: `false`.
    */
-  checked(checked: Property<boolean>): this {
-    return this.property_("MenuItem.checked", checked, one, native.menuItemSetChecked, native.menuItemBindChecked, native.valueSetBool);
+  checked(value: Property<boolean>): this {
+    return this.property_("MenuItem.checked", value, one, native.menuItemSetChecked, native.menuItemBindChecked, native.valueSetBool);
   }
 
   /**
@@ -6308,8 +6308,8 @@ export class MenuItem extends Node {
    *
    * Default: `""`.
    */
-  shortcut(shortcut: Property<string>): this {
-    return this.property_("MenuItem.shortcut", shortcut, one, native.menuItemSetShortcut, native.menuItemBindShortcut, native.valueSetString);
+  shortcut(value: Property<string>): this {
+    return this.property_("MenuItem.shortcut", value, one, native.menuItemSetShortcut, native.menuItemBindShortcut, native.valueSetString);
   }
 
   /**
@@ -6317,8 +6317,8 @@ export class MenuItem extends Node {
    *
    * Default: `"none"`.
    */
-  role(role: Property<MenuRole>): this {
-    return this.property_("MenuItem.role", role, menuRoleArguments, native.menuItemSetRole, native.menuItemBindRole, native.valueSetEnum);
+  role(value: Property<MenuRole>): this {
+    return this.property_("MenuItem.role", value, menuRoleArguments, native.menuItemSetRole, native.menuItemBindRole, native.valueSetEnum);
   }
 
   /**
@@ -6363,8 +6363,8 @@ export class List extends Node {
    *
    * Default: `""`.
    */
-  id(id: Property<string>): this {
-    return this.property_("List.id", id, one, native.listSetId, native.listBindId, native.valueSetString);
+  id(value: Property<string>): this {
+    return this.property_("List.id", value, one, native.listSetId, native.listBindId, native.valueSetString);
   }
 
   /**
@@ -6372,8 +6372,8 @@ export class List extends Node {
    *
    * Default: `true`.
    */
-  visible(visible: Property<boolean>): this {
-    return this.property_("List.visible", visible, one, native.listSetVisible, native.listBindVisible, native.valueSetBool);
+  visible(value: Property<boolean>): this {
+    return this.property_("List.visible", value, one, native.listSetVisible, native.listBindVisible, native.valueSetBool);
   }
 
   /**
@@ -6381,8 +6381,8 @@ export class List extends Node {
    *
    * Default: `""`.
    */
-  accessibleLabel(accessibleLabel: Property<string>): this {
-    return this.property_("List.accessibleLabel", accessibleLabel, one, native.listSetAccessibleLabel, native.listBindAccessibleLabel, native.valueSetString);
+  accessibleLabel(value: Property<string>): this {
+    return this.property_("List.accessibleLabel", value, one, native.listSetAccessibleLabel, native.listBindAccessibleLabel, native.valueSetString);
   }
 
   /**
@@ -6390,8 +6390,8 @@ export class List extends Node {
    *
    * Default: `""`.
    */
-  accessibleDescription(accessibleDescription: Property<string>): this {
-    return this.property_("List.accessibleDescription", accessibleDescription, one, native.listSetAccessibleDescription, native.listBindAccessibleDescription, native.valueSetString);
+  accessibleDescription(value: Property<string>): this {
+    return this.property_("List.accessibleDescription", value, one, native.listSetAccessibleDescription, native.listBindAccessibleDescription, native.valueSetString);
   }
 
   /**
@@ -6399,8 +6399,8 @@ export class List extends Node {
    *
    * Default: `true`.
    */
-  enabled(enabled: Property<boolean>): this {
-    return this.property_("List.enabled", enabled, one, native.listSetEnabled, native.listBindEnabled, native.valueSetBool);
+  enabled(value: Property<boolean>): this {
+    return this.property_("List.enabled", value, one, native.listSetEnabled, native.listBindEnabled, native.valueSetBool);
   }
 
   /**
@@ -6408,8 +6408,8 @@ export class List extends Node {
    *
    * Default: `"auto"`.
    */
-  width(width: Property<Length>): this {
-    return this.property_("List.width", width, length, native.listSetWidth, native.listBindWidth, native.valueSetLength);
+  width(value: Property<Length>): this {
+    return this.property_("List.width", value, length, native.listSetWidth, native.listBindWidth, native.valueSetLength);
   }
 
   /**
@@ -6417,8 +6417,8 @@ export class List extends Node {
    *
    * Default: `"auto"`.
    */
-  height(height: Property<Length>): this {
-    return this.property_("List.height", height, length, native.listSetHeight, native.listBindHeight, native.valueSetLength);
+  height(value: Property<Length>): this {
+    return this.property_("List.height", value, length, native.listSetHeight, native.listBindHeight, native.valueSetLength);
   }
 
   /**
@@ -6426,8 +6426,8 @@ export class List extends Node {
    *
    * Default: `"auto"`.
    */
-  minWidth(minWidth: Property<Length>): this {
-    return this.property_("List.minWidth", minWidth, length, native.listSetMinWidth, native.listBindMinWidth, native.valueSetLength);
+  minWidth(value: Property<Length>): this {
+    return this.property_("List.minWidth", value, length, native.listSetMinWidth, native.listBindMinWidth, native.valueSetLength);
   }
 
   /**
@@ -6435,8 +6435,8 @@ export class List extends Node {
    *
    * Default: `"auto"`.
    */
-  minHeight(minHeight: Property<Length>): this {
-    return this.property_("List.minHeight", minHeight, length, native.listSetMinHeight, native.listBindMinHeight, native.valueSetLength);
+  minHeight(value: Property<Length>): this {
+    return this.property_("List.minHeight", value, length, native.listSetMinHeight, native.listBindMinHeight, native.valueSetLength);
   }
 
   /**
@@ -6444,8 +6444,8 @@ export class List extends Node {
    *
    * Default: `"auto"`.
    */
-  maxWidth(maxWidth: Property<Length>): this {
-    return this.property_("List.maxWidth", maxWidth, length, native.listSetMaxWidth, native.listBindMaxWidth, native.valueSetLength);
+  maxWidth(value: Property<Length>): this {
+    return this.property_("List.maxWidth", value, length, native.listSetMaxWidth, native.listBindMaxWidth, native.valueSetLength);
   }
 
   /**
@@ -6453,8 +6453,8 @@ export class List extends Node {
    *
    * Default: `"auto"`.
    */
-  maxHeight(maxHeight: Property<Length>): this {
-    return this.property_("List.maxHeight", maxHeight, length, native.listSetMaxHeight, native.listBindMaxHeight, native.valueSetLength);
+  maxHeight(value: Property<Length>): this {
+    return this.property_("List.maxHeight", value, length, native.listSetMaxHeight, native.listBindMaxHeight, native.valueSetLength);
   }
 
   /**
@@ -6462,8 +6462,8 @@ export class List extends Node {
    *
    * Default: 0. Smallest: `0`.
    */
-  grow(grow: Property<number>): this {
-    return this.property_("List.grow", grow, one, native.listSetGrow, native.listBindGrow, native.valueSetF64);
+  grow(value: Property<number>): this {
+    return this.property_("List.grow", value, one, native.listSetGrow, native.listBindGrow, native.valueSetF64);
   }
 
   /**
@@ -6471,8 +6471,8 @@ export class List extends Node {
    *
    * Default: 1. Smallest: `0`.
    */
-  shrink(shrink: Property<number>): this {
-    return this.property_("List.shrink", shrink, one, native.listSetShrink, native.listBindShrink, native.valueSetF64);
+  shrink(value: Property<number>): this {
+    return this.property_("List.shrink", value, one, native.listSetShrink, native.listBindShrink, native.valueSetF64);
   }
 
   /**
@@ -6480,8 +6480,8 @@ export class List extends Node {
    *
    * Default: `"auto"`.
    */
-  alignSelf(alignSelf: Property<AlignSelf>): this {
-    return this.property_("List.alignSelf", alignSelf, alignSelfArguments, native.listSetAlignSelf, native.listBindAlignSelf, native.valueSetEnum);
+  alignSelf(value: Property<AlignSelf>): this {
+    return this.property_("List.alignSelf", value, alignSelfArguments, native.listSetAlignSelf, native.listBindAlignSelf, native.valueSetEnum);
   }
 
   /**
@@ -6489,8 +6489,8 @@ export class List extends Node {
    *
    * Default: 1. Smallest: `1`.
    */
-  columnSpan(columnSpan: Property<number>): this {
-    return this.property_("List.columnSpan", columnSpan, one, native.listSetColumnSpan, native.listBindColumnSpan, native.valueSetF64);
+  columnSpan(value: Property<number>): this {
+    return this.property_("List.columnSpan", value, one, native.listSetColumnSpan, native.listBindColumnSpan, native.valueSetF64);
   }
 
   /**
@@ -6498,8 +6498,8 @@ export class List extends Node {
    *
    * Default: `"auto"`.
    */
-  rowHeight(rowHeight: Property<Length>): this {
-    return this.property_("List.rowHeight", rowHeight, length, native.listSetRowHeight, native.listBindRowHeight, native.valueSetLength);
+  rowHeight(value: Property<Length>): this {
+    return this.property_("List.rowHeight", value, length, native.listSetRowHeight, native.listBindRowHeight, native.valueSetLength);
   }
 
   /**
@@ -6578,8 +6578,8 @@ export class NativeHost extends Node {
    *
    * Default: `""`.
    */
-  id(id: Property<string>): this {
-    return this.property_("NativeHost.id", id, one, native.nativeHostSetId, native.nativeHostBindId, native.valueSetString);
+  id(value: Property<string>): this {
+    return this.property_("NativeHost.id", value, one, native.nativeHostSetId, native.nativeHostBindId, native.valueSetString);
   }
 
   /**
@@ -6587,8 +6587,8 @@ export class NativeHost extends Node {
    *
    * Default: `true`.
    */
-  visible(visible: Property<boolean>): this {
-    return this.property_("NativeHost.visible", visible, one, native.nativeHostSetVisible, native.nativeHostBindVisible, native.valueSetBool);
+  visible(value: Property<boolean>): this {
+    return this.property_("NativeHost.visible", value, one, native.nativeHostSetVisible, native.nativeHostBindVisible, native.valueSetBool);
   }
 
   /**
@@ -6596,8 +6596,8 @@ export class NativeHost extends Node {
    *
    * Default: `""`.
    */
-  accessibleLabel(accessibleLabel: Property<string>): this {
-    return this.property_("NativeHost.accessibleLabel", accessibleLabel, one, native.nativeHostSetAccessibleLabel, native.nativeHostBindAccessibleLabel, native.valueSetString);
+  accessibleLabel(value: Property<string>): this {
+    return this.property_("NativeHost.accessibleLabel", value, one, native.nativeHostSetAccessibleLabel, native.nativeHostBindAccessibleLabel, native.valueSetString);
   }
 
   /**
@@ -6605,8 +6605,8 @@ export class NativeHost extends Node {
    *
    * Default: `""`.
    */
-  accessibleDescription(accessibleDescription: Property<string>): this {
-    return this.property_("NativeHost.accessibleDescription", accessibleDescription, one, native.nativeHostSetAccessibleDescription, native.nativeHostBindAccessibleDescription, native.valueSetString);
+  accessibleDescription(value: Property<string>): this {
+    return this.property_("NativeHost.accessibleDescription", value, one, native.nativeHostSetAccessibleDescription, native.nativeHostBindAccessibleDescription, native.valueSetString);
   }
 
   /**
@@ -6614,8 +6614,8 @@ export class NativeHost extends Node {
    *
    * Default: `true`.
    */
-  enabled(enabled: Property<boolean>): this {
-    return this.property_("NativeHost.enabled", enabled, one, native.nativeHostSetEnabled, native.nativeHostBindEnabled, native.valueSetBool);
+  enabled(value: Property<boolean>): this {
+    return this.property_("NativeHost.enabled", value, one, native.nativeHostSetEnabled, native.nativeHostBindEnabled, native.valueSetBool);
   }
 
   /**
@@ -6623,8 +6623,8 @@ export class NativeHost extends Node {
    *
    * Default: `"auto"`.
    */
-  width(width: Property<Length>): this {
-    return this.property_("NativeHost.width", width, length, native.nativeHostSetWidth, native.nativeHostBindWidth, native.valueSetLength);
+  width(value: Property<Length>): this {
+    return this.property_("NativeHost.width", value, length, native.nativeHostSetWidth, native.nativeHostBindWidth, native.valueSetLength);
   }
 
   /**
@@ -6632,8 +6632,8 @@ export class NativeHost extends Node {
    *
    * Default: `"auto"`.
    */
-  height(height: Property<Length>): this {
-    return this.property_("NativeHost.height", height, length, native.nativeHostSetHeight, native.nativeHostBindHeight, native.valueSetLength);
+  height(value: Property<Length>): this {
+    return this.property_("NativeHost.height", value, length, native.nativeHostSetHeight, native.nativeHostBindHeight, native.valueSetLength);
   }
 
   /**
@@ -6641,8 +6641,8 @@ export class NativeHost extends Node {
    *
    * Default: `"auto"`.
    */
-  minWidth(minWidth: Property<Length>): this {
-    return this.property_("NativeHost.minWidth", minWidth, length, native.nativeHostSetMinWidth, native.nativeHostBindMinWidth, native.valueSetLength);
+  minWidth(value: Property<Length>): this {
+    return this.property_("NativeHost.minWidth", value, length, native.nativeHostSetMinWidth, native.nativeHostBindMinWidth, native.valueSetLength);
   }
 
   /**
@@ -6650,8 +6650,8 @@ export class NativeHost extends Node {
    *
    * Default: `"auto"`.
    */
-  minHeight(minHeight: Property<Length>): this {
-    return this.property_("NativeHost.minHeight", minHeight, length, native.nativeHostSetMinHeight, native.nativeHostBindMinHeight, native.valueSetLength);
+  minHeight(value: Property<Length>): this {
+    return this.property_("NativeHost.minHeight", value, length, native.nativeHostSetMinHeight, native.nativeHostBindMinHeight, native.valueSetLength);
   }
 
   /**
@@ -6659,8 +6659,8 @@ export class NativeHost extends Node {
    *
    * Default: `"auto"`.
    */
-  maxWidth(maxWidth: Property<Length>): this {
-    return this.property_("NativeHost.maxWidth", maxWidth, length, native.nativeHostSetMaxWidth, native.nativeHostBindMaxWidth, native.valueSetLength);
+  maxWidth(value: Property<Length>): this {
+    return this.property_("NativeHost.maxWidth", value, length, native.nativeHostSetMaxWidth, native.nativeHostBindMaxWidth, native.valueSetLength);
   }
 
   /**
@@ -6668,8 +6668,8 @@ export class NativeHost extends Node {
    *
    * Default: `"auto"`.
    */
-  maxHeight(maxHeight: Property<Length>): this {
-    return this.property_("NativeHost.maxHeight", maxHeight, length, native.nativeHostSetMaxHeight, native.nativeHostBindMaxHeight, native.valueSetLength);
+  maxHeight(value: Property<Length>): this {
+    return this.property_("NativeHost.maxHeight", value, length, native.nativeHostSetMaxHeight, native.nativeHostBindMaxHeight, native.valueSetLength);
   }
 
   /**
@@ -6677,8 +6677,8 @@ export class NativeHost extends Node {
    *
    * Default: 0. Smallest: `0`.
    */
-  grow(grow: Property<number>): this {
-    return this.property_("NativeHost.grow", grow, one, native.nativeHostSetGrow, native.nativeHostBindGrow, native.valueSetF64);
+  grow(value: Property<number>): this {
+    return this.property_("NativeHost.grow", value, one, native.nativeHostSetGrow, native.nativeHostBindGrow, native.valueSetF64);
   }
 
   /**
@@ -6686,8 +6686,8 @@ export class NativeHost extends Node {
    *
    * Default: 1. Smallest: `0`.
    */
-  shrink(shrink: Property<number>): this {
-    return this.property_("NativeHost.shrink", shrink, one, native.nativeHostSetShrink, native.nativeHostBindShrink, native.valueSetF64);
+  shrink(value: Property<number>): this {
+    return this.property_("NativeHost.shrink", value, one, native.nativeHostSetShrink, native.nativeHostBindShrink, native.valueSetF64);
   }
 
   /**
@@ -6695,8 +6695,8 @@ export class NativeHost extends Node {
    *
    * Default: `"auto"`.
    */
-  alignSelf(alignSelf: Property<AlignSelf>): this {
-    return this.property_("NativeHost.alignSelf", alignSelf, alignSelfArguments, native.nativeHostSetAlignSelf, native.nativeHostBindAlignSelf, native.valueSetEnum);
+  alignSelf(value: Property<AlignSelf>): this {
+    return this.property_("NativeHost.alignSelf", value, alignSelfArguments, native.nativeHostSetAlignSelf, native.nativeHostBindAlignSelf, native.valueSetEnum);
   }
 
   /**
@@ -6704,8 +6704,8 @@ export class NativeHost extends Node {
    *
    * Default: 1. Smallest: `1`.
    */
-  columnSpan(columnSpan: Property<number>): this {
-    return this.property_("NativeHost.columnSpan", columnSpan, one, native.nativeHostSetColumnSpan, native.nativeHostBindColumnSpan, native.valueSetF64);
+  columnSpan(value: Property<number>): this {
+    return this.property_("NativeHost.columnSpan", value, one, native.nativeHostSetColumnSpan, native.nativeHostBindColumnSpan, native.valueSetF64);
   }
 
   /**
@@ -6722,8 +6722,8 @@ export class NativeHost extends Node {
    *
    * Default: `""`.
    */
-  kindName(kindName: Property<string>): this {
-    return this.property_("NativeHost.kindName", kindName, one, native.nativeHostSetKindName, native.nativeHostBindKindName, native.valueSetString);
+  kindName(value: Property<string>): this {
+    return this.property_("NativeHost.kindName", value, one, native.nativeHostSetKindName, native.nativeHostBindKindName, native.valueSetString);
   }
 
   /**
