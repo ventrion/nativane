@@ -28,6 +28,10 @@ pub static ALL_KEYS: AtomicBool = AtomicBool::new(false);
 pub static TICKS: AtomicUsize = AtomicUsize::new(0);
 /// How often somebody has asked for another picture of a canvas.
 pub static ASKED: AtomicUsize = AtomicUsize::new(0);
+/// How often the clock of the screen has come, as against the timer.
+pub static LINKED: AtomicUsize = AtomicUsize::new(0);
+/// What a screen reader has been told of.
+pub static POSTED: std::sync::Mutex<Vec<String>> = std::sync::Mutex::new(Vec::new());
 
 /// Has this process alone find other settings, and its windows visible, which they are not
 /// where the screen is locked.
@@ -72,13 +76,18 @@ unsafe fn replace(class: &AnyClass, method: Sel, new: Imp) -> Option<Imp> {
     }
 }
 
-/// Counts from now on how often the clock comes, and how often a picture is asked for.
+/// Counts from now on how often the clock comes, how often a picture is asked for, and what a
+/// screen reader is told.
 fn count_calls() {
-    static BEFORE: std::sync::OnceLock<[Imp; 2]> = std::sync::OnceLock::new();
+    static BEFORE: std::sync::OnceLock<[Imp; 3]> = std::sync::OnceLock::new();
     type Tick = unsafe extern "C-unwind" fn(*const AnyObject, Sel, *const AnyObject);
     type Ask = unsafe extern "C-unwind" fn(*const AnyObject, Sel, Bool);
     unsafe extern "C-unwind" fn tick(view: *const AnyObject, name: Sel, clock: *const AnyObject) {
         TICKS.fetch_add(1, Ordering::Relaxed);
+        // SAFETY: the clock is an object.
+        if unsafe { clock.as_ref() }.is_some_and(is_link) {
+            LINKED.fetch_add(1, Ordering::Relaxed);
+        }
         // SAFETY: the method that was there, with what this one was called with.
         unsafe { std::mem::transmute::<Imp, Tick>(BEFORE.get().unwrap()[0])(view, name, clock) };
     }
@@ -86,6 +95,22 @@ fn count_calls() {
         ASKED.fetch_add(1, Ordering::Relaxed);
         // SAFETY: as above.
         unsafe { std::mem::transmute::<Imp, Ask>(BEFORE.get().unwrap()[1])(view, name, is_wanted) };
+    }
+    type Post =
+        unsafe extern "C-unwind" fn(*const AnyObject, Sel, *const NSString, *const AnyObject);
+    unsafe extern "C-unwind" fn post(
+        view: *const AnyObject,
+        name: Sel,
+        what: *const NSString,
+        from: *const AnyObject,
+    ) {
+        // SAFETY: a text.
+        let told = unsafe { &*what }.to_string();
+        POSTED.lock().unwrap().push(told);
+        // SAFETY: as above.
+        unsafe {
+            std::mem::transmute::<Imp, Post>(BEFORE.get().unwrap()[2])(view, name, what, from)
+        };
     }
     BEFORE.get_or_init(|| {
         let class = AnyClass::get(c"NativaneCanvas").unwrap();
@@ -96,9 +121,24 @@ fn count_calls() {
             [
                 replace(class, sel!(nativaneTick:), tick).unwrap(),
                 replace(class, sel!(setNeedsDisplay:), ask).unwrap(),
+                replace(
+                    class,
+                    sel!(nativanePost:from:),
+                    std::mem::transmute::<Post, Imp>(post),
+                )
+                .unwrap(),
             ]
         }
     });
+}
+
+/// Whether the clock that a tick comes from is that of the screen.
+fn is_link(clock: &AnyObject) -> bool {
+    clock
+        .class()
+        .name()
+        .to_string_lossy()
+        .contains("DisplayLink")
 }
 
 pub fn application() -> Retained<NSApplication> {
@@ -307,7 +347,8 @@ impl Shown {
         turn();
     }
 
-    /// Where the event would go, as AppKit finds it.
+    /// The way of a click of the user, from the queue of the application on, which tells
+    /// AppKit what the current event is.
     fn mouse(&self, kind: NSEventType, x: f64, y: f64) {
         let place = self.view.convertPoint_toView(NSPoint::new(x, y), None);
         let (none, number) = (NSEventModifierFlags::empty(), self.window.windowNumber());
@@ -315,17 +356,8 @@ impl Shown {
             kind, place, none, 0.0, number, None, 0, 1, 1.0,
         );
         let event = event.unwrap();
-        // AppKit brings the end of a click to where it began.
-        if kind == NSEventType::LeftMouseUp {
-            self.view.mouseUp(&event);
-            return;
-        }
-        // SAFETY: the view around everything in the window.
-        let around = unsafe { self.window.contentView().unwrap().superview() }.unwrap();
-        let hit = around.hitTest(around.convertPoint_fromView(place, None));
-        if let Some(view) = hit {
-            view.mouseDown(&event);
-        }
+        application().postEvent_atStart(&event, false);
+        turn();
     }
 
     pub fn press(&self, x: f64, y: f64) {

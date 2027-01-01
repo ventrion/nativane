@@ -18,8 +18,8 @@ use objc2::rc::Retained;
 use objc2::runtime::{AnyObject, NSObjectProtocol};
 use objc2::{DefinedClass, MainThreadMarker, MainThreadOnly, Message, define_class, msg_send, sel};
 use objc2_app_kit::{
-    NSAccessibilityRole, NSApplication, NSBezierPath, NSEvent, NSEventModifierFlags, NSView,
-    NSWindow, NSWindowOcclusionState, NSWorkspace,
+    NSAccessibilityPostNotification, NSAccessibilityRole, NSApplication, NSBezierPath, NSEvent,
+    NSEventModifierFlags, NSEventType, NSView, NSWindow, NSWindowOcclusionState, NSWorkspace,
 };
 use objc2_foundation::{
     NSArray, NSPoint, NSRect, NSRunLoop, NSRunLoopCommonModes, NSSize, NSString, NSTimer,
@@ -91,6 +91,11 @@ struct Own {
     pressed: RefCell<Option<String>>,
     /// Whether [`wake`](CanvasView::wake) is on its way.
     waits: Cell<bool>,
+    /// Whether the pen has drawn while the view was painted, maybe into a picture for an
+    /// agent only.
+    owes_picture: Cell<bool>,
+    /// Whether a screen reader has yet to hear where the focus is.
+    owes_focus: Cell<bool>,
     clock: RefCell<Option<Clock>>,
     /// Whether the drawing wants another tick of it.
     wants_tick: Cell<bool>,
@@ -148,15 +153,14 @@ define_class!(
 
         // ---------------------------------------------- the focus -----
 
-        /// Not with a click, for which AppKit asks `needsPanelToBecomeKey`: no button of macOS
-        /// takes it then.
+        /// Not with a click on it: no button of macOS takes the focus then.
         #[unsafe(method(acceptsFirstResponder))]
         fn accepts_first_responder(&self) -> bool {
             // Maybe before there was a layout.
             if let Some(drawing) = self.drawing() {
                 drawing.draw_first();
             }
-            !self.ivars().parts.borrow().is_empty()
+            !self.ivars().parts.borrow().is_empty() && !self.is_clicked()
         }
 
         /// Tab stops at radio buttons only with the setting "Keyboard navigation".
@@ -175,7 +179,7 @@ define_class!(
             let has_it: bool = unsafe { msg_send![super(self), becomeFirstResponder] };
             if has_it {
                 // Once the window knows it.
-                self.wake_later();
+                self.tell_focus_later();
             }
             has_it
         }
@@ -191,6 +195,13 @@ define_class!(
         }
 
         // -------------------------------------- the mouse and keys -----
+
+        /// A click on a part chooses it also in a window that is not in front, as one on a
+        /// button does.
+        #[unsafe(method(acceptsFirstMouse:))]
+        fn accepts_first_mouse(&self, _: Option<&NSEvent>) -> bool {
+            true
+        }
 
         #[unsafe(method(mouseDown:))]
         fn mouse_down(&self, event: &NSEvent) {
@@ -226,7 +237,12 @@ define_class!(
                 drawing.tell_change();
             }
             self.draw();
-            self.tell_focus();
+            if self.ivars().owes_picture.take() {
+                self.setNeedsDisplay(true);
+            }
+            if self.ivars().owes_focus.get() {
+                self.tell_focus();
+            }
         }
 
         // SAFETY: the signature is that of an action, whose sender is the clock.
@@ -244,6 +260,14 @@ define_class!(
         }
 
         // ------------------------------------------ screen readers -----
+
+        /// All that a screen reader is told goes through here, so that a test can hear it.
+        // SAFETY: both are objects, and the sender gives a notification and who it is about.
+        #[unsafe(method(nativanePost:from:))]
+        fn post(&self, what: &NSString, from: &AnyObject) {
+            // SAFETY: an element or the view, which both take part.
+            unsafe { NSAccessibilityPostNotification(from, what) };
+        }
 
         #[unsafe(method(isAccessibilityElement))]
         fn is_accessibility_element(&self) -> bool {
@@ -413,9 +437,28 @@ impl CanvasView {
         self.ivars().drawing.get()?.upgrade()
     }
 
-    /// Not within a picture, which shows it already.
+    /// Whether what the application is at is a click on the view, for which AppKit would give
+    /// it the focus.
+    fn is_clicked(&self) -> bool {
+        let Some(event) = NSApplication::sharedApplication(self.mtm()).currentEvent() else {
+            return false;
+        };
+        let number = self.window().map(|window| window.windowNumber());
+        if event.r#type() != NSEventType::LeftMouseDown || number != Some(event.windowNumber()) {
+            return false;
+        }
+        let [x, y] = self.place_of_event(&event);
+        let size = self.bounds().size;
+        (0.0..size.width).contains(&x) && (0.0..size.height).contains(&y)
+    }
+
+    /// Not within a picture, which shows it already. That picture may be one for an agent, and
+    /// then the screen has still to be asked for one, which the loop does.
     fn repaint(&self) {
-        if !self.ivars().is_painting.get() {
+        if self.ivars().is_painting.get() {
+            self.ivars().owes_picture.set(true);
+            self.wake_later();
+        } else {
             self.setNeedsDisplay(true);
         }
     }
@@ -558,7 +601,7 @@ impl CanvasView {
             match is_empty {
                 true => _ = self.window().map(|window| window.makeFirstResponder(None)),
                 false if is_same => self.noteFocusRingMaskChanged(),
-                false => self.wake_later(),
+                false => self.tell_focus_later(),
             }
         }
     }
@@ -625,11 +668,18 @@ impl CanvasView {
         }
     }
 
+    /// When the loop comes to it.
+    fn tell_focus_later(&self) {
+        self.ivars().owes_focus.set(true);
+        self.wake_later();
+    }
+
     fn tell_focus(&self) {
         if self.has_focus() {
+            self.ivars().owes_focus.set(false);
             self.noteFocusRingMaskChanged();
             if let Some(element) = self.element(self.ivars().focus.get()) {
-                reader::tell_focus(&element);
+                reader::tell_focus(self, &element);
             }
         }
     }

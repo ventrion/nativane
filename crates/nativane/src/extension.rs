@@ -664,7 +664,17 @@ impl<I: 'static> Extension<I> {
                 if let Some(app) = ui.application()
                     && let Ok(mut handler) = handler.try_borrow_mut()
                 {
-                    app.compute(|| computing(ui, || handler(value)));
+                    let compute = || app.compute(|| computing(ui, || handler(value)));
+                    // AppKit has called the library, and its state would be left half done by
+                    // a panic that goes through it. As one of the backend, it goes on in the
+                    // loop, which `run` returns with.
+                    #[cfg(all(target_os = "macos", feature = "appkit"))]
+                    if let Err(panic) = catch_unwind(AssertUnwindSafe(compute)) {
+                        // Fails only once the application has ended.
+                        let _ = app.poster().post(move |_| resume_unwind(panic));
+                    }
+                    #[cfg(not(all(target_os = "macos", feature = "appkit")))]
+                    compute();
                 }
             };
             tell(&held.instance, Box::new(run)).map_err(wrong)

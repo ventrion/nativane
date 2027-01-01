@@ -7,9 +7,9 @@ use objc2::{DefinedClass, MainThreadOnly, define_class, msg_send};
 use objc2_app_kit::{
     NSAccessibilityElement, NSAccessibilityFocusedUIElementChangedNotification,
     NSAccessibilityImageRole, NSAccessibilityLayoutChangedNotification,
-    NSAccessibilityNotificationName, NSAccessibilityPostNotification,
-    NSAccessibilityRadioButtonRole, NSAccessibilityRadioGroupRole, NSAccessibilityRole,
-    NSAccessibilitySelectedChildrenChangedNotification, NSAccessibilityValueChangedNotification,
+    NSAccessibilityNotificationName, NSAccessibilityRadioButtonRole, NSAccessibilityRadioGroupRole,
+    NSAccessibilityRole, NSAccessibilitySelectedChildrenChangedNotification,
+    NSAccessibilityValueChangedNotification,
 };
 use objc2_foundation::{NSNumber, NSRect, NSString};
 
@@ -135,30 +135,33 @@ pub fn role(is_picture: bool) -> Retained<NSAccessibilityRole> {
     if is_picture { picture } else { group }.into()
 }
 
-fn tell(element: &AnyObject, what: &NSAccessibilityNotificationName) {
-    // SAFETY: the callers give an element or a view, which both take part.
-    unsafe { NSAccessibilityPostNotification(element, what) };
+fn tell(view: &CanvasView, element: &AnyObject, what: &NSAccessibilityNotificationName) {
+    // SAFETY: the view has this method, which takes a notification and who it is about.
+    let () = unsafe { msg_send![view, nativanePost: what, from: element] };
 }
 
 /// Another part is chosen, or none.
 pub fn tell_choice(view: &CanvasView, element: Option<Retained<Element>>) {
     if let Some(element) = element {
         // SAFETY: a constant of the system.
-        tell(&element, unsafe { NSAccessibilityValueChangedNotification });
+        let what = unsafe { NSAccessibilityValueChangedNotification };
+        tell(view, &element, what);
     }
     // SAFETY: as above.
     let children = unsafe { NSAccessibilitySelectedChildrenChangedNotification };
-    tell(view, children);
+    tell(view, view, children);
 }
 
-pub fn tell_focus(element: &Element) {
+pub fn tell_focus(view: &CanvasView, element: &Element) {
     // SAFETY: a constant of the system.
     let focus = unsafe { NSAccessibilityFocusedUIElementChangedNotification };
-    tell(element, focus);
+    tell(view, element, focus);
 }
 
 /// There are other parts.
 pub fn tell_others(view: &CanvasView) {
     // SAFETY: a constant of the system.
-    tell(view, unsafe { NSAccessibilityLayoutChangedNotification });
+    tell(view, view, unsafe {
+        NSAccessibilityLayoutChangedNotification
+    });
 }

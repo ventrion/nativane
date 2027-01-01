@@ -1,17 +1,19 @@
+use std::cell::{Cell, RefCell};
+use std::rc::Rc;
 use std::sync::atomic::Ordering;
 use std::time::{Duration, Instant};
 
 use nativane::{App, Ui};
 use nativane_canvas::{Color, Pen, Rect, canvas};
-use objc2::msg_send;
-use objc2::rc::Retained;
-use objc2::runtime::AnyObject;
-use objc2_app_kit::{NSColor, NSColorSpace, NSEventModifierFlags, NSPanel, NSView};
-use objc2_foundation::{NSNumber, NSPoint, NSRect, NSString};
+use objc2::rc::{Retained, Weak, autoreleasepool};
+use objc2::runtime::{AnyObject, NSObjectProtocol};
+use objc2::{msg_send, sel};
+use objc2_app_kit::{NSColor, NSColorSpace, NSEvent, NSEventModifierFlags, NSPanel, NSView};
+use objc2_foundation::{NSNumber, NSPoint, NSRect, NSRunLoop, NSRunLoopCommonModes, NSString};
 
 use super::support::{
-    ALL_KEYS, ASKED, IS_VISIBLE, LESS_MOTION, Picture, Rgb, Shown, TICKS, find, picture, settle,
-    turn, wait_until, window,
+    ALL_KEYS, ASKED, IS_VISIBLE, LESS_MOTION, LINKED, POSTED, Picture, Rgb, Shown, TICKS, find,
+    picture, settle, turn, wait_until, window,
 };
 
 macro_rules! tests {
@@ -37,7 +39,13 @@ tests![
     it_takes_the_first_focus_of_a_dialog,
     a_value_glides_and_then_all_is_still,
     nothing_glides_where_nobody_wants_or_sees_it,
+    a_value_glides_with_the_clock_of_the_screen,
     a_canvas_can_go_while_it_glides,
+    a_click_in_a_window_behind_chooses_and_gives_no_focus,
+    a_picture_for_an_agent_leaves_the_screen_to_be_drawn,
+    the_focus_and_a_choice_are_told_once,
+    a_panic_in_a_drawing_does_not_go_through_appkit,
+    a_panic_in_a_drawing_comes_out_of_run,
 ];
 
 const OWN: Color = Color::Own(0xff0000, 0x0000ff);
@@ -663,22 +671,161 @@ fn nothing_glides_where_nobody_wants_or_sees_it() {
     }
 }
 
-fn a_canvas_can_go_while_it_glides() {
+fn a_value_glides_with_the_clock_of_the_screen() {
     let (shown, seen) = gliding();
+    // SAFETY: the view has this method of macOS 14, which takes the clock.
+    let has_link = shown
+        .view
+        .respondsToSelector(sel!(displayLinkWithTarget:selector:));
+    // A clock of the screen does not run where no screen is on.
+    let probe = has_link.then(|| {
+        // SAFETY: as above.
+        let probe = unsafe {
+            shown
+                .view
+                .displayLinkWithTarget_selector(&shown.view, sel!(nativaneTick:))
+        };
+        // SAFETY: the loop is that of this thread, and the mode a constant of the system.
+        unsafe { probe.addToRunLoop_forMode(&NSRunLoop::mainRunLoop(), NSRunLoopCommonModes) };
+        probe
+    });
+    LINKED.store(0, Ordering::Relaxed);
+    let since = Instant::now();
+    wait_until("some time", || since.elapsed() > Duration::from_millis(300));
+    let runs = LINKED.load(Ordering::Relaxed) > 0;
+    if let Some(probe) = probe {
+        probe.invalidate();
+    }
+    if !runs {
+        eprintln!("no clock of a screen runs here");
+        return;
+    }
+    LINKED.store(0, Ordering::Relaxed);
+    let into = seen.clone();
+    shown.draw(move |pen| into.borrow_mut().push(pen.glide("bar", 80.0, 0.6)));
+    wait_until("the end of it", || seen.borrow().last() == Some(&80.0));
+    // The timer alone would bring three pictures.
+    let (all, linked) = (seen.take(), LINKED.load(Ordering::Relaxed));
+    assert!(linked > 6 && all.len() > 6, "{linked} {all:?}");
+}
+
+fn a_canvas_can_go_while_it_glides() {
+    let mut shown = autoreleasepool(|_| gliding().0);
+    let seen = Rc::<RefCell<Vec<f64>>>::default();
     let into = seen.clone();
     shown.begin(move |pen| {
         pen.part("a", "A", square(0.0, 0.0, 40.0));
         into.borrow_mut().push(pen.glide("bar", 80.0, 60.0));
     });
-    let element = shown.elements().remove(0);
-    shown.canvas.destroy();
-    (0..5).for_each(|_| turn());
+    let element = autoreleasepool(|_| shown.elements().remove(0));
+    let view = Weak::from_retained(&shown.view);
+    autoreleasepool(|_| {
+        shown.canvas.destroy();
+        (0..5).for_each(|_| turn());
+    });
     // SAFETY: AppKit keeps a view as long as another one is in it.
     assert!(unsafe { shown.view.superview() }.is_none());
     let (ticks, since) = (TICKS.load(Ordering::Relaxed), Instant::now());
     wait_until("some time", || since.elapsed() > Duration::from_millis(400));
     assert_eq!(TICKS.load(Ordering::Relaxed), ticks);
-    // A screen reader may still hold it.
+    // A screen reader may still hold the part.
     // SAFETY: a method of every element, with its type.
     assert!(!unsafe { msg_send![&element, accessibilityPerformPress] });
+    // Nothing holds the view but this test, and then not it either, nor what it has drawn with.
+    autoreleasepool(|_| shown.view = shown.window.contentView().unwrap());
+    wait_until("the end of the view", || view.load().is_none());
+    assert_eq!(Rc::strong_count(&shown.drawn), 1);
+}
+
+fn a_click_in_a_window_behind_chooses_and_gives_no_focus() {
+    let shown = Shown::new([120, 40], row(&["a", "b"]));
+    assert!(!shown.window.isKeyWindow());
+    // SAFETY: a method of every view, with its type, which takes no event too.
+    let takes: bool = unsafe { msg_send![&shown.view, acceptsFirstMouse: None::<&NSEvent>] };
+    assert!(takes);
+    shown.press(37.0, 17.0);
+    assert_eq!(shown.release(37.0, 17.0), ["b"]);
+    assert!(!shown.has_focus());
+}
+
+fn a_picture_for_an_agent_leaves_the_screen_to_be_drawn() {
+    let shown = Shown::new([120, 40], row(&["a", "b"]));
+    let element = shown.elements().remove(1);
+    // SAFETY: a method of every element, with its type.
+    assert!(unsafe { msg_send![&element, accessibilityPerformPress] });
+    // A picture for an agent that comes first draws what is due. The screen has still to be.
+    let drawn = shown.drawn.get();
+    shown.picture(1, 0.0);
+    assert!(shown.drawn.get() > drawn, "the picture has drawn");
+    let asked = ASKED.load(Ordering::Relaxed);
+    (0..3).for_each(|_| turn());
+    assert!(ASKED.load(Ordering::Relaxed) > asked);
+}
+
+fn the_focus_and_a_choice_are_told_once() {
+    let shown = Shown::new([120, 40], row(&["a", "b"]));
+    let told = || {
+        (0..5).for_each(|_| turn());
+        let all = std::mem::take(&mut *POSTED.lock().unwrap());
+        let count = |what: &str| all.iter().filter(|told| told.contains(what)).count();
+        (count("FocusedUIElement"), count("SelectedChildren"), all)
+    };
+    told();
+    shown.focus();
+    let (focus, chosen, all) = told();
+    assert_eq!((focus, chosen), (1, 0), "{all:?}");
+    shown.key(124, NSEventModifierFlags::empty());
+    let (focus, chosen, all) = told();
+    assert_eq!((focus, chosen), (1, 1), "{all:?}");
+}
+
+/// A drawing that panics once when it is told to.
+fn fragile(panics: &Rc<Cell<bool>>) -> impl FnMut(&mut Pen) + 'static {
+    let panics = panics.clone();
+    let mut parts = row(&["a", "b"]);
+    move |pen| {
+        assert!(!panics.take(), "the drawing has failed");
+        parts(pen);
+    }
+}
+
+fn a_panic_in_a_drawing_does_not_go_through_appkit() {
+    let panics = Rc::new(Cell::new(false));
+    let shown = Shown::new([120, 40], fragile(&panics));
+    let element = shown.elements().remove(1);
+    panics.set(true);
+    // SAFETY: a method of every element, with its type.
+    assert!(unsafe { msg_send![&element, accessibilityPerformPress] });
+    // As the loop would call it.
+    let wake = std::panic::AssertUnwindSafe(|| {
+        // SAFETY: the view has this method.
+        let () = unsafe { msg_send![&shown.view, nativaneWake] };
+    });
+    assert!(std::panic::catch_unwind(wake).is_ok());
+    assert!(!panics.get(), "it has panicked");
+    // Also the turn that takes the panic, where no `run` of Nativane is there for it.
+    (0..5).for_each(|_| turn());
+    // It draws again, and asks for pictures again.
+    let (drawn, asked) = (shown.drawn.get(), ASKED.load(Ordering::Relaxed));
+    shown.begin(row(&["c"]));
+    assert!(shown.drawn.get() != drawn || ASKED.load(Ordering::Relaxed) > asked);
+    assert!(ASKED.load(Ordering::Relaxed) > asked);
+}
+
+fn a_panic_in_a_drawing_comes_out_of_run() {
+    let run = std::panic::catch_unwind(|| {
+        App::new("dev.nativane.Canvas").run(|ui| {
+            let main = ui.window().title("Fails").width(300).height(200);
+            let draw = |_: &mut Pen, _: &()| panic!("the drawing has failed");
+            main.child(canvas(ui, ui.state(()), draw).width(100).height(50));
+        })
+    });
+    let Err(panic) = run else {
+        panic!("run goes on with it");
+    };
+    assert_eq!(
+        panic.downcast_ref::<&str>(),
+        Some(&"the drawing has failed")
+    );
+    wait_until("the end", || window("Fails").is_none());
 }
