@@ -166,6 +166,11 @@ fn raw(directory: &Path) -> Lines {
     Lines::new(UnixStream::connect(path).unwrap())
 }
 
+/// Sends bytes as they are.
+fn send(lines: &Lines, bytes: &[u8]) {
+    (&*lines.stream).write_all(bytes).unwrap();
+}
+
 fn response(lines: &mut Lines) -> Json {
     let Line::Message(line) = lines.read(usize::MAX, Instant::now() + PATIENCE).unwrap() else {
         panic!("no response");
@@ -298,18 +303,15 @@ fn a_bad_message_gets_an_error_and_the_connection_goes_on() {
                 codes::MESSAGE_TOO_LONG,
             ),
         ] {
-            lines.stream.write_all(message).unwrap();
-            lines.stream.write_all(b"\n\r\n\n").unwrap();
+            send(&lines, message);
+            send(&lines, b"\n\r\n\n");
             assert_eq!(response(&mut lines)["error"]["code"], code);
-            lines.stream.write_all(TREE).unwrap();
+            send(&lines, TREE);
             let answer = response(&mut lines);
             assert_eq!((&answer["id"], &answer["error"]), (&7.into(), &Json::Null));
         }
         // Two at once, and half of a third before the end.
-        lines
-            .stream
-            .write_all(&[TREE, TREE, &TREE[..9]].concat())
-            .unwrap();
+        send(&lines, &[TREE, TREE, &TREE[..9]].concat());
         lines.stream.shutdown(std::net::Shutdown::Write).unwrap();
         assert_eq!(response(&mut lines)["id"], 7);
         assert_eq!(response(&mut lines)["id"], 7);
@@ -328,14 +330,14 @@ fn clients_that_do_not_send_or_read_do_not_hold_up_others() {
     ui.app.set(label, PropertyId::Text, text).unwrap();
     ui.app.append(ui.column, label).unwrap();
     ui.run(|directory| {
-        let mut deaf = raw(&directory);
+        let deaf = raw(&directory);
         for _ in 0..100 {
-            deaf.stream.write_all(TREE).unwrap();
+            send(&deaf, TREE);
         }
         // One place is for the client that works.
         let mut silent: Vec<Lines> = (2..MAX_CONNECTIONS).map(|_| raw(&directory)).collect();
         for lines in &mut silent {
-            lines.stream.write_all(b"{\"jsonrpc\"").unwrap();
+            send(lines, b"{\"jsonrpc\"");
         }
         let mut client = connect(&directory);
         for _ in 0..20 {
@@ -769,8 +771,8 @@ impl Ui {
     /// A client that sends a click, and returns when it is in line.
     fn send_click(&self) -> Lines {
         let in_line = self.in_line();
-        let mut client = raw(&self.directory());
-        client.stream.write_all(CLICK).unwrap();
+        let client = raw(&self.directory());
+        send(&client, CLICK);
         wait_until(|| self.in_line() > in_line);
         client
     }
@@ -782,7 +784,7 @@ impl Ui {
         in_line.iter().filter_map(Weak::upgrade).any(|slot| {
             let request = lock(&slot);
             let client = request.as_ref().and_then(|r| r.client.as_ref());
-            client.is_some_and(has_left)
+            client.is_some_and(|client| has_left(client))
         })
     }
 
@@ -982,7 +984,7 @@ fn the_end_of_a_fork_leaves_the_application_alone() {
     let path = server.path();
     drop(server);
     let mut lines = Lines::new(UnixStream::connect(&path).unwrap());
-    lines.stream.write_all(b"hello\n").unwrap();
+    send(&lines, b"hello\n");
     assert_eq!(response(&mut lines)["error"]["code"], codes::PARSE_ERROR);
     drop(end);
 }

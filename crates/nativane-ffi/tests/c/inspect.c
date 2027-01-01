@@ -4,6 +4,11 @@
 
 #include "inspecting.h"
 
+#ifdef __APPLE__
+#include <libproc.h>
+#include <stdatomic.h>
+#endif
+
 static void quit(void *user_data, nva_node button)
 {
     (void)button;
@@ -68,6 +73,57 @@ static void start_inspecting(void *user_data)
     CHECK(pthread_create(user_data, NULL, inspect, NULL) == 0);
 }
 
+#ifdef __APPLE__
+
+enum { REQUESTS = 5000, LOOKERS = 2, HANDLES = 8 };
+
+static atomic_int is_answered;
+
+/* Looks at what the application has open beside the connection, as `lsof` does from
+   another process. A handle that is closed just then breaks the connection that it
+   belongs to, if there is another handle of it. */
+static void *look(void *connection)
+{
+    struct socket_fdinfo info;
+    while (!atomic_load(&is_answered))
+        for (int i = 1; i <= HANDLES; i++)
+            proc_pidfdinfo(getpid(), *(int *)connection + i, PROC_PIDFDSOCKETINFO, &info,
+                           sizeof info);
+    return NULL;
+}
+
+static void *ask_while_others_look(void *user_data)
+{
+    static char answer[1 << 16];
+    pthread_t lookers[LOOKERS];
+    (void)user_data;
+    int connection = connect_to_inspect();
+    for (int i = 0; i < LOOKERS; i++)
+        CHECK(pthread_create(&lookers[i], NULL, look, &connection) == 0);
+    for (int i = 0; i < REQUESTS; i++) {
+        ask(connection,
+            "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"node\",\"params\":{\"target\":\"quit\"}}\n",
+            answer, sizeof answer);
+        CHECK(strstr(answer, "\"text\":\"Quit\"") != NULL);
+    }
+    atomic_store(&is_answered, 1);
+    for (int i = 0; i < LOOKERS; i++)
+        CHECK(pthread_join(lookers[i], NULL) == 0);
+    ask(connection,
+        "{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"action\","
+        "\"params\":{\"target\":\"quit\",\"action\":\"click\"}}\n",
+        answer, sizeof answer);
+    close_socket(connection);
+    return NULL;
+}
+
+static void start_asking(void *user_data)
+{
+    CHECK(pthread_create(user_data, NULL, ask_while_others_look, NULL) == 0);
+}
+
+#endif
+
 int main(void)
 {
     nva_app app;
@@ -89,6 +145,13 @@ int main(void)
         CHECK(!exists(address.sun_path));
         CHECK(parts_asked > i);
     }
+
+#ifdef __APPLE__
+    app_with_a_button(&app);
+    CHECK(nva_app_post(app, start_asking, &thread, NULL) == NVA_OK);
+    CHECK(test_run(app) == NVA_OK);
+    CHECK(pthread_join(thread, NULL) == 0);
+#endif
 
     /* Where nobody else can be kept out, it does not start at all. */
     open_place_to_others();

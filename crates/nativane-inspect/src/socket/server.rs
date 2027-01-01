@@ -70,7 +70,7 @@ struct InLine {
     work: Work,
     /// The connection, to see whether the client is still there; `None` if that
     /// cannot be told.
-    client: Option<UnixStream>,
+    client: Option<Arc<UnixStream>>,
     /// Whether the UI thread has begun with it, and waits for the application to
     /// settle.
     is_begun: bool,
@@ -369,7 +369,7 @@ impl Shared {
     fn ask<W>(
         self: &Arc<Self>,
         id: Id,
-        client: Option<UnixStream>,
+        client: Option<Arc<UnixStream>>,
         work: impl FnOnce(Reply) -> W,
         patience: Duration,
         drawing_patience: Duration,
@@ -413,7 +413,7 @@ impl Shared {
                 return ControlFlow::Break(Ok(()));
             };
             // Nobody would get the answer, and those behind it should not wait.
-            if request.has_waited && request.client.as_ref().is_some_and(has_left) {
+            if request.has_waited && request.client.as_deref().is_some_and(has_left) {
                 return ControlFlow::Break(Ok(()));
             }
             let handled = (request.work)(app, turn);
@@ -516,11 +516,7 @@ impl Connection {
                     Ok(request) => {
                         let id = request.id.clone();
                         let work = |reply| carry_out(request, SETTLING_TIMEOUT, reply);
-                        // Without a second handle the request simply stays.
-                        let client = match TELLS_WHO_LEFT {
-                            true => lines.stream.try_clone().ok(),
-                            false => None,
-                        };
+                        let client = TELLS_WHO_LEFT.then(|| Arc::clone(&lines.stream));
                         self.0
                             .ask(id, client, work, ANSWER_TIMEOUT, DRAWING_TIMEOUT)
                     }

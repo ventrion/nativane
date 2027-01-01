@@ -419,11 +419,6 @@ impl UnixStream {
     }
 
     #[cfg(feature = "application")]
-    pub fn try_clone(&self) -> IoResult<UnixStream> {
-        self.0.try_clone().map(UnixStream)
-    }
-
-    #[cfg(feature = "application")]
     pub fn set_nonblocking(&self, is_nonblocking: bool) -> IoResult<()> {
         self.0.set_nonblocking(is_nonblocking)
     }
@@ -468,15 +463,31 @@ impl UnixListener {
     }
 }
 
+impl Read for &UnixStream {
+    fn read(&mut self, buffer: &mut [u8]) -> IoResult<usize> {
+        (&self.0).read(buffer)
+    }
+}
+
 impl Read for UnixStream {
     fn read(&mut self, buffer: &mut [u8]) -> IoResult<usize> {
-        self.0.read(buffer)
+        (&*self).read(buffer)
+    }
+}
+
+impl Write for &UnixStream {
+    fn write(&mut self, bytes: &[u8]) -> IoResult<usize> {
+        (&self.0).write(bytes)
+    }
+
+    fn flush(&mut self) -> IoResult<()> {
+        Ok(())
     }
 }
 
 impl Write for UnixStream {
     fn write(&mut self, bytes: &[u8]) -> IoResult<usize> {
-        self.0.write(bytes)
+        (&*self).write(bytes)
     }
 
     fn flush(&mut self) -> IoResult<()> {

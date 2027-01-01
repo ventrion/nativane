@@ -10,6 +10,7 @@ pub mod server;
 mod system;
 
 use std::io::{ErrorKind, Read, Result};
+use std::sync::Arc;
 use std::time::Instant;
 
 use system::{UnixStream, is_own_user};
@@ -19,7 +20,11 @@ const CHUNK: usize = 16 * 1024;
 
 /// A connection, read by the line.
 pub(crate) struct Lines {
-    pub stream: UnixStream,
+    /// The only handle of the connection, which who needs it elsewhere shares. There must
+    /// be no second one from `try_clone` that is closed while the connection is in use: if
+    /// another process looks at it in that moment, as `lsof` does, macOS takes the whole
+    /// socket for closed from then on (`soo_drain` in XNU), and reading fails for good.
+    pub stream: Arc<UnixStream>,
     /// Received and not yet returned.
     buffer: Vec<u8>,
     /// Whether the rest of a line that was too long is still to come.
@@ -38,7 +43,7 @@ pub(crate) enum Line {
 impl Lines {
     pub fn new(stream: UnixStream) -> Lines {
         Lines {
-            stream,
+            stream: Arc::new(stream),
             buffer: Vec::new(),
             skipping: false,
         }
@@ -79,7 +84,7 @@ impl Lines {
                 Err(error) if is_gone(&error) => {}
                 set => set?,
             }
-            match self.stream.read(&mut chunk) {
+            match (&*self.stream).read(&mut chunk) {
                 Ok(0) if self.buffer.is_empty() => return Ok(Line::End),
                 Ok(0) => return Ok(Line::Message(std::mem::take(&mut self.buffer))),
                 Ok(length) => self.buffer.extend(&chunk[..length]),
