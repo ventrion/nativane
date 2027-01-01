@@ -55,7 +55,7 @@ use std::cell::{Cell, OnceCell, RefCell};
 use std::collections::HashMap;
 use std::fmt::{self, Display};
 use std::marker::PhantomData;
-use std::panic::{AssertUnwindSafe, catch_unwind, resume_unwind};
+use std::panic::{AssertUnwindSafe, Location, catch_unwind, resume_unwind};
 use std::rc::{Rc, Weak};
 
 use nativane_core::{
@@ -68,7 +68,8 @@ pub use crate::node::Node;
 pub use crate::property::{FromValue, Property};
 use crate::property::{IntoProperty, Source};
 use crate::sender::Sender;
-use crate::ui::{Ui, instances};
+use crate::signal::Signal;
+use crate::ui::{Function, Ui, computing, following, instances};
 use crate::{Child, NativeHost};
 
 /// A widget of the platform, as the module for each platform shows it in a
@@ -81,6 +82,23 @@ pub trait Widget {
 impl Widget for () {
     fn attach(&self, _: &Application, _: NodeId) -> Result<(), UsageError> {
         Ok(())
+    }
+}
+
+/// What a library has done with a value of a property that it has understood. A function
+/// that returns nothing has taken it.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum Given {
+    /// The widget has the value now.
+    Taken,
+    /// The widget keeps what it shows, the other value that its last event for this
+    /// property has told.
+    Kept,
+}
+
+impl From<()> for Given {
+    fn from((): ()) -> Given {
+        Given::Taken
     }
 }
 
@@ -137,6 +155,55 @@ struct Held<I> {
 impl<I> Drop for Held<I> {
     fn drop(&mut self) {
         instances(self.ui).borrow_mut().remove(&self.node);
+    }
+}
+
+thread_local! {
+    /// The instances whose nodes have ended within an internal event.
+    static ENDED: RefCell<Vec<Rc<dyn Any>>> = const { RefCell::new(Vec::new()) };
+}
+
+/// Keeps an instance while the library has called an internal event, whatever ends its node
+/// meanwhile: the library goes on with it after that.
+struct Kept {
+    ui: Ui,
+    held: Option<Rc<dyn Any>>,
+}
+
+impl Drop for Kept {
+    /// The function returns to the library next, so the instance is freed later, if this is
+    /// the last one that has it: by a turn, or by the end of the application.
+    fn drop(&mut self) {
+        let last = self.held.take().filter(|held| Rc::strong_count(held) == 1);
+        let Some(held) = last else {
+            return;
+        };
+        // Fails only while the thread ends.
+        let _ = ENDED.try_with(|all| {
+            // Borrowed until this is posted, as the callback is dropped at once if the
+            // application has ended, which is too early. Then the next extension that is made
+            // on this thread frees it, or the end of the thread.
+            let mut all = all.borrow_mut();
+            all.push(held);
+            if let Some(app) = self.ui.application() {
+                let free = FreeEnded;
+                let _ = app.poster().post(move |_| drop(free));
+            }
+        });
+    }
+}
+
+/// Frees these instances when it is dropped, so also with a callback that never ran.
+struct FreeEnded;
+
+impl Drop for FreeEnded {
+    fn drop(&mut self) {
+        let ended = ENDED.try_with(|all| {
+            let all = all.try_borrow_mut();
+            all.map(|mut all| std::mem::take(&mut *all))
+        });
+        // Nothing is borrowed while the libraries end them.
+        drop(ended);
     }
 }
 
@@ -256,6 +323,67 @@ fn general(number: f64, precision: i32) -> String {
     }
 }
 
+/// Reports what the application does wrong with something of the extension that is no
+/// property, event or call of a node, as with the pen of a drawing.
+pub fn report(
+    ui: Ui,
+    receiver: &'static str,
+    method: &'static str,
+    location: &'static Location<'static>,
+    error: impl Display,
+) {
+    let call = Call {
+        receiver,
+        method,
+        location,
+    };
+    ui.report(call.error(wrong(error)));
+}
+
+/// A function of the application that computes something from the value of a signal, such as
+/// a drawing, at times that the extension chooses.
+///
+/// What holds for [`Signal::map`] holds for it: it is an error if it reads another state or
+/// signal, at the line that has made this, or sets a state.
+pub struct Computed<T> {
+    signal: Signal<T>,
+    function: Rc<Function>,
+    /// The value that it was run with last.
+    seen: RefCell<Option<Rc<T>>>,
+}
+
+impl<T: 'static> Computed<T> {
+    /// One that errors know as the method of `kind`, called by the application.
+    #[track_caller]
+    pub fn new(kind: &'static str, method: &'static str, signal: Signal<T>) -> Computed<T> {
+        let inputs = signal.signal_id().into_iter().collect();
+        Computed {
+            function: Function::new(signal.ui().call(kind, method), inputs),
+            signal,
+            seen: RefCell::default(),
+        }
+    }
+
+    /// Whether the signal has another value than when this was run last, or it never was.
+    pub fn is_outdated(&self) -> bool {
+        let now = self.signal.shared();
+        let seen = self.seen.borrow();
+        seen.as_ref().is_none_or(|seen| !Rc::ptr_eq(seen, &now))
+    }
+
+    /// Runs `compute` with the present value.
+    pub fn run<R>(&self, compute: impl FnOnce(&T) -> R) -> R {
+        let (ui, value) = (self.signal.ui(), self.signal.shared());
+        let before = self.seen.replace(Some(Rc::clone(&value)));
+        drop(before);
+        let run = || following(ui, &self.function, || compute(&value));
+        match ui.application() {
+            Some(app) => app.compute(run),
+            None => run(),
+        }
+    }
+}
+
 fn wrong(error: impl Display) -> UsageError {
     UsageError::Extension(error.to_string())
 }
@@ -273,6 +401,8 @@ impl<I: 'static> Extension<I> {
         widget: impl FnOnce(&I) -> W,
     ) -> Extension<I> {
         let made = ui.call(kind, "new");
+        // Those that no application is left for.
+        drop(FreeEnded);
         let make = |app: &Application| {
             let node = app.create(WidgetKind::NativeHost)?;
             let fill = || {
@@ -397,14 +527,18 @@ impl<I: 'static> Extension<I> {
     /// Sets a property to a value at once, or has it follow a signal, in place of what it
     /// was given before. While an event waits that tells of a change of it, a value waits too,
     /// and is dropped if the handler of an older one has given it.
+    ///
+    /// After a value for which the widget keeps what it shows, an agent reads what it did
+    /// before.
     #[track_caller]
-    pub fn set<T, E>(
+    pub fn set<T, G, E>(
         &self,
         property: &'static str,
         value: impl IntoProperty<T>,
-        set: impl Fn(&I, T) -> Result<(), E> + 'static,
+        set: impl Fn(&I, T) -> Result<G, E> + 'static,
     ) where
         T: FromValue + Display + PartialEq + 'static,
+        G: Into<Given>,
         E: Display,
     {
         let value = value.into_property();
@@ -423,7 +557,7 @@ impl<I: 'static> Extension<I> {
             let show = |read: Box<dyn FnMut() -> Option<Result<Value, InvalidValue>>>| {
                 let (weak, tracked) = (Rc::downgrade(&held), Rc::downgrade(&tracked));
                 let read = RefCell::new(read);
-                move |set: &dyn Fn(&I, T) -> Result<(), UsageError>| {
+                move |set: &dyn Fn(&I, T) -> Result<Given, UsageError>| {
                     let (Some(held), Some(tracked)) = (weak.upgrade(), tracked.upgrade()) else {
                         return;
                     };
@@ -435,7 +569,10 @@ impl<I: 'static> Extension<I> {
                     }
                 }
             };
-            let set = move |instance: &I, value| set(instance, value).map_err(wrong);
+            let set = move |instance: &I, value| {
+                let given = set(instance, value).map_err(wrong)?;
+                Ok(given.into())
+            };
             let follower = match value.0 {
                 Source::Value(value) if tracked.queued.get() > 0 && !tracked.is_handled.get() => {
                     let value = value?;
@@ -500,6 +637,47 @@ impl<I: 'static> Extension<I> {
         });
     }
 
+    /// Sets the function for an event that only the package of the extension hears, such as
+    /// that for the next picture. It runs at once, within the library, which waits for it, so
+    /// the function may call the library again. It only computes: what it sets is an error,
+    /// and its errors are told of in the next turn. If the node ends within it, the instance
+    /// is dropped after it has returned to the library.
+    #[track_caller]
+    pub fn hear<T: 'static, E: Display>(
+        &self,
+        method: &'static str,
+        handler: impl FnMut(T) + 'static,
+        tell: impl FnOnce(&I, Box<dyn Fn(T)>) -> Result<(), E>,
+    ) {
+        self.0.node().change(method, |app, id, _| {
+            let ui = self.0.node().ui();
+            let held = Held::<I>::of(app, ui, id)?;
+            let handler = RefCell::new(handler);
+            let weak = Rc::downgrade(&held);
+            let run = move |value| {
+                // Until everything else here is done, also after a panic.
+                let _kept = Kept {
+                    ui,
+                    held: weak.upgrade().map(|held| held as Rc<dyn Any>),
+                };
+                // Never within itself, whatever the library does.
+                if let Some(app) = ui.application()
+                    && let Ok(mut handler) = handler.try_borrow_mut()
+                {
+                    let compute = || app.compute(|| computing(ui, || handler(value)));
+                    // The platform has called the library, whose state a panic that goes
+                    // through it would leave half done, and which may end the process. It
+                    // goes on as one in a posted callback does.
+                    if let Err(panic) = catch_unwind(AssertUnwindSafe(compute)) {
+                        // Fails only once the application has ended.
+                        let _ = app.poster().post(move |_| resume_unwind(panic));
+                    }
+                }
+            };
+            tell(&held.instance, Box::new(run)).map_err(wrong)
+        });
+    }
+
     /// Calls the library at once.
     #[track_caller]
     pub fn call<E: Display>(&self, method: &'static str, call: impl FnOnce(&I) -> Result<(), E>) {
@@ -507,6 +685,22 @@ impl<I: 'static> Extension<I> {
             let held = Held::<I>::of(app, self.0.node().ui(), id)?;
             call(&held.instance).map_err(wrong)
         });
+    }
+
+    /// Calls the library at once, for what it returns, which is the default after an error.
+    #[track_caller]
+    pub fn ask<R: Default, E: Display>(
+        &self,
+        method: &'static str,
+        call: impl FnOnce(&I) -> Result<R, E>,
+    ) -> R {
+        let mut result = R::default();
+        self.0.node().change(method, |app, id, _| {
+            let held = Held::<I>::of(app, self.0.node().ui(), id)?;
+            result = call(&held.instance).map_err(wrong)?;
+            Ok(())
+        });
+        result
     }
 
     /// The host that the widget is in, for the methods of [`extension!`](crate::extension!).
@@ -574,7 +768,7 @@ impl<I: 'static> Held<I> {
         property: &'static str,
         tracked: &Tracked,
         value: Value,
-        set: &dyn Fn(&I, T) -> Result<(), UsageError>,
+        set: &dyn Fn(&I, T) -> Result<Given, UsageError>,
     ) -> Result<(), UsageError> {
         if tracked.queued.get() > 0 {
             // The widget has something newer, and the last event of it compares.
@@ -584,13 +778,18 @@ impl<I: 'static> Held<I> {
         let Some(value) = T::from_value(value) else {
             return Ok(());
         };
-        let has = tracked.has.take();
+        let has = tracked.has.borrow();
         if has.as_ref().and_then(|has| has.downcast_ref()) == Some(&value) {
-            tracked.has.replace(has);
             return Ok(());
         }
+        drop(has);
         let text = self.is_value(property).then(|| text_of(&value));
-        set(&self.instance, value)?;
+        if set(&self.instance, value)? == Given::Kept {
+            // It has what the last event said, and an agent reads that already.
+            return Ok(());
+        }
+        let has = tracked.has.take();
+        drop(has);
         text.into_iter().for_each(|text| self.show(&text));
         Ok(())
     }

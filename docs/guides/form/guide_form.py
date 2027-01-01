@@ -21,12 +21,11 @@ def build(ui: Ui) -> None:
     # end: window
 
     # snippet: fields
-    name_field = text_field(ui, "name", "Name", name).focus()
-    email_field = text_field(ui, "email", "Email", email)
+    name_field = text_field(ui, "name", name).focus()
+    email_field = text_field(ui, "email", email)
     course_field = (
         ui.select()
         .id("course")
-        .accessible_label("Course")
         .options(["Cooking", "Drawing", "Gardening"])
         .grow(1)
         .value(course)
@@ -80,8 +79,8 @@ def build(ui: Ui) -> None:
 
 # snippet: rows
 def add_row(ui: Ui, form: Grid, label: str, field: Child) -> None:
-    """A label and its field: one row of the grid."""
-    form.child(ui.label().text(label)).child(field)
+    """A label and the field that it names: one row of the grid."""
+    form.child(ui.label().text(label).names(field)).child(field)
 
 
 def add_hint(
@@ -101,15 +100,8 @@ def add_hint(
 
 
 # snippet: text-field
-def text_field(ui: Ui, id: str, label: str, value: State[str]) -> TextInput:
-    return (
-        ui.text_input()
-        .id(id)
-        .accessible_label(label)
-        .grow(1)
-        .value(value)
-        .on_change(value.set)
-    )
+def text_field(ui: Ui, id: str, value: State[str]) -> TextInput:
+    return ui.text_input().id(id).grow(1).value(value).on_change(value.set)
 
 
 # end: text-field

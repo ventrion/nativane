@@ -6,14 +6,15 @@ from __future__ import annotations
 
 import builtins
 import enum
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from typing import Self
 
 from nativane import Signal, Ui
-from nativane.extension import Extension, Library as _Library
+from nativane.extension import Drawing as _Drawing, Extension, Library as _Library
 
 __all__ = [
     "Stepper",
+    "StepperDrawing",
     "Tone",
     "stepper",
 ]
@@ -29,6 +30,85 @@ class Tone(enum.Enum):
 
     STRONG = 2
     """In bold."""
+
+
+class StepperDrawing(_Drawing):
+    """A drawing of a ``Stepper``: each method adds a shape on top of those before."""
+
+    __slots__ = ()
+
+    def clear(self) -> Self:
+        """Covers everything."""
+        self._numbers.fromlist([1])
+        return self
+
+    def dot(
+        self,
+        at: tuple[builtins.float, builtins.float],
+        size: builtins.float,
+        color: tuple[builtins.float, builtins.float],
+    ) -> Self:
+        """A point.
+
+        ``at``: Where. As x and y.
+
+        ``size``: How large.
+
+        ``color``: The colour. For a light and a dark look, each ``0xRRGGBBAA`` or a
+        role below 0.
+        """
+        self._numbers.fromlist([2, *at, size, *color])
+        return self
+
+    def panel(
+        self,
+        frame: tuple[builtins.float, builtins.float, builtins.float, builtins.float],
+        is_round: builtins.bool,
+        tone: Tone,
+    ) -> Self:
+        """A rectangle.
+
+        ``frame``: Where. As x, y, width and height.
+
+        ``is_round``: Whether its corners are round.
+
+        ``tone``: How it looks.
+        """
+        self._numbers.fromlist([3, *frame, is_round, tone.value])
+        return self
+
+    def sign(
+        self,
+        name: builtins.str,
+        line: Sequence[tuple[builtins.float, builtins.float]],
+        text: builtins.str,
+        other: Sequence[tuple[builtins.float, builtins.float]],
+        width: builtins.float,
+    ) -> Self:
+        """Two texts with lines.
+
+        ``name``: The first text.
+
+        ``line``: The ends of a line. Each as x and y.
+
+        ``text``: The second text.
+
+        ``other``: Those of another line. Each as x and y.
+
+        ``width``: How wide the lines are.
+        """
+        name_ = name.encode()
+        text_ = text.encode()
+        self._numbers.fromlist([40, len(name_), len(line)])
+        for x_, y_ in line:
+            self._numbers.fromlist([x_, y_])
+        self._numbers.fromlist([len(text_), len(other)])
+        for x_, y_ in other:
+            self._numbers.fromlist([x_, y_])
+        self._numbers.fromlist([width])
+        self._text += name_
+        self._text += text_
+        return self
 
 
 class Stepper(Extension):
@@ -126,6 +206,32 @@ class Stepper(Extension):
         ``times``: How often.
         """
         return self._invoke("step", (builtins.float, by), (builtins.float, times))
+
+    def find(self, text: builtins.str) -> tuple[builtins.float, builtins.bool]:
+        """Looks for a text in the texts of the drawing.
+
+        ``text``: The text.
+
+        ``at``: Returned. Behind how many bytes it begins, or -1.
+
+        ``is_last``: Returned. Whether nothing comes after it.
+        """
+        at_, is_last_ = self._ask(
+            "find", (builtins.float, builtins.bool), (builtins.str, text)
+        )
+        return at_, is_last_
+
+    def count(self) -> builtins.float:
+        """Counts the shapes of the drawing.
+
+        ``shapes``: Returned. How many there are.
+        """
+        (shapes_,) = self._ask("count", (builtins.float,))
+        return builtins.float(shapes_)
+
+    def draw(self, drawing: StepperDrawing) -> Self:
+        """Shows this drawing instead of the one before."""
+        return self._show(drawing)
 
 
 def stepper(ui: Ui) -> Stepper:

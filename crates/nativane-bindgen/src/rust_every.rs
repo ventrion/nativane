@@ -6,7 +6,7 @@ use std::fmt::Write as _;
 use std::io;
 
 use crate::rust::{HEADER, pascal, rustfmt, snake};
-use crate::samples::{PART, RECORD_KEYS, Sample, SampleEvent, SampleNode, every};
+use crate::samples::{PART, RECORD_KEYS, REFERRED, Sample, SampleEvent, SampleNode, every};
 use crate::{Spec, Type};
 
 /// Generates `every.rs` of the program, formatted by `rustfmt`.
@@ -38,6 +38,8 @@ fn source(spec: &Spec) -> String {
             let _ = writeln!(out, "{made}.open(owner);");
         } else if node.id == crate::samples::OWNER {
             let _ = writeln!(out, "let owner = {made};");
+        } else if node.id == REFERRED {
+            let _ = writeln!(out, "let {REFERRED} = {made}; all.child({REFERRED});");
         } else if node.is_window {
             let _ = writeln!(out, "{made};");
         } else {
@@ -109,6 +111,7 @@ fn literal(value: &Sample) -> String {
         Sample::Text(value) => format!("{value:?}"),
         Sample::Texts(texts) => format!("{texts:?}"),
         Sample::Bytes(bytes) => format!("{bytes:?}"),
+        Sample::Referred => REFERRED.into(),
         Sample::Auto => "Length::AUTO".into(),
         Sample::Insets([t, r, b, l]) => format!("Insets::new({t:?}, {r:?}, {b:?}, {l:?})"),
         Sample::Enum(name, value) => format!("{name}::{}", pascal(value)),

@@ -2,7 +2,9 @@
 
 #![allow(clippy::unwrap_used)]
 
-use nativane_bindgen::{Default, Spec, SpecError, Type, cpp, go, python, rust_binding, rust_core};
+use nativane_bindgen::{
+    Default, Spec, SpecError, Type, blood, c_header, cpp, go, python, rust_binding, rust_core,
+};
 
 const NATIVANE: &str = include_str!("../../../spec/nativane.toml");
 
@@ -221,7 +223,7 @@ fn the_spec_holds_the_first_widget_set() {
             "text key",
             "",
         ),
-        ("Label", &widget, "text wrap", ""),
+        ("Label", &widget, "text wrap style names", ""),
         ("Button", &widget, "text primary", "click"),
         ("TextInput", &widget, "value placeholder", "change submit"),
         ("TextArea", &widget, "value wrap", "change"),
@@ -312,6 +314,8 @@ fn the_spec_holds_the_first_widget_set() {
             text("text"),
             text("key"),
             yes("wrap"),
+            value("style", "body"),
+            ("names", Default::Node, None),
             ("primary", Default::Bool(false), None),
             text("value"),
             // The value of a NativeHost, whose entry is `hosted_value`.
@@ -463,6 +467,12 @@ fn affects_size_is_a_bool() {
 }
 
 #[test]
+fn no_property_of_our_own_kinds_keeps_what_it_shows() {
+    let text = error("default = 0", "default = 0\nkeeps = true");
+    assert!(text.contains("`keeps` is for an extension"), "{text}");
+}
+
+#[test]
 fn only_a_list_of_strings_can_be_distinct() {
     let list = |default: &str| {
         let text = format!("type = \"strings\"\ndefault = {default}\ndistinct = true");
@@ -487,11 +497,57 @@ fn only_a_list_of_strings_can_be_distinct() {
 }
 
 #[test]
+fn a_node_names_the_kinds_that_it_can_be_of() {
+    let node = |default: &str, kinds: &str| {
+        let text = format!("type = \"node\"\ndefault = {default}\n{kinds}");
+        SMALL.replacen("type = \"f64\"\ndefault = 0", &text, 1)
+    };
+    let spec = Spec::parse(&node("\"none\"", "kinds = [\"Button\"]")).unwrap();
+    assert_eq!(spec.properties[0].ty, Type::Node);
+    assert_eq!(spec.properties[0].default, Default::Node);
+    assert_eq!(spec.properties[0].kinds, ["Button"]);
+    let on_a_number = "default = 0\nkinds = [\"Button\"]";
+    for (text, expected) in [
+        (node("\"none\"", ""), "names the `kinds`"),
+        (
+            SMALL.replacen("default = 0", on_a_number, 1),
+            "names the `kinds`",
+        ),
+        (node("\"button\"", "kinds = [\"Button\"]"), "no node yet"),
+        (
+            node("\"none\"", "kinds = [\"Buton\"]"),
+            "unknown kind \"Buton\"",
+        ),
+    ] {
+        let error = Spec::parse(&text).unwrap_err().to_string();
+        assert!(error.contains(expected), "{error}");
+    }
+}
+
+#[test]
+fn nothing_offers_the_default_of_a_node_as_a_value() {
+    let spec = Spec::parse(NATIVANE).unwrap();
+    for source in [
+        c_header::generate(&spec),
+        rust_binding::generate(&spec).unwrap(),
+        cpp::generate(&spec),
+        python::generate_widgets(&spec),
+        go::generate(&spec),
+        blood::generate(&spec),
+    ] {
+        // The end of what the spec says of `names`.
+        let (_, after) = source.split_once("wins if there is one.").unwrap();
+        let after: String = after.chars().take(60).collect();
+        assert!(!after.contains("Default"), "{after}");
+    }
+}
+
+#[test]
 fn the_properties_that_change_a_leafs_size_are_marked() {
     let spec = Spec::parse(include_str!("../../../spec/nativane.toml")).unwrap();
     let marked = spec.properties.iter().filter(|p| p.affects_size);
     let marked: Vec<_> = marked.map(|p| p.name.as_str()).collect();
-    assert_eq!(marked, ["axis", "text", "wrap", "options", "data"]);
+    assert_eq!(marked, ["axis", "text", "wrap", "style", "options", "data"]);
 }
 
 #[test]
@@ -888,6 +944,7 @@ fn a_name_that_the_binding_for_go_has_itself_is_refused() {
         include_str!("../../../bindings/go/app.go"),
         include_str!("../../../bindings/go/errors.go"),
         include_str!("../../../bindings/go/extension.go"),
+        include_str!("../../../bindings/go/extension_computed.go"),
         include_str!("../../../bindings/go/host.go"),
         include_str!("../../../bindings/go/node.go"),
         include_str!("../../../bindings/go/property.go"),

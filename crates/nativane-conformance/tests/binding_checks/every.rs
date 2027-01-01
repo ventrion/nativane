@@ -161,6 +161,11 @@ fn expected(node: &SampleNode) -> BTreeMap<String, PropertyValue> {
             }
             Sample::Uniform(all) => Value::Insets(Insets::uniform(*all).expect("insets")).into(),
             Sample::Bytes(bytes) => PropertyValue::Bytes { bytes: bytes.len() },
+            // The first in the window, see `samples::REFERRED`.
+            Sample::Referred => {
+                let kind = property.takes()[0].name().to_lowercase();
+                PropertyValue::String(format!("{WINDOW}/column[0]/{kind}[0]"))
+            }
             Sample::Enum(_, value) => PropertyValue::String(value.clone()),
         };
         if value == default(property) && !edited.contains(&property) {

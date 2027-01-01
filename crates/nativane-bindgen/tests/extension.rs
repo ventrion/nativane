@@ -6,7 +6,7 @@ use nativane_bindgen::extension::{Extension, SHARED_PROPERTIES, ShapeType, go_pa
 use nativane_bindgen::{Spec, Type};
 
 const BROWSER: &str = include_str!("extensions/browser.toml");
-const CANVAS: &str = include_str!("extensions/canvas.toml");
+const CANVAS: &str = include_str!("../../../extensions/canvas/extension.toml");
 /// That of the tests of the bindings.
 const TRIAL: &str = include_str!("../../../bindings/extension-test/extension.toml");
 
@@ -41,7 +41,7 @@ fn the_browser_view_and_the_canvas_can_be_described() {
     );
     // The property is spelled as an application writes it.
     assert_eq!(canvas.property("chosen").unwrap().name, "value");
-    assert_eq!(canvas.calls[0].returns.len(), 4);
+    assert_eq!(canvas.calls[0].returns.len(), 5);
 }
 
 #[test]
@@ -98,6 +98,21 @@ fn a_type_that_does_not_fit_is_refused() {
         error(&layout),
         "property \"address\": the type \"length\" cannot be used here"
     );
+    let node = with(BROWSER, "type = \"string\"", "type = \"node\"");
+    let node = with(&node, "default = \"\"", "default = \"none\"");
+    assert_eq!(
+        error(&node),
+        "property \"address\": the type \"node\" cannot be used here"
+    );
+    let kinds = with(
+        BROWSER,
+        "default = \"\"",
+        "default = \"\"\nkinds = [\"Label\"]",
+    );
+    assert_eq!(
+        error(&kinds),
+        "property \"address\": a node, and nothing else, names the `kinds` that it can be of"
+    );
     let result = with(
         CANVAS,
         "name = \"width\", type = \"f64\"",
@@ -105,10 +120,10 @@ fn a_type_that_does_not_fit_is_refused() {
     );
     assert_eq!(
         error(&result),
-        "call \"state\", result \"width\": the type \"string\" cannot be used here"
+        "call \"view\", result \"width\": the type \"string\" cannot be used here"
     );
     let shape = with(CANVAS, "type = \"rect\"", "type = \"insets\"");
-    assert!(error(&shape).contains("field \"rect\""));
+    assert!(error(&shape).contains("field \"frame\""));
 }
 
 #[test]
@@ -118,7 +133,7 @@ fn references_and_codes_are_checked() {
     let value = with(BROWSER, "value = \"address\"", "value = \"title\"");
     assert!(error(&value).starts_with("kind \"BrowserView\", value"));
     let code = with(CANVAS, "code = 2", "code = 1");
-    assert!(error(&code).starts_with("shape \"stroke\""));
+    assert!(error(&code).starts_with("shape \"round_rect\""));
 }
 
 #[test]
@@ -155,19 +170,6 @@ fn what_cannot_be_generated_yet_is_refused_by_name() {
         let description = Extension::parse(text).unwrap();
         description.files().unwrap_err().to_string()
     };
-    assert_eq!(
-        refused(CANVAS),
-        "shape \"fill\": a `[[shape]]` cannot be generated yet"
-    );
-    let returns = with(
-        TRIAL,
-        "name = \"reset\"",
-        "name = \"reset\"\nreturns = [{ name = \"was\", type = \"f64\", doc = \"The last.\" }]",
-    );
-    assert_eq!(
-        refused(&returns),
-        "call \"reset\": `returns` cannot be generated yet"
-    );
     for (name, default) in [("strings", "[]"), ("bytes", "[]")] {
         let property = with(TRIAL, "type = \"string\"", &format!("type = \"{name}\""));
         let property = with(&property, "default = \"\"", &format!("default = {default}"));
@@ -263,7 +265,7 @@ fn a_name_that_the_generated_code_uses_is_refused_with_its_language() {
         property.ends_with("that the code for Rust uses"),
         "{property}"
     );
-    for name in ["Result", "Box", "Vec", "Fn", "Float", "Std"] {
+    for name in ["Result", "Box", "Vec", "Fn", "Float", "Std", "Given"] {
         let kind = with(TRIAL, "name = \"Stepper\"", &format!("name = \"{name}\""));
         assert!(
             error(&kind).starts_with(&format!("kind \"{name}\"")),
@@ -302,6 +304,39 @@ fn a_key_that_would_change_nothing_is_refused() {
     assert!(files(&shortcut).contains("`shortcut`"));
     let focusable = with(TRIAL, "value = \"amount\"", "focusable = true");
     assert!(error(&focusable).contains("focusable"));
+}
+
+#[test]
+fn only_a_property_that_an_event_names_can_keep_what_it_shows() {
+    let kept = Extension::parse(TRIAL).unwrap();
+    assert!(kept.property("amount").unwrap().keeps && !kept.property("unit").unwrap().keeps);
+    let refused = "property \"amount\": `keeps` is for an extension, where each kind that has \
+                   the property has an event that names it";
+    let without = with(
+        TRIAL,
+        "  { name = \"change\", property = \"amount\" },\n",
+        "",
+    );
+    assert_eq!(error(&without), refused);
+    // Another kind has it too, and no event.
+    let other = "\n[[kind]]\nname = \"Dial\"\ndoc = \"Another one.\"\nproperties = [\"amount\"]\n";
+    assert_eq!(error(&format!("{TRIAL}{other}")), refused);
+    // Without the key both are as they should be, and the trait has nothing of it.
+    let plain = with(&format!("{without}{other}"), "keeps = true\n", "");
+    let code = made(&plain, "src/generated.rs");
+    assert!(code.contains("fn set_amount(&self, amount: f64) -> Result<(), Error>;"));
+    assert!(!code.contains("Given"), "{code}");
+    // The header says it of each property that an event names, for a library in C.
+    let header = made(TRIAL, "include/nativane_extension_test.h");
+    assert_eq!(
+        header.matches("_KEPT if it keeps what it shows.").count(),
+        4
+    );
+    let header = made(&plain, "include/nativane_extension_test.h");
+    assert_eq!(
+        header.matches("_KEPT if it keeps what it shows.").count(),
+        3
+    );
 }
 
 /// The file of this path that is made from a description.
@@ -373,4 +408,188 @@ fn the_files_do_not_depend_on_where_the_command_runs() {
         generated("max_width = 40\nhard_tabs = true\n"),
         generated("")
     );
+}
+
+#[test]
+fn one_page_has_what_an_agent_needs_in_every_language() {
+    let page = |text: &str| {
+        let files = Extension::parse(text).unwrap().files().unwrap();
+        let mut pages = files.into_iter().filter(|(path, _)| path.ends_with(".md"));
+        let page = pages.next().unwrap();
+        assert_eq!(pages.next(), None);
+        page
+    };
+    let (path, text) = page(TRIAL);
+    assert_eq!(path, "skills/nativane-extension-test/SKILL.md");
+    // The front matter comes first, or nothing finds the page.
+    assert!(text.starts_with("---\nname: nativane-extension-test\ndescription: \"A number"));
+    let has = |line: &str| assert!(text.lines().any(|l| l == line), "{line}\n{text}");
+    has("| `unit(string)` | `\"\"` | What stands behind the number, of 15 bytes at most. |");
+    has("| `on_limit(handler)` | The number cannot go on in this direction. |");
+    has(
+        "| strong | `Tone::Strong` | `nativane_extension_test::tone::strong` | `Tone.STRONG` \
+         | `extensiontest.ToneStrong` | In bold. |",
+    );
+    assert!(text.contains("| `step(by: f64, times: f64)` | "), "{text}");
+
+    // A chain of methods in each language, to begin with.
+    let has_chain = |lines: &str| assert!(text.contains(lines), "{lines}\n{text}");
+    has_chain(
+        "```rust\nuse nativane_extension_test::stepper;\n\nstepper(ui)\n    .id(\"stepper\")\n    \
+         .accessible_label(\"Stepper\")\n    .amount(0.0)\n    .on_change(|_| {});\n```",
+    );
+    has_chain("nativane_extension_test::stepper(ui)\n    .id(\"stepper\")\n");
+    has_chain("    .on_change([](const auto&) {});\n```");
+    has_chain("    .on_change(lambda _: None)\n)\n```");
+    has_chain(
+        "    AccessibleLabel(\"Stepper\").\n    Amount(0.0).\n    OnChange(func(float64) {})\n```",
+    );
+
+    let without_go: String = TRIAL
+        .lines()
+        .filter(|line| !line.starts_with("go = "))
+        .map(|line| format!("{line}\n"))
+        .collect();
+    let (_, text) = page(&without_go);
+    assert!(
+        !text.contains("| Go |") && !text.contains("n Go "),
+        "{text}"
+    );
+}
+
+#[test]
+fn what_is_internal_is_an_event_or_a_call_of_the_kind() {
+    let internal = |names: &str| {
+        with(
+            TRIAL,
+            "parts = true",
+            &format!("parts = true\ninternal = {names}"),
+        )
+    };
+    let kind = &Extension::parse(&internal("[\"new\", \"draw\", \"limit\", \"find\"]"))
+        .unwrap()
+        .kinds[0];
+    assert!(kind.is_internal("new") && kind.is_internal("find") && !kind.is_internal("reset"));
+    assert!(error(&internal("[\"amount\"]")).contains("\"amount\""));
+    assert!(error(&internal("[\"find\", \"find\"]")).contains("\"find\""));
+    // Without shapes there is no `draw`.
+    let kind = with(
+        TRIAL,
+        "shapes = [\"clear\", \"dot\", \"panel\", \"sign\"]",
+        "",
+    );
+    let kind = with(&kind, "parts = true", "parts = true\ninternal = [\"draw\"]");
+    assert!(error(&kind).contains("\"draw\""));
+}
+
+#[test]
+fn an_application_does_not_see_what_is_internal() {
+    let text = with(
+        TRIAL,
+        "parts = true",
+        "parts = true\ninternal = [\"new\", \"draw\", \"limit\", \"find\"]",
+    );
+    let rust = made(&text, "src/generated.rs");
+    for one in [
+        "fn stepper(",
+        "fn find(",
+        "fn on_limit(",
+        "fn draw(",
+        "struct StepperDrawing",
+    ] {
+        assert!(rust.contains(&format!("pub(crate) {one}")), "{one}");
+        assert!(!rust.contains(&format!("pub {one}")), "{one}");
+    }
+    let go = made(&text, "go/generated.go");
+    for one in [
+        "func newStepper(",
+        ") find(",
+        ") onLimit(",
+        ") draw(",
+        "type stepperDrawing",
+    ] {
+        assert!(go.contains(one), "{one}");
+    }
+    let python = made(&text, "python/src/nativane_extension_test/_generated.py");
+    for one in ["def find_(", "def on_limit_(", "def draw_("] {
+        assert!(python.contains(one), "{one}");
+    }
+    let (all, _) = python.split_once("]").unwrap();
+    assert!(
+        all.contains("\"Stepper\"") && !all.contains("\"stepper\"") && !all.contains("Drawing\"")
+    );
+    let cpp = made(&text, "include/nativane_extension_test.hpp");
+    let (seen, hidden) = cpp.split_once("friend struct stepper_internals;").unwrap();
+    assert!(
+        !seen.contains("> find(") && hidden.contains("> find("),
+        "{hidden}"
+    );
+    assert!(hidden.contains("#include \"nativane_extension_test_by_hand.hpp\""));
+    let page = made(&text, "skills/nativane-extension-test/SKILL.md");
+    assert!(page.contains("](making.md)"));
+    assert!(
+        !page.contains("find(")
+            && !page.contains("StepperDrawing")
+            && !page.contains("stepper(ui)")
+    );
+    // The example has the first event that an application sees.
+    let text = with(
+        TRIAL,
+        "parts = true",
+        "parts = true\ninternal = [\"change\"]",
+    );
+    let page = made(&text, "skills/nativane-extension-test/SKILL.md");
+    assert!(
+        page.contains("stepper(ui)") && page.contains(".on_wraps_change("),
+        "{page}"
+    );
+    assert!(
+        !page.contains("on_change(") && !page.contains("OnChange("),
+        "{page}"
+    );
+}
+
+#[test]
+fn a_shape_or_a_result_has_no_name_that_is_in_the_way() {
+    let shape = |name: &str| {
+        error(&with(
+            TRIAL,
+            "name = \"panel\"",
+            &format!("name = \"{name}\""),
+        ))
+    };
+    assert!(shape("box").contains("a word of Rust"));
+    assert!(shape("std").contains("C++"));
+    let field = error(&with(TRIAL, "name = \"is_round\"", "name = \"len\""));
+    assert!(
+        field.contains("field \"len\"") && field.contains("Go"),
+        "{field}"
+    );
+    let result = error(&with(
+        TRIAL,
+        "name = \"at\", type = \"f64\"",
+        "name = \"text\", type = \"f64\"",
+    ));
+    assert!(result.contains("no parameter of the call"), "{result}");
+    let kind = with(TRIAL, "name = \"Tone\"", "name = \"StepperDrawing\"");
+    let kind = kind.replace("type = \"Tone\"", "type = \"StepperDrawing\"");
+    assert!(
+        error(&kind).contains("for its drawings"),
+        "{}",
+        error(&kind)
+    );
+}
+
+#[test]
+fn the_canvas_can_be_generated() {
+    let files = Extension::parse(CANVAS).unwrap().files().unwrap();
+    assert!(files.iter().any(|(path, _)| path == "src/generated.rs"));
+}
+
+#[test]
+fn a_call_with_one_result_returns_it_without_braces_in_cpp() {
+    let cpp = made(TRIAL, "include/nativane_extension_test.hpp");
+    // Clang refuses braces around a single number with -Werror.
+    assert!(cpp.contains("return shapes_;"), "{cpp}");
+    assert!(cpp.contains("return {at_, is_last_ != 0};"), "{cpp}");
 }

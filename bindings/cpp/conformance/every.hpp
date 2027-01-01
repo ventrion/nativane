@@ -66,6 +66,8 @@ inline void every(nativane::ui ui)
         .child(ui.menu().id("menu_enabled")
         .enabled(false))
         .child(all);
+    const auto referred = ui.column().id("referred");
+    all.child(referred);
     all.child(ui.column().id("column")
         .accessible_label("accessible_label of Column é🙂")
         .accessible_description("accessible_description of Column é🙂")
@@ -171,7 +173,9 @@ inline void every(nativane::ui ui)
         .align_self(nativane::align_self::start)
         .column_span(23)
         .text("text of Label é🙂")
-        .wrap(false));
+        .wrap(false)
+        .style(nativane::text_style::heading)
+        .names(referred));
     all.child(ui.button().id("button")
         .accessible_label("accessible_label of Button é🙂")
         .accessible_description("accessible_description of Button é🙂")
@@ -266,10 +270,10 @@ inline void every(nativane::ui ui)
         .shrink(14)
         .align_self(nativane::align_self::start)
         .column_span(23)
-        .value(34)
-        .minimum(35)
-        .maximum(36)
-        .step(37)
+        .value(36)
+        .minimum(37)
+        .maximum(38)
+        .step(39)
         .on_change([=](double value) { log.event("slider", "change", value); }));
     all.child(ui.progress_bar().id("progress_bar")
         .accessible_label("accessible_label of ProgressBar é🙂")
@@ -284,8 +288,8 @@ inline void every(nativane::ui ui)
         .shrink(14)
         .align_self(nativane::align_self::start)
         .column_span(23)
-        .value(34)
-        .maximum(36)
+        .value(36)
+        .maximum(38)
         .indeterminate(true));
     all.child(ui.image().id("image")
         .accessible_label("accessible_label of Image é🙂")
@@ -405,7 +409,7 @@ inline void every(nativane::ui ui)
         .shrink(14)
         .align_self(nativane::align_self::start)
         .column_span(23)
-        .row_height(142)
+        .row_height(144)
         .records(
             ui.records(std::vector<std::string>{"a", "b"}, [](const std::string& key) { return key; }),
             [=](const nativane::signal<std::string>& key) { return ui.label().text(key); }));
@@ -551,6 +555,13 @@ inline void every(nativane::ui ui)
         .axis(nativane::scroll_axis::vertical));
     all.child(ui.scroll_view().id("axis_horizontal")
         .axis(nativane::scroll_axis::horizontal));
+    all.child(ui.label().id("style_body")
+        .style(nativane::text_style::heading)
+        .style(nativane::text_style::body));
+    all.child(ui.label().id("style_heading")
+        .style(nativane::text_style::heading));
+    all.child(ui.label().id("style_title")
+        .style(nativane::text_style::title));
     all.child(ui.image().id("fit_contain")
         .fit(nativane::image_fit::cover)
         .fit(nativane::image_fit::contain));

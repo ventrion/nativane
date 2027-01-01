@@ -3,7 +3,7 @@
 
 The API of Nativane for applications in Python, on Linux with GTK4, and on Windows and macOS with their own controls. [SKILL.md](../SKILL.md) has what holds for every language: the layout rules, and how to look at and operate a running application. `nativane skill install` puts this skill into your project; `cargo install --locked nativane-cli` installs the command.
 
-Contents: [Install it](#install-it), [A whole application](#a-whole-application), [How it works](#how-it-works), [States and signals](#states-and-signals), [Rows that come and go](#rows-that-come-and-go), [Many records](#many-records), [Other threads](#other-threads), [Errors](#errors), [Quitting](#quitting), [Widgets of the platform](#widgets-of-the-platform), [Node kinds](#node-kinds), [Shared properties](#shared-properties), [Other methods](#other-methods), [Enums](#enums).
+Contents: [Install it](#install-it), [A whole application](#a-whole-application), [How it works](#how-it-works), [States and signals](#states-and-signals), [Rows that come and go](#rows-that-come-and-go), [Many records](#many-records), [Other threads](#other-threads), [Errors](#errors), [Quitting](#quitting), [Widgets of the platform](#widgets-of-the-platform), [In an application that you have](#in-an-application-that-you-have), [Node kinds](#node-kinds), [Shared properties](#shared-properties), [Other methods](#other-methods), [Enums](#enums).
 
 ## Install it
 
@@ -11,7 +11,7 @@ Contents: [Install it](#install-it), [A whole application](#a-whole-application)
 pip install nativane
 ```
 
-The wheel brings the library along. It needs Python 3.11 or later and no other package; on Linux also GTK 4.14 or later and glibc 2.39 or later, as in Ubuntu 24.04, Debian 13 and Fedora 40. On Windows it is for x86_64, on macOS for both processors. This is an alpha: a new version may break an application, so name the exact version in its requirements, `nativane==0.1.0`.
+The wheel brings the library along. It needs Python 3.11 or later and no other package; on Linux also GTK 4.14 or later and glibc 2.39 or later, as in Ubuntu 24.04, Debian 13 and Fedora 40. On Windows it is for x86_64, on macOS for both processors. This is an alpha: a new version may break an application, so name the exact version in its requirements, `nativane==0.2.0`.
 
 Start the application, here with the inspection switched on, which the library has by default:
 
@@ -410,7 +410,7 @@ quit_ = ui.button().text("Quit").on_click(ui.quit)
 
 ## Widgets of the platform
 
-What no kind of node offers, such as a drawing or a video, is a widget of the platform in a `NativeHost`. Before you write a control that draws itself, read [A control of your own](own-control-python.md): it has the code for each platform, with keys, focus, a name for screen readers, dark colours and animation. [Show 3D](https://github.com/ventrion/nativane/blob/main/docs/guides/3d.md) has the graphics card draw, with OpenGL, Direct3D or Metal.
+For a chart, a rating or a diagram with parts that the user chooses, take [the canvas](https://nativane.dev/docs/canvas/), the extension `nativane-canvas`. What else no kind of node offers, such as a video, is a widget of the platform in a `NativeHost`. Before you write a control that draws itself, read [A control of your own](own-control-python.md): it has the code for each platform, with keys, focus, a name for screen readers, dark colours and animation. [Show 3D](https://github.com/ventrion/nativane/blob/main/docs/guides/3d.md) has the graphics card draw, with OpenGL, Direct3D or Metal.
 
 On Linux it is one of GTK, made with PyGObject. Import `Gtk` from `nativane.gtk`, which asks for the right version. The example is under [NativeHost](#nativehost). A widget that a library in C has made is given by its address in a `ctypes.c_void_p`; a wrong address ends the program.
 
@@ -426,6 +426,71 @@ host = ui.native_host().accessible_label("Calendar").content(calendar)
 An `HWND` of any other origin is a child window of the thread of the application whose parent is `HWND_MESSAGE`. It belongs to the application, which destroys it once the host has let it go. What a control tells its parent, such as `WM_NOTIFY`, comes back to the control with `OCM__BASE` added to the number of the message, where a procedure set with `SetWindowSubclass` gets it.
 
 On macOS it is a view of AppKit, made with PyObjC (`pyobjc-framework-Cocoa`): `ui.native_host().content(NSDatePicker.alloc().init())`, after `from AppKit import NSDatePicker`. Any `NSView` that is in no other view will do, and the host keeps it. Its natural size is what AppKit knows of it, and otherwise the size that it has when it comes, so a view that only draws is made with a frame, or the node gets a width and a height. A view from elsewhere is given by its address in a `ctypes.c_void_p`; a wrong address ends the program.
+
+## In an application that you have
+
+A program with windows and a loop of its own takes one page or panel from Nativane: `start` in place of `run` builds the interface and returns, and the `widget` function of the platform's module gives what shows a Window, to put where any widget of the platform goes. With GTK4 it is a widget of PyGObject:
+
+```python
+def add_appearance(pages: Gtk.Stack) -> Running:
+    """Adds the page that Nativane shows."""
+
+    def build(ui: Ui) -> None:
+        widget = gtk.widget(appearance(ui))
+        pages.add_titled(widget, "appearance", "Appearance")
+
+    return App("dev.nativane.Embedded").start(build)
+```
+
+`start` returns a `Running`, with `quit`, which ends the page. It is also a context manager, whose end quits. Unlike in C++, letting go of it ends nothing: the page also ends with the window around it, and `on_closed` runs in both cases. A program that ends its loop itself calls `quit` before. Errors of the interface are raised by `start`, as by `run`.
+
+You get no reference to the widget beyond the variable: Nativane keeps it until it is put into a container, and then that does. **A variable that still holds the widget, or a container or window that it is in, keeps the page open** when the window around it is destroyed. The widget asks for the size of its content, and has the background and the fonts of its place; Tab goes in and out. Dialogs open over the window around it. Menus of the Window are not shown, but context menus are.
+
+On Windows it is the number of an `HWND`, from `nativane.win32`, here with ctypes. The program gives it its place, and asks `win32.sizes` what the content needs, as Windows asks no window for its size:
+
+```python
+def add_appearance(self) -> Running:
+    """Adds the page that Nativane shows."""
+
+    def build(ui: Ui) -> None:
+        self.page = win32.widget(appearance(ui))
+        SetParent(self.page, self.window)
+
+    return App("dev.nativane.Embedded").start(build)
+
+def arrange(self) -> None:
+    """Gives the list its place, and the pages theirs: in ``WM_SIZE``, and in a
+    ``WM_NOTIFY`` with ``win32.SIZE_CHANGED``, when the page needs another size than
+    before."""
+    area = wintypes.RECT()
+    GetClientRect(self.window, ctypes.byref(area))
+    side = 160 * GetDpiForWindow(self.window) // 96
+    MoveWindow(self.list, 0, 0, side, area.bottom, True)
+    # What does not fit is cut off, so the page is never lower than it has to be.
+    width = area.right - side
+    height = max(area.bottom, win32.sizes(self.page, width).least_height)
+    for one in (self.general, self.page):
+        MoveWindow(one, side, 0, width, height, True)
+```
+
+The page closes with the window around it, or with `DestroyWindow`. Tab goes in and out if the loop calls `IsDialogMessage` for the window around. Start the application with the awareness of the scale that the window around was made with, or `SetParent` fails.
+
+On macOS it is an `NSView` of PyObjC, from `nativane.appkit`, for constraints or a frame:
+
+```python
+def add_appearance(content: Any, side: Any, pages: list[Any]) -> Running:
+    """Adds the page that Nativane shows, to the right of the list."""
+
+    def build(ui: Ui) -> None:
+        view = appkit.widget(appearance(ui))
+        content.addSubview_(view)
+        arrange(content, side, view)
+        pages.append(view)
+
+    return App("dev.nativane.Embedded").start(build)
+```
+
+With constraints the page is as high as its width needs, and the window gets no smaller than the page needs. A view in a tab of an `NSTabView` that was never selected has no superview yet, so the page does not end with the window around it. The page also closes when `NSApplication` terminates; a program that ends its loop with `stop` calls `quit` before. Without PyGObject and PyObjC, `widget` returns the address of the widget in a `ctypes.c_void_p`.
 
 ## Node kinds
 
@@ -696,14 +761,16 @@ Shared properties: [common](#shared-common), [control](#shared-control), [item](
 [Other methods](#other-methods): `child(node)`, `children([first, second])`, `insert(index, node)`, `clear()`, `scroll_into_view()`, `context_menu(menu)`, `remove_context_menu()`, `detach()`, `destroy()`.
 
 ```python
+name = ui.text_input()
 column = (
     ui.column()
     .padding(16)
     .gap(8)
     .align(Align.STRETCH)
     .justify(Justify.CENTER)
-    .child(ui.label().text("Name"))
-    .child(ui.text_input().accessible_label("Name"))
+    # The text of the Label is the name of the field, also for screen readers.
+    .child(ui.label().text("Name").names(name))
+    .child(name)
     # One node can leave the `align` of its container.
     .child(ui.button().text("Save").align_self(AlignSelf.END))
 )
@@ -761,16 +828,17 @@ Shared properties: [common](#shared-common), [control](#shared-control), [item](
 news = ui.state(False)
 # Cells are filled row by row. The column of the fields has `grow` and takes
 # the rest of the width, that of the labels is as wide as the widest.
+name, city = ui.text_input(), ui.text_input()
 form = (
     ui.grid()
     .columns(2)
     .gap(8)
     .padding(16)
     .align(Align.CENTER)
-    .child(ui.label().text("Name"))
-    .child(ui.text_input().accessible_label("Name").grow(1))
-    .child(ui.label().text("City"))
-    .child(ui.text_input().accessible_label("City").grow(1))
+    .child(ui.label().text("Name").names(name))
+    .child(name.grow(1))
+    .child(ui.label().text("City").names(city))
+    .child(city.grow(1))
     # Takes both columns of a row of its own, and makes neither wider.
     .child(
         ui.checkbox()
@@ -883,18 +951,24 @@ A piece of read-only text.
 
 Leave its height to the layout: what does not fit is cut off, and the inspection reports `text_clipped`. An empty Label is one line high and has no width. `wrap` is true by default.
 
+`style` makes it a heading, which screen readers find as one: `title` for that of a page, `heading` for that of a section. `names` takes the control beside it, or a container, whose name for screen readers is then the text of the Label, unless it has an `accessible_label`. A second Label for the same control is an error.
+
 `ui.label()` makes one, a `Label`. It has no children.
 
 | Property | Default | What it is |
 |---|---|---|
 | `text(text: str \| Signal[str])` | `""` | Text the node shows. |
 | `wrap(wrap: bool \| Signal[bool])` | `True` | Whether the text breaks into several lines when it does not fit. A TextArea without it scrolls sideways. |
+| `style(style: TextStyle \| Signal[TextStyle])` | `TextStyle.BODY` | Whether the text is a heading, for the eyes and for screen readers. |
+| `names(other: Child)` | none | The node that the text of the Label names for assistive technology, as if it were its `accessible_label`, which wins if there is one. |
 
 Shared properties: [common](#shared-common), [control](#shared-control), [item](#shared-item).
 
 [Other methods](#other-methods): `scroll_into_view()`, `context_menu(menu)`, `remove_context_menu()`, `detach()`, `destroy()`.
 
 ```python
+# The heading of a page, for the eyes and for screen readers.
+title = ui.label().text("Downloads").style(TextStyle.TITLE)
 files = ui.state(3)
 status = ui.label().id("status").text(files.map(lambda files: f"{files} files"))
 ```
@@ -935,7 +1009,7 @@ save = (
 
 A single-line text field.
 
-`on_change` gets the text that the user has made, and `on_submit` runs for Enter. A TextInput without a handler for `on_submit` leaves Enter to the primary button. It has no `text` of its own, so give it an `accessible_label`: a `placeholder` is not a name.
+`on_change` gets the text that the user has made, and `on_submit` runs for Enter. A TextInput without a handler for `on_submit` leaves Enter to the primary button. It has no `text` of its own, so have the Label beside it name it with `names`, or give it an `accessible_label`: a `placeholder` is not a name.
 
 `ui.text_input()` makes one, a `TextInput`. It has no children.
 
@@ -1102,7 +1176,7 @@ slider = (
 
 A bar that shows how far some work is.
 
-The part `value` / `maximum` of its bar is filled. With `indeterminate` it shows that something goes on, in the way of the platform, and ignores `value`. It takes no focus. It is 160 pixels wide where nothing else says so, and needs an `accessible_label`.
+The part `value` / `maximum` of its bar is filled. With `indeterminate` it shows that something goes on, in the way of the platform, and ignores `value`. It takes no focus. It is 160 pixels wide where nothing else says so, and needs a name: from a Label that `names` it, or its `accessible_label`.
 
 `ui.progress_bar()` makes one, a `ProgressBar`. It has no children.
 
@@ -1184,7 +1258,7 @@ format = (
 
 Shows several options one below the other, each with a radio button, of which the user chooses one.
 
-Take it for one of a few options, all in sight. What a Select says of `value`, of the options and of what the application sets holds for it too. `on_change` comes once for each choice of the user. It has no `text` of its own, so give it an `accessible_label`.
+Take it for one of a few options, all in sight. What a Select says of `value`, of the options and of what the application sets holds for it too. `on_change` comes once for each choice of the user. It has no `text` of its own, so have the Label beside it name it with `names`, or give it an `accessible_label`.
 
 `ui.radio_group()` makes one, a `RadioGroup`. It has no children.
 
@@ -1636,3 +1710,13 @@ How the picture of an Image lies in a frame of other proportions.
 | `ImageFit.CONTAIN` | All of it, as large as fits, in the middle. |
 | `ImageFit.COVER` | It fills the frame, and what sticks out of the middle is cut off. |
 | `ImageFit.FILL` | Stretched to the frame, out of its proportions. |
+
+### TextStyle
+
+What the text of a Label is: how it looks, and what screen readers say of it.
+
+| Value | What it means |
+|---|---|
+| `TextStyle.BODY` | A text like any other. |
+| `TextStyle.HEADING` | The heading of a section, of level 2. |
+| `TextStyle.TITLE` | The title of a page, a heading of level 1. |

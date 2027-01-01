@@ -3,7 +3,7 @@
 
 The API of Nativane for applications in C++20, on Linux with GTK4, and on Windows and macOS with their own controls. [SKILL.md](../SKILL.md) has what holds for every language: the layout rules, and how to look at and operate a running application. `nativane skill install` puts this skill into your project; `cargo install --locked nativane-cli` installs the command.
 
-Contents: [Build with it](#build-with-it), [A whole application](#a-whole-application), [How it works](#how-it-works), [States and signals](#states-and-signals), [Rows that come and go](#rows-that-come-and-go), [Many records](#many-records), [Other threads](#other-threads), [Errors](#errors), [Quitting](#quitting), [Widgets of the platform](#widgets-of-the-platform), [Node kinds](#node-kinds), [Shared properties](#shared-properties), [Other methods](#other-methods), [Enums](#enums).
+Contents: [Build with it](#build-with-it), [A whole application](#a-whole-application), [How it works](#how-it-works), [States and signals](#states-and-signals), [Rows that come and go](#rows-that-come-and-go), [Many records](#many-records), [Other threads](#other-threads), [Errors](#errors), [Quitting](#quitting), [Widgets of the platform](#widgets-of-the-platform), [In an application that you have](#in-an-application-that-you-have), [Node kinds](#node-kinds), [Shared properties](#shared-properties), [Other methods](#other-methods), [Enums](#enums).
 
 ## Build with it
 
@@ -31,26 +31,26 @@ Get the archive.
 On Linux, for an ARM processor with `aarch64` in place of `x86_64`:
 
 ```sh
-curl -L https://github.com/ventrion/nativane/releases/download/v0.1.0/nativane-0.1.0-linux-x86_64.tar.gz | tar xz
+curl -L https://github.com/ventrion/nativane/releases/download/v0.2.0/nativane-0.2.0-linux-x86_64.tar.gz | tar xz
 ```
 
 On macOS, for both processors:
 
 ```sh
-curl -L https://github.com/ventrion/nativane/releases/download/v0.1.0/nativane-0.1.0-macos-universal.tar.gz | tar xz
+curl -L https://github.com/ventrion/nativane/releases/download/v0.2.0/nativane-0.2.0-macos-universal.tar.gz | tar xz
 ```
 
 On Windows, in PowerShell:
 
 ```powershell
-curl.exe -LO https://github.com/ventrion/nativane/releases/download/v0.1.0/nativane-0.1.0-windows-x86_64.zip
-Expand-Archive nativane-0.1.0-windows-x86_64.zip .
+curl.exe -LO https://github.com/ventrion/nativane/releases/download/v0.2.0/nativane-0.2.0-windows-x86_64.zip
+Expand-Archive nativane-0.2.0-windows-x86_64.zip .
 ```
 
 Then build with it, on macOS and Windows with the name of the directory there. The archive for Linux needs glibc 2.39 or later, as in Ubuntu 24.04, Debian 13 and Fedora 40.
 
 ```sh
-cmake -B build -DCMAKE_PREFIX_PATH=$PWD/nativane-0.1.0-linux-x86_64
+cmake -B build -DCMAKE_PREFIX_PATH=$PWD/nativane-0.2.0-linux-x86_64
 cmake --build build
 ```
 
@@ -452,7 +452,7 @@ auto quit = ui.button().text("Quit").on_click([=] { ui.quit(); });
 
 ## Widgets of the platform
 
-What no kind of node offers, such as a drawing or a video, is a widget of the platform in a `native_host`. Before you write a control that draws itself, read [A control of your own](own-control-cpp.md): it has the code for each platform, with keys, focus, a name for screen readers, dark colours and animation. [Show 3D](https://github.com/ventrion/nativane/blob/main/docs/guides/3d.md) has the graphics card draw, with OpenGL, Direct3D or Metal.
+For a chart, a rating or a diagram with parts that the user chooses, take [the canvas](https://nativane.dev/docs/canvas/), the extension `nativane-canvas`. What else no kind of node offers, such as a video, is a widget of the platform in a `native_host`. Before you write a control that draws itself, read [A control of your own](own-control-cpp.md): it has the code for each platform, with keys, focus, a name for screen readers, dark colours and animation. [Show 3D](https://github.com/ventrion/nativane/blob/main/docs/guides/3d.md) has the graphics card draw, with OpenGL, Direct3D or Metal.
 
 On Linux it is one of GTK. Include `<nativane/gtk.hpp>`, find the component with `find_package(nativane REQUIRED COMPONENTS gtk)` and link `nativane::gtk`. `content` takes a `GtkWidget *`; with gtkmm, pass `widget.gobj()`. The example is under [NativeHost](#nativehost).
 
@@ -478,6 +478,72 @@ auto host = ui.native_host().accessible_label("Calendar").content(calendar);
 ```
 
 Any `NSView` that is in no other view will do. The host retains it, so compile with `-fobjc-arc` and there is nothing to release. Its natural size is what AppKit knows of it, and otherwise the size that it has when it comes, so a view that only draws is made with a frame, or the node gets a width and a height. Its target and action are Objective-C: a target that holds a `nativane::state` brings a value into the interface.
+
+## In an application that you have
+
+A program with windows and a loop of its own takes one page or panel from Nativane: `start` in place of `run` builds the interface and returns, and `widget` of a `window` goes where any widget of the platform goes. With GTK4 it is a `GtkWidget *`, from `<nativane/gtk.hpp>`:
+
+```cpp
+/// Adds the page that Nativane shows.
+nativane::running add_appearance(GtkStack* pages)
+{
+    return nativane::app("dev.nativane.Embedded").start([=](nativane::ui ui) {
+        auto window = appearance(ui);
+        gtk_stack_add_titled(pages, window.widget(), "appearance", "Appearance");
+    });
+}
+```
+
+`start` returns a `nativane::running`, which can be moved. **Its end ends the page**, so keep it for as long as the page is to be there, or call `detach`. The page also ends with the window around it: `on_closed` runs in both cases. A program that ends its loop itself calls `quit` before, or lets go of the handle. If the interface could not be built, the handle is empty, and the error is on stderr, or in the `run_error` that `start` was given.
+
+You get no reference to the widget: it is held by the container that you put it into. If you keep one, the page stays when its window goes. The widget asks for the size of its content, and has the background and the fonts of its place; Tab goes in and out. Dialogs open over the window around it. Menus of the `window` are not shown, but context menus are.
+
+On Windows it is an `HWND` for `SetParent`, from `<nativane/win32.hpp>`. The program gives it its place, and asks `nativane::win32::sizes` what the content needs, as Windows asks no window for its size:
+
+```cpp
+/// Adds the page that Nativane shows.
+nativane::running add_appearance(HWND window)
+{
+    return nativane::app("dev.nativane.Embedded").start([=](nativane::ui ui) {
+        page = appearance(ui).widget();
+        SetParent(page, window);
+    });
+}
+
+/// Gives the list its place, and the pages theirs: in `WM_SIZE`, and in a `WM_NOTIFY` with
+/// `NVA_WIN32_SIZE_CHANGED`, when the page needs another size than before.
+void arrange(HWND window)
+{
+    RECT area{};
+    GetClientRect(window, &area);
+    const int side = 160 * static_cast<int>(GetDpiForWindow(window)) / 96;
+    MoveWindow(list, 0, 0, side, area.bottom, TRUE);
+    // What does not fit is cut off, so the page is never lower than it has to be.
+    const int width = area.right - side;
+    const int height =
+        std::max<int>(area.bottom, nativane::win32::sizes(page, width).least_height);
+    for (const HWND one : {general, page})
+        MoveWindow(one, side, 0, width, height, TRUE);
+}
+```
+
+A window has no references: the page closes with the window around it, or with `DestroyWindow`. Tab goes in and out if the loop calls `IsDialogMessage` for the window around, and has the page at its place in the Z order, which is the first after `SetParent`; without that call it goes around in the page. The background is the colour with which the window around erases its own, and where that is dark the page is, too. The font is that of the user. Call `start` with the awareness of the scale that the window around was made with, or `SetParent` fails.
+
+On macOS it is an `NSView *`, from `<nativane/appkit.hpp>`, for constraints or a frame, here in Objective-C++:
+
+```objc++
+/// Adds the page that Nativane shows, to the right of the list.
+nativane::running add_appearance(NSView* content, NSView* list)
+{
+    return nativane::app("dev.nativane.Embedded").start([=](nativane::ui ui) {
+        NSView* const view = appearance(ui).widget();
+        [content addSubview:view];
+        arrange(content, list, view);
+    });
+}
+```
+
+With constraints the page is as high as its width needs, and the window gets no smaller than the page needs. With frames the program asks `intrinsicContentSize`. Tab goes in and out by `nextKeyView`, or by the places if the window finds its order itself. The page also closes when `NSApplication` terminates; a program that ends its loop with `stop` calls `quit` before. Dialogs are sheets, of which a window shows one at a time. Create your own subclass of `NSApplication`, if you have one, before you call `start`.
 
 ## Node kinds
 
@@ -729,13 +795,16 @@ Shared properties: [common](#shared-common), [control](#shared-control), [item](
 [Other methods](#other-methods): `child(node)`, `children({first, second})`, `insert(index, node)`, `clear()`, `scroll_into_view()`, `context_menu(menu)`, `remove_context_menu()`, `detach()`, `destroy()`.
 
 ```cpp
+auto name = ui.text_input();
 auto column = ui.column()
                   .padding(16)
                   .gap(8)
                   .align(nativane::align::stretch)
                   .justify(nativane::justify::center)
-                  .child(ui.label().text("Name"))
-                  .child(ui.text_input().accessible_label("Name"))
+                  // The text of the label is the name of the field, also for
+                  // screen readers.
+                  .child(ui.label().text("Name").names(name))
+                  .child(name)
                   // One node can leave the `align` of its container.
                   .child(ui.button().text("Save").align_self(nativane::align_self::end));
 ```
@@ -790,15 +859,16 @@ Shared properties: [common](#shared-common), [control](#shared-control), [item](
 auto news = ui.state(false);
 // Cells are filled row by row. The column of the fields has `grow` and takes
 // the rest of the width, that of the labels is as wide as the widest.
+auto name = ui.text_input(), city = ui.text_input();
 auto form = ui.grid()
                 .columns(2)
                 .gap(8)
                 .padding(16)
                 .align(nativane::align::center)
-                .child(ui.label().text("Name"))
-                .child(ui.text_input().accessible_label("Name").grow(1))
-                .child(ui.label().text("City"))
-                .child(ui.text_input().accessible_label("City").grow(1))
+                .child(ui.label().text("Name").names(name))
+                .child(name.grow(1))
+                .child(ui.label().text("City").names(city))
+                .child(city.grow(1))
                 // Takes both columns of a row of its own, and makes neither wider.
                 .child(ui.checkbox()
                            .text("Send me news")
@@ -904,18 +974,24 @@ A piece of read-only text.
 
 Leave its height to the layout: what does not fit is cut off, and the inspection reports `text_clipped`. An empty Label is one line high and has no width. `wrap` is true by default.
 
+`style` makes it a heading, which screen readers find as one: `title` for that of a page, `heading` for that of a section. `names` takes the control beside it, or a container, whose name for screen readers is then the text of the Label, unless it has an `accessible_label`. A second Label for the same control is an error.
+
 `ui.label()` makes one, a `nativane::label`. It has no children.
 
 | Property | Default | What it is |
 |---|---|---|
 | `text(const property<std::string>& text)` | `""` | Text the node shows. |
 | `wrap(const property<bool>& wrap)` | `true` | Whether the text breaks into several lines when it does not fit. A TextArea without it scrolls sideways. |
+| `style(const property<nativane::text_style>& style)` | `text_style::body` | Whether the text is a heading, for the eyes and for screen readers. |
+| `names(const child& other)` | none | The node that the text of the Label names for assistive technology, as if it were its `accessible_label`, which wins if there is one. |
 
 Shared properties: [common](#shared-common), [control](#shared-control), [item](#shared-item).
 
 [Other methods](#other-methods): `scroll_into_view()`, `context_menu(menu)`, `remove_context_menu()`, `detach()`, `destroy()`.
 
 ```cpp
+// The heading of a page, for the eyes and for screen readers.
+auto title = ui.label().text("Downloads").style(nativane::text_style::title);
 auto files = ui.state(3);
 auto status = ui.label().id("status").text(
     files.map([](int count) { return std::to_string(count) + " files"; }));
@@ -955,7 +1031,7 @@ auto save = ui.button()
 
 A single-line text field.
 
-`on_change` gets the text that the user has made, and `on_submit` runs for Enter. A TextInput without a handler for `on_submit` leaves Enter to the primary button. It has no `text` of its own, so give it an `accessible_label`: a `placeholder` is not a name.
+`on_change` gets the text that the user has made, and `on_submit` runs for Enter. A TextInput without a handler for `on_submit` leaves Enter to the primary button. It has no `text` of its own, so have the Label beside it name it with `names`, or give it an `accessible_label`: a `placeholder` is not a name.
 
 `ui.text_input()` makes one, a `nativane::text_input`. It has no children.
 
@@ -1117,7 +1193,7 @@ auto slider = ui.slider()
 
 A bar that shows how far some work is.
 
-The part `value` / `maximum` of its bar is filled. With `indeterminate` it shows that something goes on, in the way of the platform, and ignores `value`. It takes no focus. It is 160 pixels wide where nothing else says so, and needs an `accessible_label`.
+The part `value` / `maximum` of its bar is filled. With `indeterminate` it shows that something goes on, in the way of the platform, and ignores `value`. It takes no focus. It is 160 pixels wide where nothing else says so, and needs a name: from a Label that `names` it, or its `accessible_label`.
 
 `ui.progress_bar()` makes one, a `nativane::progress_bar`. It has no children.
 
@@ -1192,7 +1268,7 @@ auto format = ui.select()
 
 Shows several options one below the other, each with a radio button, of which the user chooses one.
 
-Take it for one of a few options, all in sight. What a Select says of `value`, of the options and of what the application sets holds for it too. `on_change` comes once for each choice of the user. It has no `text` of its own, so give it an `accessible_label`.
+Take it for one of a few options, all in sight. What a Select says of `value`, of the options and of what the application sets holds for it too. `on_change` comes once for each choice of the user. It has no `text` of its own, so have the Label beside it name it with `names`, or give it an `accessible_label`.
 
 `ui.radio_group()` makes one, a `nativane::radio_group`. It has no children.
 
@@ -1633,3 +1709,13 @@ How the picture of an Image lies in a frame of other proportions.
 | `nativane::image_fit::contain` | All of it, as large as fits, in the middle. |
 | `nativane::image_fit::cover` | It fills the frame, and what sticks out of the middle is cut off. |
 | `nativane::image_fit::fill` | Stretched to the frame, out of its proportions. |
+
+### TextStyle
+
+What the text of a Label is: how it looks, and what screen readers say of it.
+
+| Value | What it means |
+|---|---|
+| `nativane::text_style::body` | A text like any other. |
+| `nativane::text_style::heading` | The heading of a section, of level 2. |
+| `nativane::text_style::title` | The title of a page, a heading of level 1. |

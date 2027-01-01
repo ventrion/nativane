@@ -3,13 +3,13 @@
 use std::cell::RefCell;
 use std::rc::Rc;
 
-use nativane_core::{Action, EventKind, NodeId, PropertyId, Value, WidgetKind};
+use nativane_core::{Action, EventKind, NodeId, PropertyId, TextStyle, Value, WidgetKind};
 use nativane_win32::windows::Win32::System::Com::{CLSCTX_INPROC_SERVER, CoCreateInstance};
 use nativane_win32::windows::Win32::UI::Accessibility::{
-    CUIAutomation8, IUIAutomation, IUIAutomationElement6, IUIAutomationTogglePattern,
-    IUIAutomationValuePattern, ToggleState_Off, ToggleState_On, UIA_ButtonControlTypeId,
-    UIA_CheckBoxControlTypeId, UIA_EditControlTypeId, UIA_TextControlTypeId, UIA_TogglePatternId,
-    UIA_ValuePatternId,
+    CUIAutomation8, IUIAutomation, IUIAutomationElement6, IUIAutomationElement8,
+    IUIAutomationTogglePattern, IUIAutomationValuePattern, ToggleState_Off, ToggleState_On,
+    UIA_ButtonControlTypeId, UIA_CheckBoxControlTypeId, UIA_EditControlTypeId,
+    UIA_TextControlTypeId, UIA_TogglePatternId, UIA_ValuePatternId,
 };
 use nativane_win32::windows::Win32::UI::Input::KeyboardAndMouse::{
     GetFocus, VIRTUAL_KEY, VK_DOWN, VK_LEFT, VK_RETURN, VK_SHIFT, VK_SPACE, VK_TAB,
@@ -17,6 +17,8 @@ use nativane_win32::windows::Win32::UI::Input::KeyboardAndMouse::{
 use nativane_win32::windows::Win32::UI::WindowsAndMessaging as wm;
 use nativane_win32::windows::core::Interface;
 
+use crate::layout::rescale;
+use crate::slider::with_a_tool;
 use crate::support::{Ui, handled, send};
 use crate::user::{bring_to_front, click, press};
 
@@ -275,6 +277,144 @@ fn ui_automation_knows_and_operates_the_controls() {
         assert_eq!(toggle.CurrentToggleState().unwrap(), ToggleState_On);
     }
     assert_eq!(find(host).1, "Preview");
+}
+
+/// What UI Automation says of the level of a heading. What is none has another number.
+fn heading_level(automation: &IUIAutomation, ui: &Ui, node: NodeId) -> i32 {
+    // SAFETY: calls of an interface that is there.
+    unsafe {
+        let element = automation.ElementFromHandle(ui.handle(node)).unwrap();
+        assert_eq!(element.CurrentControlType().unwrap(), UIA_TextControlTypeId);
+        let element: IUIAutomationElement8 = element.cast().unwrap();
+        element.CurrentHeadingLevel().unwrap().0
+    }
+}
+
+#[test]
+fn ui_automation_has_the_name_that_a_label_gives_the_control_beside_it() {
+    let ui = Ui::new();
+    let pairs = [
+        WidgetKind::TextInput,
+        WidgetKind::TextArea,
+        WidgetKind::Select,
+        WidgetKind::Slider,
+        WidgetKind::ProgressBar,
+        WidgetKind::RadioGroup,
+        WidgetKind::Checkbox,
+        WidgetKind::Toggle,
+        WidgetKind::Button,
+    ]
+    .map(|kind| {
+        let label = ui.text(WidgetKind::Label, "City & country");
+        let node = match kind.has_property(PropertyId::Text) {
+            true => ui.text(kind, "own"),
+            false => ui.node(kind, &[]),
+        };
+        ui.set(label, PropertyId::Names, node);
+        (kind, label, node)
+    });
+    // Windows itself names some controls by a text before them, so all the Labels come last.
+    let mut nodes: Vec<NodeId> = pairs.iter().map(|(_, _, node)| *node).collect();
+    nodes.extend(pairs.iter().map(|(_, label, _)| *label));
+    ui.window(&nodes);
+    ui.settle();
+    for (kind, label, node) in pairs {
+        let name = || {
+            with_a_tool(&ui, node, |_, element| {
+                // SAFETY: a call of an interface that is there.
+                String::from_utf16_lossy(&unsafe { element.CurrentName() }.unwrap())
+            })
+        };
+        assert_eq!(name(), "City & country", "{kind:?}");
+        ui.set(label, PropertyId::Text, "Town");
+        ui.settle();
+        assert_eq!(name(), "Town", "{kind:?}");
+        ui.set(node, PropertyId::AccessibleLabel, "Mine");
+        ui.settle();
+        assert_eq!(name(), "Mine", "{kind:?}");
+        ui.set(node, PropertyId::AccessibleLabel, "");
+        ui.settle();
+        assert_eq!(name(), "Town", "{kind:?}");
+        // A Label that says nothing, and one that is gone, leave the name of its own.
+        let without = |when: &str| match kind.has_property(PropertyId::Text) {
+            true => assert_eq!(name(), "own", "{kind:?} {when}"),
+            false => assert_ne!(name(), "Town", "{kind:?} {when}"),
+        };
+        ui.set(label, PropertyId::Text, "");
+        ui.settle();
+        without("empty");
+        ui.set(label, PropertyId::Text, "Town");
+        ui.settle();
+        assert_eq!(name(), "Town", "{kind:?}");
+        handled(ui.app.destroy(label));
+        ui.settle();
+        without("gone");
+    }
+}
+
+#[test]
+fn a_heading_has_the_font_and_the_level_of_one_also_when_its_style_changes() {
+    let ui = Ui::new();
+    let styles = [TextStyle::Body, TextStyle::Heading, TextStyle::Title];
+    // Heading 1 is 80051, by the documentation of Windows.
+    let levels = [80050, 80052, 80051];
+    let labels = styles.map(|style| {
+        let label = ui.text(WidgetKind::Label, "Sound and picture");
+        ui.set(label, PropertyId::Style, style);
+        label
+    });
+    let window = ui.window(&labels).0;
+    ui.settle();
+    // SAFETY: the class is that of the interface.
+    let automation: IUIAutomation =
+        unsafe { CoCreateInstance(&CUIAutomation8, None, CLSCTX_INPROC_SERVER) }.unwrap();
+    let level = |node| heading_level(&automation, &ui, node);
+    let size = |node| {
+        let frame = ui.observe(node).frame;
+        (frame.width, frame.height)
+    };
+    let sizes = labels.map(size);
+    assert_eq!(labels.map(level), levels);
+    assert!(sizes[1].0 > sizes[0].0, "{sizes:?}");
+    assert!(sizes[2].0 > sizes[1].0 * 1.2, "{sizes:?}");
+    assert!(sizes[2].1 > sizes[1].1 * 1.2, "{sizes:?}");
+    // All of it is drawn in the size that it was measured with.
+    for label in labels {
+        let picture = ui.picture(label);
+        let background = picture[0][picture[0].len() - 1];
+        let has_ink = |column: usize| picture.iter().any(|row| row[column] != background);
+        let last = (0..picture[0].len()).rfind(|column| has_ink(*column));
+        let last = last.unwrap();
+        assert!(
+            last + 6 > picture[0].len(),
+            "{last} of {}",
+            picture[0].len()
+        );
+    }
+
+    for (place, label) in labels.iter().enumerate() {
+        ui.set(*label, PropertyId::Style, styles[(place + 1) % 3]);
+    }
+    ui.settle();
+    let turned = |of: [(f64, f64); 3]| [of[1], of[2], of[0]];
+    assert_eq!(labels.map(size), turned(sizes));
+    assert_eq!(labels.map(level), [levels[1], levels[2], levels[0]]);
+    // On another scale, and drawn by the backend as it is disabled.
+    let before = labels.map(size);
+    ui.set(labels[1], PropertyId::Enabled, false);
+    rescale(&ui, window, 192);
+    ui.settle();
+    for (now, before) in labels.map(size).into_iter().zip(before) {
+        assert!((now.0 - before.0).abs() < before.0 / 10.0, "{now:?}");
+        assert!((now.1 - before.1).abs() <= 3.0, "{now:?}");
+    }
+    let lines = |node| {
+        let picture = ui.picture(node);
+        let inked = |row: &&Vec<[u8; 3]>| row.iter().any(|pixel| *pixel != row[row.len() - 1]);
+        picture.iter().filter(inked).count()
+    };
+    let (title, heading) = (lines(labels[1]), lines(labels[0]));
+    assert!(title * 5 > heading * 6, "{title} rows of ink for {heading}");
 }
 
 #[test]

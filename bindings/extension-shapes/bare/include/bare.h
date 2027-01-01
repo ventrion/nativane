@@ -5,9 +5,10 @@
  * A dial.
  *
  * What holds for every function: it is called on one thread, which is also where the
- * library calls its functions. A status is 0 or negative, and a call that fails changes
- * nothing. Texts are UTF-8 with their length in bytes, and only valid until the call
- * returns. The whole contract is section 11 of docs/architecture.md of Nativane.
+ * library calls its functions. A status is 0 or negative, or that of a property that
+ * keeps what it shows, and a call that fails changes nothing. Texts are UTF-8 with their
+ * length in bytes, and only valid until the call returns. The whole contract is section
+ * 11 of docs/architecture.md of Nativane.
  */
 #ifndef BARE_H
 #define BARE_H
@@ -43,6 +44,10 @@ extern "C" {
 #define BARE_ERROR_UNSUPPORTED (-11)
 /* It is not possible at this moment. */
 #define BARE_ERROR_STATE (-12)
+/* No error, but what a function that sets a property may return: the widget has understood
+ * the value and keeps what it shows, the other value that its last event for this
+ * property has told. */
+#define BARE_KEPT 1
 
 /* The one look. */
 typedef enum bare_only {

@@ -416,6 +416,25 @@ pub enum Op {
         /// Its Menu.
         menu: Option<NodeId>,
     },
+    /// The `names` of this Label is the node, or that of none is any more: `None` always
+    /// comes before another Label, and before the `Destroy` of the node or of the Label.
+    /// The same Label comes again when `gives_name` changes. The Label can be anywhere,
+    /// also hidden, in no window or in another one.
+    ///
+    /// The name itself comes as the `accessible_label` of the node, and again each time it
+    /// changes, so a backend may ignore this. It is for a platform that also knows which
+    /// text belongs to which control.
+    SetNamedBy {
+        /// The node.
+        node: NodeId,
+        /// The Label.
+        label: Option<NodeId>,
+        /// Whether the name comes from the Label. If not, the node has an
+        /// `accessible_label` of its own, or the Label says nothing: then assistive
+        /// technology must not be sent to the Label, but a click on it means the node as
+        /// before. False without a Label.
+        gives_name: bool,
+    },
     /// Move and size the control. Only with [`LayoutMode::Core`], and always
     /// in a batch of its own, with `SetMinSize`, that follows the changes the
     /// layout is based on.

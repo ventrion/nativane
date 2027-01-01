@@ -68,6 +68,7 @@ impl From<UsageError> for Failure {
             | UsageError::NotFocusable(_)
             | UsageError::NoContextMenu(_)
             | UsageError::NotAMenu(_)
+            | UsageError::WrongNode { .. }
             | UsageError::NotAHost(_)
             | UsageError::TakesNoRecords(_)
             | UsageError::NotASource(_)
@@ -88,6 +89,7 @@ impl From<UsageError> for Failure {
             | UsageError::IndexOutOfRange { .. }
             | UsageError::HasParent
             | UsageError::MenuInUse
+            | UsageError::AlreadyNamed(_)
             | UsageError::AlwaysRoot(_)
             | UsageError::NeverRoot(_)
             | UsageError::NeedsOwner(_)

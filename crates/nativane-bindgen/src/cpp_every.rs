@@ -4,7 +4,9 @@
 use std::fmt::Write as _;
 
 use crate::cpp::{HEADER, name};
-use crate::samples::{OWNER, PART, RECORD_KEYS, Sample, SampleEvent, SampleNode, WINDOW, every};
+use crate::samples::{
+    OWNER, PART, RECORD_KEYS, REFERRED, Sample, SampleEvent, SampleNode, WINDOW, every,
+};
 use crate::{Spec, Type};
 
 /// Generates `every.hpp` of the program.
@@ -23,6 +25,10 @@ pub fn generate(spec: &Spec) -> String {
             (false, true) if node.is_opened => writeln!(out, "    {made}\n        .open(owner);"),
             (false, true) if node.id == OWNER => writeln!(out, "    const auto owner = {made};"),
             (false, true) => writeln!(out, "    {made};"),
+            (false, false) if node.id == REFERRED => writeln!(
+                out,
+                "    const auto {REFERRED} = {made};\n    all.child({REFERRED});"
+            ),
             (false, false) => writeln!(out, "    all.child({made});"),
         };
     }
@@ -107,6 +113,7 @@ fn literal(value: &Sample) -> String {
             let all: Vec<_> = bytes.iter().map(|b| format!("std::byte{{{b}}}")).collect();
             format!("std::array{{{}}}", all.join(", "))
         }
+        Sample::Referred => REFERRED.into(),
         Sample::Auto => "nativane::length::auto_".into(),
         Sample::Insets([t, r, b, l]) => format!("nativane::insets{{{t}, {r}, {b}, {l}}}"),
         Sample::Enum(of, value) => format!("nativane::{}::{}", name(of), name(value)),

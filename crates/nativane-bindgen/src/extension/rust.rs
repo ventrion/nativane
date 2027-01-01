@@ -5,8 +5,9 @@ use std::fmt::Write as _;
 use std::io;
 
 use super::files::DO_NOT_EDIT;
+use super::shapes::{self, Spelling, Step};
 use super::text;
-use super::{Call, Extension, ExtensionKind, c_header};
+use super::{Call, DRAW, Extension, ExtensionKind, Field, NEW, ShapeType, c_header};
 use crate::rust::{pascal, rustfmt, snake};
 use crate::{KindEvent, Property, Type};
 
@@ -16,7 +17,7 @@ pub(super) fn generate(extension: &Extension) -> io::Result<String> {
         "// {}\n// {DO_NOT_EDIT}\n\n//! {}\n//!\n\
          //! The crate has a module `platform`, with a type for each kind that implements the\n\
          //! trait of the same name in [`library`].\n\n\
-         // Not every description needs all of them.\n#![allow(unused_imports)]\n\n",
+         // Not every description needs all of the imports, and how many fields a shape has is up to it.\n#![allow(unused_imports, clippy::too_many_arguments)]\n\n",
         extension.is_generated(),
         text::line(&extension.doc)
     );
@@ -91,8 +92,256 @@ fn payload(event: &KindEvent) -> Option<&Type> {
 
 /// The parameters of a call, with a comma before each.
 fn parameters(call: &Call) -> String {
-    let one = |p: &super::Field| format!(", {}: {}", p.name, taken(&p.ty));
+    let one = |p: &Field| format!(", {}: {}", p.name, taken(&p.ty));
     call.parameters.iter().map(one).collect()
+}
+
+/// The type of what a call returns: nothing, a value, or several.
+fn results(call: &Call) -> String {
+    let types: Vec<_> = call.returns.iter().map(|one| taken(&one.ty)).collect();
+    match types.as_slice() {
+        [one] => (*one).to_owned(),
+        _ => format!("({})", types.join(", ")),
+    }
+}
+
+/// `pub`, or for what only the package itself uses `pub(crate)`.
+fn visible(kind: &ExtensionKind, name: &str) -> &'static str {
+    match kind.is_internal(name) {
+        true => "pub(crate)",
+        false => "pub",
+    }
+}
+
+/// What reads the drawings, for all kinds.
+const READER: &str = r#"
+/// A colour for one look.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum ShapeColor {
+    /// `0xRRGGBBAA`.
+    Rgba(u32),
+    /// The number of a role, above zero.
+    Role(u32),
+}
+
+/// Reads the list of numbers and the text of a drawing, whoever has written them.
+struct ShapeReader<'a> {
+    numbers: &'a [f64],
+    text: &'a str,
+    /// How many shapes were begun, and the name of the last one.
+    count: usize,
+    shape: &'static str,
+}
+
+impl ShapeReader<'_> {
+    fn new<'a>(numbers: &'a [f64], text: &'a str) -> ShapeReader<'a> {
+        ShapeReader { numbers, text, count: 0, shape: "" }
+    }
+
+    fn wrong(&self, what: std::fmt::Arguments<'_>) -> Error {
+        let ShapeReader { count, shape, .. } = self;
+        Error::Value(format!("shape {count} of the drawing{shape}: {what}"))
+    }
+
+    /// The code of the next shape, unless that was the last one.
+    fn next(&mut self) -> Result<Option<i32>, Error> {
+        if self.numbers.is_empty() {
+            return match self.text.len() {
+                0 => Ok(None),
+                more => Err(Error::Value(format!("the text of the drawing has {more} bytes too many"))),
+            };
+        }
+        self.count += 1;
+        self.shape = "";
+        let [code] = self.take("code")?;
+        self.whole("code", code, f64::from(i32::MAX)).map(|code| Some(code as i32))
+    }
+
+    fn take<const N: usize>(&mut self, field: &str) -> Result<[f64; N], Error> {
+        let Some((found, rest)) = self.numbers.split_first_chunk::<N>() else {
+            return Err(self.wrong(format_args!("the list ends within `{field}`")));
+        };
+        if let Some(odd) = found.iter().find(|one| !one.is_finite()) {
+            return Err(self.wrong(format_args!("`{field}` has the number {odd}")));
+        }
+        self.numbers = rest;
+        Ok(*found)
+    }
+
+    /// A number that counts something, from 0 on.
+    fn whole(&self, field: &str, number: f64, most: f64) -> Result<u32, Error> {
+        match number.fract() == 0.0 && (0.0..=most).contains(&number) {
+            true => Ok(number as u32),
+            false => Err(self.wrong(format_args!("`{field}` cannot be {number}"))),
+        }
+    }
+
+    #[allow(dead_code)]
+    fn flag(&mut self, field: &str) -> Result<bool, Error> {
+        let [number] = self.take(field)?;
+        self.whole(field, number, 1.0).map(|number| number == 1)
+    }
+
+    #[allow(dead_code)]
+    fn code<T>(&mut self, field: &str, known: fn(i32) -> Option<T>) -> Result<T, Error> {
+        let [number] = self.take(field)?;
+        let is_whole = number.fract() == 0.0 && number.abs() <= f64::from(i32::MAX);
+        let value = is_whole.then(|| known(number as i32)).flatten();
+        value.ok_or_else(|| self.wrong(format_args!("`{field}` cannot be {number}")))
+    }
+
+    #[allow(dead_code)]
+    fn color(&mut self, field: &str) -> Result<[ShapeColor; 2], Error> {
+        let [light, dark] = self.take(field)?;
+        let one = |number: f64| match number < 0.0 {
+            true => self.whole(field, -number, f64::from(i32::MAX)).map(ShapeColor::Role),
+            false => self.whole(field, number, f64::from(u32::MAX)).map(ShapeColor::Rgba),
+        };
+        Ok([one(light)?, one(dark)?])
+    }
+
+    #[allow(dead_code)]
+    fn points(&mut self, field: &str) -> Result<Vec<[f64; 2]>, Error> {
+        let [count] = self.take(field)?;
+        let count = self.whole(field, count, f64::from(u32::MAX))? as usize;
+        // Before anything is kept for them, as the number may be anything.
+        if count > self.numbers.len() / 2 {
+            return Err(self.wrong(format_args!("the list ends within `{field}`")));
+        }
+        (0..count).map(|_| self.take(field)).collect()
+    }
+
+    #[allow(dead_code)]
+    fn text(&mut self, field: &str) -> Result<String, Error> {
+        let [len] = self.take(field)?;
+        let len = self.whole(field, len, f64::from(u32::MAX))? as usize;
+        let Some((found, rest)) = self.text.split_at_checked(len) else {
+            return Err(self.wrong(format_args!("the text has no {len} bytes for `{field}`")));
+        };
+        self.text = rest;
+        Ok(found.to_owned())
+    }
+}
+
+"#;
+
+/// The shapes of a kind, as its library gets them.
+fn shapes_of(out: &mut String, extension: &Extension, kind: &ExtensionKind) {
+    let name = &kind.name;
+    let _ = writeln!(
+        out,
+        "/// A shape of a drawing of a [`{name}`].\n#[derive(Clone, Debug, PartialEq)]\n\
+         pub enum {name}Shape {{"
+    );
+    let mut arms = String::new();
+    for shape in extension.kind_shapes(kind) {
+        let variant = pascal(&shape.name);
+        let doc = text::line(&shape.doc);
+        let mut fields = String::new();
+        let mut read = String::new();
+        for field in &shape.fields {
+            let own = &field.name;
+            let (ty, how) = match &field.ty {
+                ShapeType::Value(Type::Bool) => ("bool", format!("flag({own:?})?")),
+                ShapeType::Value(Type::Enum(of)) => {
+                    (of.as_str(), format!("code({own:?}, {of}::from_code)?"))
+                }
+                ShapeType::Value(_) => ("f64", format!("take::<1>({own:?})?[0]")),
+                ShapeType::Text => ("String", format!("text({own:?})?")),
+                ShapeType::Point => ("[f64; 2]", format!("take({own:?})?")),
+                ShapeType::Rect => ("[f64; 4]", format!("take({own:?})?")),
+                ShapeType::Points => ("Vec<[f64; 2]>", format!("points({own:?})?")),
+                ShapeType::Color => ("[ShapeColor; 2]", format!("color({own:?})?")),
+            };
+            let doc = text::line(&format!("{}{}", field.doc, shapes::note(&field.ty)));
+            let _ = writeln!(fields, "/// {doc}\n{own}: {ty},");
+            let _ = writeln!(read, "{own}: reader.{how},");
+        }
+        let (fields, read) = match fields.is_empty() {
+            true => (String::new(), String::new()),
+            false => (format!("{{ {fields} }}"), format!("{{ {read} }}")),
+        };
+        let _ = writeln!(out, "/// {doc}\n{variant} {fields},");
+        let _ = writeln!(
+            arms,
+            "Some({}) => {{ reader.shape = \" (`{}`)\"; {name}Shape::{variant} {read} }}",
+            shape.code, shape.name
+        );
+    }
+    let _ = write!(
+        out,
+        "}}\n\nimpl {name}Shape {{\n\
+         /// Reads a drawing, and refuses one that is not whole or has a shape that is unknown.\n\
+         pub fn read(numbers: &[f64], text: &str) -> Result<Vec<{name}Shape>, Error> {{\n\
+         let mut reader = ShapeReader::new(numbers, text);\nlet mut shapes = Vec::new();\nloop {{\n\
+         shapes.push(match reader.next()? {{\nNone => return Ok(shapes),\n{arms}\
+         Some(code) => return Err(reader.wrong(format_args!(\"no shape has the code {{code}}\"))),\n\
+         }});\n}}\n}}\n}}\n\n"
+    );
+}
+
+/// What writes a drawing of a kind.
+fn writer(out: &mut String, extension: &Extension, kind: &ExtensionKind) {
+    let name = format!("{}Drawing", kind.name);
+    let visible = visible(kind, DRAW);
+    let _ = write!(
+        out,
+        "/// A drawing of a [`{}`]: each method adds a shape on top of those before.\n\
+         #[derive(Clone, Debug, Default)]\n{visible} struct {name} {{\nnumbers: Vec<f64>,\n\
+         text: String,\n}}\n\nimpl {name} {{\n",
+        kind.name
+    );
+    let spelling = Spelling {
+        flag: |of| format!("f64::from(u8::from({of}))"),
+        code: |of| format!("f64::from({of}.code())"),
+        text_len: |of| format!("{of}.len() as f64"),
+        points_len: |of| format!("{of}.len() as f64"),
+        item: |of, at| format!("{of}[{at}]"),
+    };
+    for shape in extension.kind_shapes(kind) {
+        let mut parameters = String::new();
+        for field in &shape.fields {
+            let ty = match &field.ty {
+                ShapeType::Value(ty) => taken(ty),
+                ShapeType::Text => "&str",
+                ShapeType::Point | ShapeType::Color => "[f64; 2]",
+                ShapeType::Rect => "[f64; 4]",
+                ShapeType::Points => "&[[f64; 2]]",
+            };
+            let _ = write!(parameters, ", {}: {ty}", field.name);
+        }
+        let mut body = String::new();
+        for step in shapes::steps(shape, str::to_owned, &spelling) {
+            let _ = match step {
+                Step::Numbers(all) => {
+                    // The code is a whole number.
+                    let all = all.into_iter().map(|n| match n.parse::<i32>() {
+                        Ok(code) => format!("{code}.0"),
+                        Err(_) => n,
+                    });
+                    let all = all.collect::<Vec<_>>().join(", ");
+                    writeln!(body, "self.numbers.extend([{all}]);")
+                }
+                Step::Points(of) => {
+                    writeln!(body, "self.numbers.extend_from_slice({of}.as_flattened());")
+                }
+                Step::Text(of) => writeln!(body, "self.text.push_str({of});"),
+            };
+        }
+        let _ = write!(
+            out,
+            "{}{visible} fn {}(&mut self{parameters}) -> &mut {name} {{\n{body}self\n}}\n\n",
+            text::shape(shape, "///", text::line),
+            shape.name
+        );
+    }
+    out.push_str("}\n\n");
+}
+
+/// Whether a method of the library may say that a widget keeps what it shows.
+fn keeps(extension: &Extension) -> bool {
+    let mut kinds = extension.kinds.iter();
+    kinds.any(|kind| extension.kind_properties(kind).any(|one| one.keeps))
 }
 
 fn library(extension: &Extension) -> String {
@@ -117,6 +366,15 @@ fn library(extension: &Extension) -> String {
          | Error::Unsupported(text) | Error::Internal(text)) = self;\nf.write_str(text)\n}\n}\n\n\
          impl std::error::Error for Error {}\n\n",
     );
+    if keeps(extension) {
+        out.push_str(
+            "/// What a widget has done with a value of a property that it has understood.\n\
+             #[derive(Clone, Copy, Debug, Eq, PartialEq)]\npub enum Given {\n\
+             /// It has the value now.\nTaken,\n\
+             /// It keeps what it shows, the other value that its last event for this property\n\
+             /// has told, and which an agent goes on to read.\nKept,\n}\n\n",
+        );
+    }
     if extension.kinds.iter().any(|kind| kind.parts) {
         out.push_str(
             "/// A part of a widget, for an agent. The frame is in logical pixels from the top\n\
@@ -128,7 +386,13 @@ fn library(extension: &Extension) -> String {
              /// Its width.\npub width: f64,\n/// Its height.\npub height: f64,\n}\n\n",
         );
     }
+    if extension.kinds.iter().any(ExtensionKind::draws) {
+        out.push_str(READER);
+    }
     for kind in &extension.kinds {
+        if kind.draws() {
+            shapes_of(&mut out, extension, kind);
+        }
         let _ = write!(
             out,
             "/// {}\npub trait {}: Sized + 'static {{\n\
@@ -145,9 +409,10 @@ fn library(extension: &Extension) -> String {
         for property in extension.kind_properties(kind) {
             let Property { name, doc, ty, .. } = property;
             let doc = text::line(doc);
+            let done = if property.keeps { "Given" } else { "()" };
             let _ = writeln!(
                 out,
-                "/// {doc}\nfn set_{name}(&self, {name}: {}) -> Result<(), Error>;\n",
+                "/// {doc}\nfn set_{name}(&self, {name}: {}) -> Result<{done}, Error>;\n",
                 taken(ty)
             );
         }
@@ -163,10 +428,19 @@ fn library(extension: &Extension) -> String {
         for call in extension.kind_calls(kind) {
             let _ = writeln!(
                 out,
-                "{}fn {}(&self{}) -> Result<(), Error>;\n",
+                "{}fn {}(&self{}) -> Result<{}, Error>;\n",
                 text::parameters(call, "///", text::line),
                 call.name,
-                parameters(call)
+                parameters(call),
+                results(call)
+            );
+        }
+        if kind.draws() {
+            let _ = writeln!(
+                out,
+                "/// Shows these shapes instead of the drawing before, each on top of those before \
+                 it.\nfn draw(&self, shapes: Vec<{}Shape>) -> Result<(), Error>;\n",
+                kind.name
             );
         }
         if kind.value.is_some() {
@@ -204,6 +478,14 @@ fn binding(extension: &Extension) -> String {
             values.join(", ")
         );
     }
+    if keeps(extension) {
+        out.push_str(
+            "impl From<library::Given> for nativane::extension::Given {\n\
+             fn from(given: library::Given) -> Self {\nmatch given {\n\
+             library::Given::Taken => Self::Taken,\nlibrary::Given::Kept => Self::Kept,\n\
+             }\n}\n}\n\n",
+        );
+    }
     for kind in &extension.kinds {
         handle(&mut out, extension, kind);
     }
@@ -238,6 +520,7 @@ fn handle(out: &mut String, extension: &Extension, kind: &ExtensionKind) {
     let ExtensionKind { name, .. } = kind;
     let doc = text::line(&kind.doc);
     let function = snake(name);
+    let make = visible(kind, NEW);
     let _ = write!(
         out,
         "pub use of_{function}::*;\n\nmod of_{function} {{\n\
@@ -245,7 +528,7 @@ fn handle(out: &mut String, extension: &Extension, kind: &ExtensionKind) {
          use super::library::{name} as Library_;\nuse super::*;\n\n\
          type Control_ = crate::platform::{name};\n\n\
          nativane::extension! {{\n/// {doc}\npub struct {name}(Control_);\n}}\n\n\
-         /// Makes {} [`{name}`].\n#[track_caller]\npub fn {function}(ui: Ui) -> {name} {{\n\
+         /// Makes {} [`{name}`].\n#[track_caller]\n{make} fn {function}(ui: Ui) -> {name} {{\n\
          {name}(Extension::new(ui, {name:?}, <Control_ as Library_>::new, Library_::widget)",
         crate::rust::article(name)
     );
@@ -296,12 +579,17 @@ fn handle(out: &mut String, extension: &Extension, kind: &ExtensionKind) {
             None => "move |()| handler()",
         };
         let mutable = if event.payload.is_none() { "mut " } else { "" };
+        let on = match kind.is_heard(event) {
+            true => "hear",
+            false => "on",
+        };
         let _ = write!(
             out,
             "{}#[track_caller]\n\
-             pub fn {method}(&self, {mutable}handler: impl FnMut({}) + 'static) -> {name} {{\n\
-             self.0.on({method:?}, {handler}, {});\n*self\n}}\n\n",
+             {} fn {method}(&self, {mutable}handler: impl FnMut({}) + 'static) -> {name} {{\n\
+             self.0.{on}({method:?}, {handler}, {});\n*self\n}}\n\n",
             text::documented(extension, event, "///", text::line),
+            visible(kind, &event.name),
             payload(event).map_or("", kept),
             tell(event)
         );
@@ -318,15 +606,42 @@ fn handle(out: &mut String, extension: &Extension, kind: &ExtensionKind) {
         };
         let _ = write!(
             out,
-            "{}#[track_caller]\npub fn {}(&self{}) -> {name} {{\n\
-             self.0.call({:?}, {run});\n*self\n}}\n\n",
+            "{}#[track_caller]\n{} fn {}(&self{}) -> ",
             text::parameters(call, "///", text::line),
+            visible(kind, &call.name),
             call.name,
             parameters(call),
-            call.name,
+        );
+        let _ = match call.returns.is_empty() {
+            true => write!(
+                out,
+                "{name} {{\nself.0.call({:?}, {run});\n*self\n}}\n\n",
+                call.name
+            ),
+            false => write!(
+                out,
+                "{} {{\nself.0.ask({:?}, {run})\n}}\n\n",
+                results(call),
+                call.name
+            ),
+        };
+    }
+    if kind.draws() {
+        let _ = write!(
+            out,
+            "/// Shows this drawing instead of the one before.\n#[track_caller]\n\
+             {} fn draw(&self, drawing: &{name}Drawing) -> {name} {{\n\
+             self.0.call(\"draw\", |control_| {{\n\
+             let shapes = library::{name}Shape::read(&drawing.numbers, &drawing.text)?;\n\
+             Library_::draw(control_, shapes)\n}});\n*self\n}}\n\n",
+            visible(kind, DRAW)
         );
     }
-    out.push_str("}\n}\n\n");
+    out.push_str("}\n\n");
+    if kind.draws() {
+        writer(out, extension, kind);
+    }
+    out.push_str("}\n\n");
 }
 
 /// The default of a property as Rust writes it.
@@ -453,6 +768,20 @@ fn known<T>(value: Option<T>, code: i32) -> Result<T, Error> {
 }
 "#;
 
+/// What it needs only for properties whose widget may keep what it shows.
+const GIVEN: &str = r#"
+fn give<T: 'static>(
+    of: *mut T,
+    function: impl FnOnce(&T) -> Result<library::Given, Error>,
+) -> i32 {
+    match find(of).and_then(|one| run(|| function(&one))) {
+        Ok(library::Given::Taken) => 0,
+        Ok(library::Given::Kept) => KEPT,
+        Err(status) => status,
+    }
+}
+"#;
+
 fn c_abi(extension: &Extension) -> String {
     let prefix = extension.prefix();
     let version = extension.version;
@@ -474,11 +803,15 @@ fn c_abi(extension: &Extension) -> String {
     let is_text = |kind: &ExtensionKind| {
         let mut given = extension.kind_calls(kind).flat_map(|c| &c.parameters);
         let mut properties = extension.kind_properties(kind);
-        let is_named = kind.parts || kind.value.is_some();
+        let is_named = kind.parts || kind.value.is_some() || kind.draws();
         is_named || properties.any(|p| of_text(&p.ty)) || given.any(|p| of_text(&p.ty))
     };
     if kinds().any(is_text) {
         out.push_str(TEXTS);
+    }
+    if keeps(extension) {
+        out.push_str(GIVEN);
+        let _ = writeln!(out, "\nconst KEPT: i32 = {};", c_header::KEPT);
     }
     for (name, code, _) in c_header::STATUSES {
         let _ = writeln!(out, "const {name}: i32 = {code};");
@@ -566,7 +899,10 @@ fn exports(out: &mut String, extension: &Extension, kind: &ExtensionKind) {
     for property in extension.kind_properties(kind) {
         let (parameter, value) = from_c(&property.name, &property.ty);
         let method = format!("set_{}", property.name);
-        let body = call(&method, &format!(", {value}"));
+        let body = match property.keeps {
+            true => format!("give(of, |control| library::{name}::{method}(control, {value}))"),
+            false => call(&method, &format!(", {value}")),
+        };
         function(&method, &format!(", {parameter}"), status, &body);
     }
     for event in &kind.events {
@@ -599,7 +935,48 @@ fn exports(out: &mut String, extension: &Extension, kind: &ExtensionKind) {
         let (parameters, values): (String, String) = given
             .map(|(parameter, value)| (format!(", {parameter}"), format!(", {value}")))
             .unzip();
-        function(&one.name, &parameters, status, &call(&one.name, &values));
+        if one.returns.is_empty() {
+            function(&one.name, &parameters, status, &call(&one.name, &values));
+            continue;
+        }
+        let mut places = String::new();
+        let (mut results, mut nulls, mut writes) = (Vec::new(), Vec::new(), String::new());
+        for Field { name, ty, .. } in &one.returns {
+            let (ty, value) = match ty {
+                Type::Bool => ("i32", format!("i32::from(is_{name})")),
+                _ => ("f64", format!("is_{name}")),
+            };
+            let _ = write!(places, ", to_{name}: *mut {ty}");
+            results.push(format!("is_{name}"));
+            nulls.push(format!("to_{name}.is_null()"));
+            let _ = writeln!(writes, "to_{name}.write({value});");
+        }
+        let results = match results.as_slice() {
+            [one] => one.clone(),
+            _ => format!("({})", results.join(", ")),
+        };
+        let body = format!(
+            "call(of, |control| {{\nif {} {{\n\
+             return Err(Error::Value(\"the place for a result is NULL\".into()));\n}}\n\
+             let {results} = library::{name}::{}(control{values})?;\n\
+             unsafe {{ {writes} }};\nOk(())\n}})",
+            nulls.join(" || "),
+            one.name
+        );
+        function(&one.name, &format!("{parameters}{places}"), status, &body);
+    }
+    if kind.draws() {
+        let (text, value) = from_c("text", &Type::String);
+        let body = format!(
+            "call(of, |control| {{\n\
+             let numbers = match (numbers.is_null(), count) {{\n(_, 0) => &[],\n\
+             (true, _) => return Err(Error::Value(\"the list of numbers is NULL\".into())),\n\
+             (false, _) => unsafe {{ std::slice::from_raw_parts(numbers, count) }},\n}};\n\
+             let shapes = library::{name}Shape::read(numbers, {value})?;\n\
+             library::{name}::draw(control, shapes)\n}})"
+        );
+        let given = format!(", numbers: *const f64, count: usize, {text}");
+        function(DRAW, &given, status, &body);
     }
     if kind.value.is_some() {
         let (parameter, value) = from_c("text", &Type::String);

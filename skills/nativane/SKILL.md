@@ -2,7 +2,7 @@
 name: nativane
 description: Writing and debugging applications with Nativane, a UI toolkit for native applications written as code in Rust, C++, Python or Go (GTK4 controls on Linux, those of Win32 on Windows and of AppKit on macOS, and for Rust HTML controls in a browser). Use when creating or changing a window, form or list with Nativane, when code imports or depends on nativane, or when looking at and operating a running Nativane application with the `nativane` command or its MCP tools.
 metadata:
-  version: "0.1.0"
+  version: "0.2.0"
 ---
 <!-- Generated from the API of Nativane. Do not edit. -->
 
@@ -21,7 +21,11 @@ Read the reference of your language before you write code: how to depend on Nati
 
 ## What there is
 
-The kinds of node are `Window`, `Dialog`, `Message`, `OpenDialog`, `SaveDialog`, `Column`, `Row`, `Grid`, `ScrollView`, `Tabs`, `Tab`, `Label`, `Button`, `TextInput`, `TextArea`, `Checkbox`, `Toggle`, `Slider`, `ProgressBar`, `Image`, `Select`, `RadioGroup`, `Table`, `TableColumn`, `Separator`, `Menu`, `MenuItem`, `List`, `NativeHost`. All else is a platform widget in a `NativeHost`; to write one that draws itself, read `reference/own-control-<language>.md`.
+The kinds of node are `Window`, `Dialog`, `Message`, `OpenDialog`, `SaveDialog`, `Column`, `Row`, `Grid`, `ScrollView`, `Tabs`, `Tab`, `Label`, `Button`, `TextInput`, `TextArea`, `Checkbox`, `Toggle`, `Slider`, `ProgressBar`, `Image`, `Select`, `RadioGroup`, `Table`, `TableColumn`, `Separator`, `Menu`, `MenuItem`, `List`, `NativeHost`. All else is a platform widget in a `NativeHost`; to write one that draws itself, read `reference/own-control-<language>.md`. A widget for many applications can be an extension, a library that is used like a kind in every language: [how to write one](https://github.com/ventrion/nativane/blob/main/docs/extensions.md).
+
+A chart, a rating or a diagram that the application draws, with parts that the user chooses, is the canvas, the extension `nativane-canvas` with a package of its own: read [its skill](https://github.com/ventrion/nativane/tree/main/extensions/canvas/skills/nativane-canvas) before you draw.
+
+A program of GTK, Win32 or AppKit that exists already can show a page of Nativane in its own window: see "In an application that you have" in your reference.
 
 ## What there is not
 
@@ -29,7 +33,7 @@ Do not search for these, they do not exist yet:
 
 - No tree view, password field, spin box, chooser of dates or colors, or field that both takes text and offers options, and no pictures in buttons, Menus or Tables.
 - No tooltips, timers, drag and drop or notifications, and only texts on the clipboard. No way to read or set how far a ScrollView is scrolled, only to scroll to a node.
-- No drawing, and no styling: no fonts, colors or borders. Controls look as the platform draws them.
+- No styling of controls: no fonts, colors or borders of your own. Controls look as the platform draws them; what you draw yourself goes on a canvas.
 - The browser has only Rust, and shows no Menus, context menus or dialogs for files (Rust can ask for both): it runs without them, so give what matters a Button too.
 - No packages for C++ in vcpkg or Conan: each release has an archive for it.
 
@@ -40,7 +44,7 @@ Do not search for these, they do not exist yet:
 3. A node is a handle. Its methods set properties and handlers, while the interface is built and later, from a handler.
 4. What changes lives in a state. Properties follow states, and signals that are computed from them. State goes one way: a control that the user changes, and whose `value`, `checked`, `number` or `selection` follows a state, needs a change handler that sets the state. A signal is computed again when one of its inputs changes. If its function reads another state, that is an error: name it with `combine`.
 5. Give every node that is operated, or whose value you want to check, an `id` of its own. In a list, put the number of the entry into the id, such as `remove-3`.
-6. Give every control without a `text` of its own, such as a TextInput, Select, Table or ProgressBar, an `accessible_label`. A placeholder is not a name.
+6. Give every control without a `text` of its own, such as a TextInput, Select, Table or ProgressBar, a name. If there is a Label beside it, that names it: `names` of the Label takes the control. If not, set `accessible_label`. A placeholder is not a name.
 7. A wrong call does not fail where it is made. The errors of the build function come out of the start together, later ones go to an error handler or stderr. Read them.
 8. Handlers run on the thread of the application, one after the other. Another thread hands its results over (`sender` in Rust, `post` elsewhere).
 
@@ -48,7 +52,7 @@ Do not search for these, they do not exist yet:
 
 | For | Take |
 |---|---|
-| Text that is only read | Label |
+| Text that is only read | Label; with `style` for the title of a page and the heading of a section |
 | Text to type | TextInput for one line, TextArea for several |
 | On or off | Checkbox; Toggle for a setting that takes effect at once |
 | One of a few options, all in sight | RadioGroup; Select for more than about five |
@@ -60,6 +64,7 @@ Do not search for these, they do not exist yet:
 | Many records of texts, to select and sort | Table |
 | Many records with buttons or fields in each row | List: all rows equally high, nothing selected |
 | Commands | Buttons, Menus of a Window, a `context_menu` of one node |
+| A chart, a rating, a diagram | the canvas, see above |
 
 ## Layout: do and don't
 
@@ -104,7 +109,7 @@ main  Window  "Tasks"  0,0 360x190
       'main/column[0]/row[1]/button[0]'  Button  "Remove"  234,0 94x34
 $ nativane issues
 hint  text_clipped  At its width of 328 the text needs a height of 35 but the Label is only 20 high: make it at least 35 high or shorten the text.
-new  missing_accessible_name  The TextInput has no name for assistive technology: set accessible_label, as a placeholder is not a name.
+new  missing_accessible_name  The TextInput has no name for assistive technology: set names at the Label beside it, or accessible_label, as a placeholder is not a name.
 'main/column[0]/row[0]/button[0]'  duplicate_id  The id "remove" belongs to 2 nodes: give each of them its own id (main/column[0]/row[0]/button[0], main/column[0]/row[1]/button[0]).
 ```
 
@@ -169,7 +174,7 @@ What is not obvious about the actions:
 | `broken_image` | The `data` of an Image is no PNG or JPEG file that the platform can show. |
 | `duplicate_id` | Give each node its own id. |
 | `duplicate_shortcut` | Give each MenuItem of a Window its own `shortcut`. |
-| `missing_accessible_name` | Set `text`, or `accessible_label`. |
+| `missing_accessible_name` | Set `text`, have a Label name it with `names`, or set `accessible_label`. |
 | `wrong_parts` | Each of the `parts` of a NativeHost needs a name of its own and a frame whose numbers are finite and whose size is not negative. |
 | `frame_mismatch` | The platform did not give a node the frame of the layout: report it. |
 

@@ -195,6 +195,19 @@ fn properties(out: &mut String, spec: &Spec) {
         let _ = writeln!(out, "PropertyId::{} => {},", pascal(&p.key), p.affects_size);
     }
     out.push_str(
+        "} }\n\n/// The kinds of the nodes that a property of the type `node` takes. Empty for any\n\
+         /// other type.\n\
+         pub const fn takes(self) -> &'static [WidgetKind] { match self {\n",
+    );
+    for p in &spec.properties {
+        let _ = writeln!(
+            out,
+            "PropertyId::{} => {},",
+            pascal(&p.key),
+            kind_list(&p.kinds)
+        );
+    }
+    out.push_str(
         "} }\n\n/// The value the property has on a new node.\n\
          pub fn default_value(self) -> Value { match self {\n",
     );
@@ -274,16 +287,12 @@ fn kinds(out: &mut String, spec: &Spec) {
          /// that any container takes, and for a Window.\n\
          pub const fn only_in(self) -> &'static [WidgetKind] { match self {\n",
     );
-    let list = |kinds: &[String]| {
-        let kinds = kinds.iter().map(|of| format!("WidgetKind::{of}"));
-        format!("&[{}]", kinds.collect::<Vec<_>>().join(", "))
-    };
     for k in &spec.kinds {
         let _ = writeln!(
             out,
             "WidgetKind::{} => {},",
             pascal(&k.name),
-            list(&k.only_in)
+            kind_list(&k.only_in)
         );
     }
     out.push_str(
@@ -296,7 +305,7 @@ fn kinds(out: &mut String, spec: &Spec) {
             out,
             "WidgetKind::{} => {},",
             pascal(&k.name),
-            list(&k.takes)
+            kind_list(&k.takes)
         );
     }
     out.push_str(
@@ -356,6 +365,12 @@ fn kinds(out: &mut String, spec: &Spec) {
     );
 }
 
+/// These kinds as a constant.
+fn kind_list(kinds: &[String]) -> String {
+    let kinds = kinds.iter().map(|of| format!("WidgetKind::{of}"));
+    format!("&[{}]", kinds.collect::<Vec<_>>().join(", "))
+}
+
 fn type_expr(ty: &Type) -> String {
     match ty {
         Type::Bool => "ValueType::Bool".to_owned(),
@@ -365,6 +380,7 @@ fn type_expr(ty: &Type) -> String {
         Type::Insets => "ValueType::Insets".to_owned(),
         Type::Strings => "ValueType::Strings".to_owned(),
         Type::Bytes => "ValueType::Bytes".to_owned(),
+        Type::Node => "ValueType::Node".to_owned(),
         Type::Enum(name) => format!("ValueType::Enum(EnumId::{name})"),
     }
 }
@@ -385,6 +401,7 @@ fn default_expr(ty: &Type, default: &Default) -> String {
         Default::Strings(v) if v.is_empty() => "Value::Strings(Strings::default())".to_owned(),
         Default::Strings(v) => format!("Value::Strings(Strings::from({v:?}))"),
         Default::Bytes => "Value::Bytes(Bytes::default())".to_owned(),
+        Default::Node => "Value::Node(None)".to_owned(),
         Default::Enum(v) => {
             let name = match ty {
                 Type::Enum(name) => name.as_str(),

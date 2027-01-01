@@ -7,7 +7,7 @@ use std::ffi::c_void;
 use std::rc::Rc;
 
 use crate::Tone;
-use crate::library::{self, Error, Part};
+use crate::library::{self, Error, Given, Part, StepperShape};
 
 /// The number that the buttons go to.
 pub const LIMIT: f64 = 100.0;
@@ -35,11 +35,19 @@ pub struct Widget {
     pub tone: Cell<Tone>,
     /// The numbers that it was given, but not those that it had already.
     pub given: RefCell<Vec<f64>>,
+    /// The number that [`Widget::lead`] has answered. It is kept out until there is another.
+    led_from: Cell<Option<f64>>,
+    /// How often it was given a number at all.
+    pub calls: Cell<usize>,
+    /// How often it was given a number and has kept its own.
+    pub kept: Cell<usize>,
     /// How often it was given another value of the other properties.
     pub others_given: Cell<usize>,
     pub is_freed: Cell<bool>,
     /// How often it was given a function for an event.
     pub functions_given: Cell<usize>,
+    /// The drawing that it shows.
+    pub shapes: RefCell<Vec<StepperShape>>,
     waits: RefCell<Vec<Told>>,
     on_amount: Tell<f64>,
     on_wraps: Tell<bool>,
@@ -71,8 +79,14 @@ impl Widget {
     }
 
     fn change(&self, amount: f64) {
+        self.led_from.take();
         self.amount.set(amount);
         self.waits.borrow_mut().push(Told::Amount(amount));
+    }
+
+    /// What waits to be told of a property is not told once that was set.
+    fn forget(&self, of: fn(&Told) -> bool) {
+        self.waits.borrow_mut().retain(|told| !of(told));
     }
 
     /// The loop comes back to the library.
@@ -96,6 +110,15 @@ impl Widget {
             };
             self.waits.borrow_mut().extend(kept);
         }
+    }
+
+    /// The widget goes from the number that it was given on to another one, as a server
+    /// leads a browser on to another address.
+    pub fn lead(&self, to: f64) {
+        let from = self.amount.get();
+        self.change(to);
+        self.led_from.set(Some(from));
+        self.idle();
     }
 
     /// What the user does with the buttons.
@@ -151,14 +174,21 @@ impl library::Stepper for Stepper {
         std::ptr::null_mut()
     }
 
-    fn set_amount(&self, amount: f64) -> Result<(), Error> {
+    fn set_amount(&self, amount: f64) -> Result<Given, Error> {
+        self.0.calls.set(self.0.calls.get() + 1);
         if amount < 0.0 {
             return Err(Error::Value(format!("the amount cannot be {amount}")));
         }
+        if self.0.led_from.get() == Some(amount) {
+            self.0.kept.set(self.0.kept.get() + 1);
+            return Ok(Given::Kept);
+        }
+        self.0.led_from.take();
+        self.0.forget(|told| matches!(told, Told::Amount(_)));
         if self.0.amount.replace(amount) != amount {
             self.0.given.borrow_mut().push(amount);
         }
-        Ok(())
+        Ok(Given::Taken)
     }
 
     fn on_change(&self, tell: Box<dyn Fn(f64)>) -> Result<(), Error> {
@@ -166,6 +196,7 @@ impl library::Stepper for Stepper {
     }
 
     fn set_wraps(&self, wraps: bool) -> Result<(), Error> {
+        self.0.forget(|told| matches!(told, Told::Wraps(_)));
         if self.0.wraps.replace(wraps) != wraps {
             self.0.others_given.set(self.0.others_given.get() + 1);
         }
@@ -188,6 +219,7 @@ impl library::Stepper for Stepper {
         if self.take_unit(unit)? {
             self.0.others_given.set(self.0.others_given.get() + 1);
         }
+        self.0.forget(|told| matches!(told, Told::Unit(_)));
         Ok(())
     }
 
@@ -204,6 +236,7 @@ impl library::Stepper for Stepper {
     }
 
     fn set_tone(&self, tone: Tone) -> Result<(), Error> {
+        self.0.forget(|told| matches!(told, Told::Tone(_)));
         if self.0.tone.replace(tone) != tone {
             self.0.others_given.set(self.0.others_given.get() + 1);
         }
@@ -233,6 +266,32 @@ impl library::Stepper for Stepper {
         for _ in 0..times as u32 {
             self.0.step(by);
         }
+        Ok(())
+    }
+
+    fn find(&self, text: &str) -> Result<(f64, bool), Error> {
+        if text.is_empty() {
+            return Err(Error::Value("nothing is everywhere".into()));
+        }
+        let mut all = String::new();
+        for shape in &*self.0.shapes.borrow() {
+            if let StepperShape::Sign { name, text, .. } = shape {
+                all += name;
+                all += text;
+            }
+        }
+        Ok(match all.find(text) {
+            Some(at) => (at as f64, at + text.len() == all.len()),
+            None => (-1.0, false),
+        })
+    }
+
+    fn count(&self) -> Result<f64, Error> {
+        Ok(self.0.shapes.borrow().len() as f64)
+    }
+
+    fn draw(&self, shapes: Vec<StepperShape>) -> Result<(), Error> {
+        self.0.shapes.replace(shapes);
         Ok(())
     }
 

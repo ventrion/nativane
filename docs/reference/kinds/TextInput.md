@@ -1,1 +1,1 @@
-`{on:change}` gets the text that the user has made, and `{on:submit}` runs for Enter. A TextInput without a handler for `{on:submit}` leaves Enter to the primary button. It has no `text` of its own, so give it an `accessible_label`: a `placeholder` is not a name.
+`{on:change}` gets the text that the user has made, and `{on:submit}` runs for Enter. A TextInput without a handler for `{on:submit}` leaves Enter to the primary button. It has no `text` of its own, so have the Label beside it name it with `names`, or give it an `accessible_label`: a `placeholder` is not a name.

@@ -23,8 +23,8 @@ struct task {
     std::string key;
     std::string title;
 
-    /// As many programs compare their records: by what names them.
-    friend bool operator==(const task& a, const task& b) { return a.key == b.key; }
+    /// As many programs compare their records: by what names them. The library never asks.
+    [[maybe_unused]] friend bool operator==(const task& a, const task& b) { return a.key == b.key; }
 };
 
 std::vector<task> tasks_up_to(int count)

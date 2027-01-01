@@ -13,7 +13,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use nativane_core::{
     Action, Align, AlignSelf, Answer, Application, EnumValue, EventKind, ImageFit, Insets, Justify,
     Length, NodeId, PropertyId, RecordSource, RowSource, ScrollAxis, SignalId, SortOrder,
-    TextAlign, UsageError, Value, ValueType, WidgetKind,
+    TextAlign, TextStyle, UsageError, Value, ValueType, WidgetKind,
 };
 use nativane_web::Mounted;
 use wasm_bindgen::prelude::*;
@@ -478,6 +478,7 @@ fn convert(property: PropertyId, value: &JsValue) -> Option<Value> {
             let texts = texts.iter().map(|text| text.as_string());
             Value::Strings(texts.collect::<Option<Vec<_>>>()?.into())
         }
+        ValueType::Node => Value::Node(NodeId::from_u64(value.as_f64()? as u64)),
         ValueType::Insets => {
             let sides = js_sys::Array::from(value);
             let side = |index| sides.get(index).as_f64();
@@ -496,6 +497,9 @@ fn convert(property: PropertyId, value: &JsValue) -> Option<Value> {
             (PropertyId::Fit, "contain") => EnumValue::ImageFit(ImageFit::Contain),
             (PropertyId::Fit, "cover") => EnumValue::ImageFit(ImageFit::Cover),
             (PropertyId::Fit, "fill") => EnumValue::ImageFit(ImageFit::Fill),
+            (PropertyId::Style, "body") => EnumValue::TextStyle(TextStyle::Body),
+            (PropertyId::Style, "heading") => EnumValue::TextStyle(TextStyle::Heading),
+            (PropertyId::Style, "title") => EnumValue::TextStyle(TextStyle::Title),
             (PropertyId::Axis, "vertical") => EnumValue::ScrollAxis(ScrollAxis::Vertical),
             (PropertyId::Axis, "horizontal") => EnumValue::ScrollAxis(ScrollAxis::Horizontal),
             (PropertyId::Justify, "start") => EnumValue::Justify(Justify::Start),

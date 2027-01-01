@@ -4,11 +4,12 @@
 use nativane_core::{Application, TurnError};
 
 use crate::error::{Failure, Outcome};
+use crate::generated::status;
 
 #[cfg(all(target_os = "macos", feature = "appkit"))]
-pub(crate) use appkit::Platform;
+pub(crate) use appkit::{Platform, Running};
 #[cfg(all(target_os = "linux", feature = "gtk"))]
-pub(crate) use gtk::Platform;
+pub(crate) use gtk::{Platform, Running};
 #[cfg(all(
     feature = "headless",
     not(any(
@@ -17,9 +18,9 @@ pub(crate) use gtk::Platform;
         all(target_os = "macos", feature = "appkit")
     ))
 ))]
-pub(crate) use headless::Platform;
+pub(crate) use headless::{Platform, Running};
 #[cfg(all(windows, feature = "win32"))]
-pub(crate) use win32::Platform;
+pub(crate) use win32::{Platform, Running};
 
 #[cfg(not(any(
     all(target_os = "linux", feature = "gtk"),
@@ -38,18 +39,39 @@ mod gtk {
     use nativane_gtk::{Gtk, RunError, gtk4};
 
     use super::*;
-    use crate::generated::status;
+
+    pub(crate) use nativane_gtk::Running;
 
     pub(crate) struct Platform {
         gtk: Gtk,
-        platform: gtk4::Application,
+        /// None for one within a program, which has its own.
+        platform: Option<gtk4::Application>,
     }
 
     impl Platform {
         pub fn start(id: &str) -> Outcome<(Application, Platform)> {
             let platform = nativane_gtk::platform(id).map_err(failure)?;
             let (app, gtk) = nativane_gtk::application()?;
+            let platform = Some(platform);
             Ok((app, Platform { gtk, platform }))
+        }
+
+        /// The same for a program that has the loop.
+        pub fn within() -> Outcome<(Application, Platform)> {
+            let (app, gtk) = nativane_gtk::application()?;
+            Ok((
+                app,
+                Platform {
+                    gtk,
+                    platform: None,
+                },
+            ))
+        }
+
+        /// Runs the first turn of one that is within a program. `end` drops the application
+        /// once it is finished, which may be before this returns.
+        pub fn begin(&self, end: impl FnOnce() + 'static) -> Outcome<Running> {
+            Ok(nativane_gtk::start_application(&self.gtk, end))
         }
 
         /// Calls `handler` for every turn that fails.
@@ -58,7 +80,11 @@ mod gtk {
         }
 
         pub fn run(&self, app: &Application) -> Outcome<()> {
-            nativane_gtk::run_application(&self.platform, app, &self.gtk).map_err(failure)
+            let platform = self
+                .platform
+                .as_ref()
+                .ok_or_else(|| Failure::new(status::STATE, "the loop is that of the program"))?;
+            nativane_gtk::run_application(platform, app, &self.gtk).map_err(failure)
         }
     }
 
@@ -80,7 +106,8 @@ mod win32 {
     use nativane_win32::{RunError, Win32};
 
     use super::*;
-    use crate::generated::status;
+
+    pub(crate) use nativane_win32::Running;
 
     pub(crate) struct Platform {
         win32: Win32,
@@ -92,6 +119,19 @@ mod win32 {
             stay_loaded();
             let (app, win32) = nativane_win32::application()?;
             Ok((app, Platform { win32 }))
+        }
+
+        /// The same for a program that has the loop.
+        pub fn within() -> Outcome<(Application, Platform)> {
+            stay_loaded();
+            let (app, win32) = nativane_win32::application_within()?;
+            Ok((app, Platform { win32 }))
+        }
+
+        /// Runs the first turn of one that is within a program. `end` drops the application
+        /// once it is finished, which may be before this returns.
+        pub fn begin(&self, end: impl FnOnce() + 'static) -> Outcome<Running> {
+            Ok(nativane_win32::start_application(&self.win32, end))
         }
 
         /// Calls `handler` for every turn that fails.
@@ -130,7 +170,8 @@ mod appkit {
     use nativane_appkit::{AppKit, RunError};
 
     use super::*;
-    use crate::generated::status;
+
+    pub(crate) use nativane_appkit::Running;
 
     pub(crate) struct Platform {
         appkit: AppKit,
@@ -141,6 +182,18 @@ mod appkit {
         pub fn start(_: &str) -> Outcome<(Application, Platform)> {
             let (app, appkit) = nativane_appkit::application()?;
             Ok((app, Platform { appkit }))
+        }
+
+        /// The same for a program that has the loop.
+        pub fn within() -> Outcome<(Application, Platform)> {
+            let (app, appkit) = nativane_appkit::application_within()?;
+            Ok((app, Platform { appkit }))
+        }
+
+        /// Runs the first turn of one that is within a program. `end` drops the application
+        /// once it is finished, which may be before this returns.
+        pub fn begin(&self, end: impl FnOnce() + 'static) -> Outcome<Running> {
+            Ok(nativane_appkit::start_application(&self.appkit, end))
         }
 
         /// Calls `handler` for every turn that fails.
@@ -174,6 +227,24 @@ mod headless {
 
     type Handler = Box<dyn Fn(&TurnError)>;
 
+    fn no_program() -> Failure {
+        let message = "without a screen there is no program with windows to be a part of";
+        Failure::new(status::CAPABILITY, message)
+    }
+
+    /// There is none.
+    pub(crate) enum Running {}
+
+    impl Running {
+        pub fn quit(&self) {
+            match *self {}
+        }
+
+        pub fn abandon(&self) {
+            match *self {}
+        }
+    }
+
     pub(crate) struct Platform {
         headless: Headless,
         on_error: RefCell<Handler>,
@@ -185,6 +256,15 @@ mod headless {
             let ignore: Handler = Box::new(|_| {});
             let on_error = RefCell::new(ignore);
             Ok((app, Platform { headless, on_error }))
+        }
+
+        pub fn within() -> Outcome<(Application, Platform)> {
+            Err(no_program())
+        }
+
+        /// Never called, as there is no application that is within a program.
+        pub fn begin(&self, _: impl FnOnce() + 'static) -> Outcome<Running> {
+            Err(no_program())
         }
 
         /// For tests: it has a clipboard of its own.

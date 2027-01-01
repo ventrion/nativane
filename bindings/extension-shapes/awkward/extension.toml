@@ -36,6 +36,7 @@ doc = 'Ends with a backslash \'
 name = "url"
 type = "string"
 default = "a \"*/\" \\ \"\"\" %s {} `\n// \\"
+keeps = true
 doc = 'Ends with """'
 
 [[property]]
@@ -66,6 +67,7 @@ doc = "Two\u2028lines, and ??/"
 name = "which_of_three"
 type = "ThreeWordEnum"
 default = "url_of_id"
+keeps = true
 doc = '""" begins it'
 
 [[event]]
@@ -117,6 +119,49 @@ parameters = [
   { name = "id_of_url", type = "ThreeWordEnum", doc = "{} %s `x`" },
 ]
 
+# What is only for the code by hand, and names that the writers have to leave to authors.
+[[event]]
+name = "drawing_wanted"
+doc = "Only for code by hand */"
+
+[[call]]
+name = "size_of_text"
+doc = 'Only for code by hand \'
+parameters = [{ name = "of", type = "string", doc = "A plain word." }]
+returns = [
+  { name = "width", type = "f64", doc = '*/ """ \' },
+  { name = "is_cut_off", type = "bool", doc = "A `value`" },
+]
+
+[[call]]
+name = "ask_for_more"
+doc = "Only for code by hand."
+
+[[shape]]
+name = "numbers"
+code = 7
+doc = 'A plain "word" */'
+fields = [
+  { name = "numbers", type = "points", doc = '*/ """ \' },
+  { name = "text", type = "string", doc = "A plain word." },
+  { name = "code", type = "Platform", doc = "A plain word." },
+  { name = "reader", type = "bool", doc = "A plain word." },
+  { name = "a_very_long_name_of_a_frame", type = "rect", doc = "A plain word." },
+  { name = "a_very_long_name_of_a_color", type = "color", doc = "A plain word." },
+  { name = "a_very_long_name_of_a_point", type = "point", doc = "A plain word." },
+]
+
+[[shape]]
+name = "text"
+code = 2147483647
+doc = "A plain word."
+fields = [{ name = "text", type = "string", doc = "A plain word." }]
+
+[[shape]]
+name = "nothing_at_all"
+code = 9
+doc = "A plain word."
+
 [[kind]]
 name = "Gauge2"
 doc = 'A "gauge" */ \'
@@ -149,3 +194,21 @@ properties = ["very_long_name"]
 [[kind]]
 name = "Library"
 doc = "A plain word."
+
+# Made and drawn by code that is written by hand: gauge2_by_hand.hpp, and `by_hand` in lib.rs.
+[[kind]]
+name = "InnerPicture"
+doc = "A picture */"
+properties = ["url"]
+events = [{ name = "url_change", property = "url" }, { name = "drawing_wanted" }]
+calls = ["size_of_text", "ask_for_more", "do_nothing_at_all"]
+shapes = ["numbers", "text", "nothing_at_all"]
+internal = ["new", "draw", "drawing_wanted", "size_of_text", "ask_for_more"]
+
+# One that an application makes, but whose drawings are for code by hand.
+[[kind]]
+name = "HalfSeen"
+doc = "A plain word."
+calls = ["size_of_text"]
+shapes = ["text"]
+internal = ["draw", "size_of_text"]

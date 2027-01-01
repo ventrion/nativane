@@ -101,6 +101,8 @@ fn c_type(ty: &CType) -> String {
         | CType::Data
         | CType::Lengths
         | CType::Places
+        | CType::Number
+        | CType::Length
         | CType::Signals
         | CType::GtkWidget
         | CType::Window
@@ -230,6 +232,7 @@ fn blood_type(ty: &Type) -> String {
         Type::Insets => "Insets".into(),
         Type::Strings => "[str]".into(),
         Type::Bytes => "[u8]".into(),
+        Type::Node => "Child".into(),
         Type::Enum(of) => of.clone(),
     }
 }
@@ -253,6 +256,7 @@ fn variant(ty: &Type) -> &str {
         Type::Insets => "Sides",
         Type::Strings => "Texts",
         Type::Bytes => "Bytes",
+        Type::Node => "Node",
         Type::Enum(of) => of,
     }
 }
@@ -264,6 +268,7 @@ fn arguments(ty: &Type) -> &'static str {
         Type::F64 | Type::Length | Type::String | Type::Bytes => "value",
         Type::Insets => "value.top, value.right, value.bottom, value.left",
         Type::Strings => "pointers(value), Lib.lengths(), value.len()",
+        Type::Node => "other.as_child().id",
         Type::Enum(_) => "value.code()",
     }
 }
@@ -312,6 +317,7 @@ fn values(out: &mut String, spec: &Spec) {
                 Type::Insets => "insets",
                 Type::Strings => "strings",
                 Type::Bytes => "bytes",
+                Type::Node => "node",
                 Type::Enum(_) => "enum",
             };
             let _ = writeln!(
@@ -554,7 +560,7 @@ fn default_value(property: &Property) -> String {
         Default::Insets([t, r, b, l]) => format!("{t}, {r}, {b}, {l}"),
         Default::Strings(texts) if texts.is_empty() => "none".into(),
         Default::Strings(texts) => format!("{texts:?}"),
-        Default::Bytes => "none".into(),
+        Default::Bytes | Default::Node => "none".into(),
         Default::Enum(value) => format!(".{}", pascal(value)),
     }
 }
@@ -562,14 +568,14 @@ fn default_value(property: &Property) -> String {
 fn setters(out: &mut String, methods: &Methods, property: &Property) {
     let name = property.name.as_str();
     let ty = &property.ty;
-    let min = property.min.map(|min| format!(" Smallest: {min}."));
-    let limits = format!(
-        "Default: {}.{}",
-        default_value(property),
-        min.unwrap_or_default()
-    );
+    let limits = property.limits(&default_value(property), "");
     let call = |arguments: &str| format!("Lib.{}_set_{name}(node.id, {arguments})", methods.of_c);
     let text = format!("{}\n\n{limits}", property.doc);
+    let text = text.trim_end();
+    if *ty == Type::Node {
+        let set = methods.done(&call(arguments(ty)), name);
+        return methods.generic(out, text, name, "<C: Item>", ", other: C", &set);
+    }
     if *ty == Type::Insets {
         methods.chained(
             out,
@@ -588,7 +594,7 @@ fn setters(out: &mut String, methods: &Methods, property: &Property) {
     } else {
         methods.chained(
             out,
-            &text,
+            text,
             name,
             &format!(", value: {}", blood_type(ty)),
             &methods.done(&call(arguments(ty)), name),

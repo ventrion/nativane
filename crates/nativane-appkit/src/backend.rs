@@ -18,7 +18,8 @@ use nativane_core::{
     Action, ActionError, Answer, Application, Backend, BackendError, BackendInfo, Capability,
     CaptureError, CopyRequest, EnumValue, Image, ImageFile, ImageFileError, ImageFit, InputEvent,
     InputSink, Insets, LayoutMode, MeasureRequest, NodeId, Observed, Op, PasteRequest, Pictures,
-    PropertyId, Rect, ScrollAxis, ShownFile, Size, Strings, TurnError, Value, WidgetKind,
+    PropertyId, Rect, ScrollAxis, ShownFile, Size, Strings, TextStyle, TurnError, Value,
+    WidgetKind,
 };
 use objc2::MainThreadMarker;
 use objc2::rc::{Retained, autoreleasepool};
@@ -95,6 +96,7 @@ pub(crate) struct Node {
     is_primary: bool,
     pub text: String,
     wraps: bool,
+    style: TextStyle,
     placeholder: String,
     pub label: String,
     pub description: String,
@@ -220,6 +222,8 @@ pub(crate) struct Shared {
     pub writing: Cell<Option<NodeId>>,
     /// The RadioGroups with the focus that have got other options.
     pub refocused: RefCell<Vec<NodeId>>,
+    /// The nodes that have their name from a Label, each with that Label.
+    titles: RefCell<HashMap<NodeId, NodeId>>,
     /// Real input that arrived during one of the methods.
     held: RefCell<Vec<(NodeId, Signal)>>,
     /// What the application has put into NativeHosts.
@@ -293,23 +297,29 @@ impl AppKit {
         }
     }
 
-    /// Has the loop of a program run the turns. `after` is called after each, with whether the
-    /// backend has failed, until it returns that the application is over.
-    pub(crate) fn be_guest(
-        &self,
-        after: impl Fn(bool) -> bool + 'static,
-    ) -> Result<u64, BackendError> {
-        let shared = self.0.upgrade();
-        let shared = shared.ok_or_else(|| BackendError::new("the application has ended"))?;
-        shared.is_guest.set(true);
+    /// Has the loop of a program run the turns.
+    pub(crate) fn be_guest(&self) {
+        if let Some(shared) = self.0.upgrade() {
+            shared.is_guest.set(true);
+        }
+    }
+
+    /// Has `after` called after each turn, with the number of the backend, which this returns,
+    /// and whether the application is over. That is the last call then.
+    pub(crate) fn after_turns(&self, after: impl Fn(u64, bool) + 'static) -> Option<u64> {
+        let shared = self.0.upgrade()?;
+        let id = shared.id;
         let weak = Rc::downgrade(&shared);
         let after = move || {
             // Not kept, as the backend may end.
-            let has_failed = weak.upgrade().map(|shared| shared.has_failed.get());
-            has_failed.is_none_or(&after)
+            let shared = weak.upgrade();
+            let is_over =
+                shared.is_none_or(|shared| shared.has_failed.get() || shared.sink.is_finished());
+            after(id, is_over);
+            is_over
         };
         shared.after_turn.replace(Some(Rc::new(after)));
-        Ok(shared.id)
+        Some(id)
     }
 
     /// Runs the turns that are asked for without waiting for the loop. Within a turn that is
@@ -387,6 +397,7 @@ impl AppKitBackend {
                 resizing: Cell::new(0),
                 writing: Cell::new(None),
                 refocused: RefCell::default(),
+                titles: RefCell::default(),
                 held: RefCell::default(),
                 contents: RefCell::default(),
                 is_placing: Cell::new(false),
@@ -723,6 +734,7 @@ impl Shared {
                     look: Look {
                         text: entry.text.clone(),
                         wraps: entry.wraps,
+                        style: entry.style,
                         is_primary: entry.is_primary,
                         is_in_program,
                         is_upright: entry
@@ -798,6 +810,7 @@ impl Shared {
             // What the place of the control depends on, apart from the frame.
             let is_same_shape = control.look.text == look.text
                 && control.look.wraps == look.wraps
+                && control.look.style == look.style
                 && control.look.is_upright == look.is_upright;
             let has_new_options = control.look.options != look.options;
             // Before the button with the focus may go.
@@ -1207,6 +1220,20 @@ impl Shared {
                 self.with_node(node, |entry| entry.table.next = Some(rows.clone()));
             }
             Op::SetContextMenu { node, menu } => self.set_context_menu(node, menu, batch),
+            Op::SetNamedBy {
+                node,
+                label,
+                gives_name,
+            } => {
+                let mut titles = self.titles.borrow_mut();
+                if let Some(label) = label.filter(|_| gives_name) {
+                    titles.insert(node, label);
+                } else if titles.remove(&node).is_some()
+                    && let Some((native, label)) = self.native_and_label(node)
+                {
+                    native.entitle(&label, None);
+                }
+            }
             Op::SetListRows { node, ref rows } => {
                 self.with_node(node, |entry| entry.list.rows = rows.clone());
             }
@@ -1247,6 +1274,7 @@ impl Shared {
             is_primary: false,
             text: String::new(),
             wraps: true,
+            style: TextStyle::Body,
             placeholder: String::new(),
             label: String::new(),
             description: String::new(),
@@ -1315,6 +1343,7 @@ impl Shared {
             (PropertyId::Enabled, _) => entry.enabled = is_on,
             (PropertyId::Text, _) => entry.text = text.to_owned(),
             (PropertyId::Wrap, _) => entry.wraps = is_on,
+            (PropertyId::Style, Value::Enum(EnumValue::TextStyle(style))) => entry.style = *style,
             (PropertyId::Primary, _) => entry.is_primary = is_on,
             (PropertyId::Number, Value::F64(number)) => entry.range.number = *number,
             (PropertyId::Minimum, Value::F64(number)) => entry.range.minimum = *number,
@@ -1472,6 +1501,7 @@ impl Shared {
         named
             .into_iter()
             .for_each(|window| self.arrange_groups(window));
+        self.entitle();
         for window in batch.menus {
             self.write_menus(window);
         }
@@ -1501,6 +1531,37 @@ impl Shared {
             self.keep_minimum_sizes();
         }
         Ok(())
+    }
+
+    /// Has each control that a Label names point a screen reader to that text, which then
+    /// belongs to it. Where the Label is no plain text beside it, as it is in another
+    /// window, hidden, a heading or called otherwise, the text alone is the name.
+    fn entitle(&self) {
+        let titles: Vec<_> = {
+            let (nodes, titles) = (self.nodes.borrow(), self.titles.borrow());
+            let title = |node: &NodeId, label: &NodeId| {
+                let named = nodes.get(label)?;
+                let is_plain = named.style == TextStyle::Body && named.label.is_empty();
+                let is_beside = Self::top(&nodes, *node) == Self::top(&nodes, *label);
+                let title = named.control.as_ref()?;
+                let is_title = is_plain && is_beside && title.is_visible;
+                title.native.control()?.cell().filter(|_| is_title)
+            };
+            let titles = titles.iter();
+            titles.map(|(node, of)| (*node, title(node, of))).collect()
+        };
+        for (node, title) in titles {
+            if let Some((native, label)) = self.native_and_label(node) {
+                native.entitle(&label, title.as_deref());
+            }
+        }
+    }
+
+    /// The view of a node, and what it is called.
+    fn native_and_label(&self, node: NodeId) -> Option<(Native, String)> {
+        let nodes = self.nodes.borrow();
+        let entry = nodes.get(&node)?;
+        Some((entry.control.as_ref()?.native.clone(), entry.label.clone()))
     }
 
     // ----------------------------------------------------- the focus -----

@@ -118,6 +118,16 @@ enum class image_fit : std::int32_t {
     fill = NVA_IMAGE_FIT_FILL,
 };
 
+/// What the text of a Label is: how it looks, and what screen readers say of it.
+enum class text_style : std::int32_t {
+    /// A text like any other.
+    body = NVA_TEXT_STYLE_BODY,
+    /// The heading of a section, of level 2.
+    heading = NVA_TEXT_STYLE_HEADING,
+    /// The title of a page, a heading of level 1.
+    title = NVA_TEXT_STYLE_TITLE,
+};
+
 class menu;
 
 /// A top-level window of the application.
@@ -236,6 +246,29 @@ public:
     {
         detail::append(handle(), child, {"window", "child", where});
         return *this;
+    }
+
+    /// The widget that shows the content of this window, in place of a window that Nativane
+    /// makes, for a program that has windows of its own and calls `app::start`: with GTK a
+    /// `GtkWidget *`, on Windows an `HWND`, on macOS an `NSView *`. This needs the header of
+    /// the platform, <nativane/gtk.hpp>, <nativane/win32.hpp> or <nativane/appkit.hpp>,
+    /// which says how the program puts it into its own window. Every call returns the same
+    /// one.
+    ///
+    /// This window closes, with `on_closed`, when the one around the widget is destroyed.
+    /// When this one goes first, the widget stays, empty.
+    ///
+    /// It is an error to ask for it once the window is shown in one of its own; null comes
+    /// back then.
+    template <class Platform = detail::include_the_header_of_the_platform>
+    [[nodiscard]] typename Platform::widget* widget(
+        std::source_location where = std::source_location::current()) const
+    {
+        typename Platform::widget* const made =
+            handle() == 0 ? nullptr : Platform::widget_of(handle());
+        if (handle() != 0 && made == nullptr)
+            detail::report(nva_last_error(), {"window", "widget", where});
+        return made;
     }
 
     /// Closes it: runs the handler of `on_closed`, and then destroys it with all that
@@ -2610,6 +2643,25 @@ public:
     {
         wrap.apply(handle(), &nva_label_set_wrap, &nva_label_bind_wrap,
             {"label", "wrap", where});
+        return *this;
+    }
+
+    /// Whether the text is a heading, for the eyes and for screen readers.
+    ///
+    /// Default: `text_style::body`.
+    nativane::label style(const property<nativane::text_style>& style,
+        std::source_location where = std::source_location::current()) const
+    {
+        style.apply(handle(), &nva_label_set_style, &nva_label_bind_style,
+            {"label", "style", where});
+        return *this;
+    }
+
+    /// The node that the text of the Label names for assistive technology, as if it were its `accessible_label`, which wins if there is one.
+    nativane::label names(const child& other,
+        std::source_location where = std::source_location::current()) const
+    {
+        detail::refer(&nva_label_set_names, handle(), other, {"label", "names", where});
         return *this;
     }
 

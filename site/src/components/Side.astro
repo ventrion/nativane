@@ -18,6 +18,13 @@ const parts: { name: string; url?: string; links: string[][] }[] = [
     ],
   },
   { name: 'Guides', url: '/docs/guides/', links: guides },
+  {
+    name: 'Draw and extend',
+    links: [
+      ['/docs/canvas/', 'The canvas'],
+      ['/docs/extensions/', 'Write an extension'],
+    ],
+  },
   ...groups.map((group, index) => ({
     name: group.name,
     url: index === 0 ? '/docs/controls/' : undefined,

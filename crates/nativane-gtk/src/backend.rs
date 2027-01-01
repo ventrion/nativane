@@ -112,6 +112,8 @@ pub(crate) struct Node {
     axis: ScrollAxis,
     label: String,
     description: String,
+    /// The Label that the label comes from.
+    named_by: Option<NodeId>,
     /// The `text` property, if it was set, without what GTK is given in addition.
     text: Option<String>,
     /// The editable value that the core knows: what it last sent or was told.
@@ -144,8 +146,9 @@ pub(crate) struct Shared {
     /// How many methods of [`Backend`] are running, `perform` not counted, and
     /// how many NativeHosts are being settled.
     busy: Cell<u32>,
-    /// A NativeHost that gets the focus once GTK has its content.
-    awaited_focus: RefCell<Option<AwaitedFocus>>,
+    /// The NativeHosts that get the focus once GTK has their content, one in each window at
+    /// most, as each has a focus of its own.
+    awaited_focus: RefCell<Vec<AwaitedFocus>>,
     /// NativeHosts whose content has changed, see [`Host::settle`].
     pub unsettled: RefCell<Vec<(NodeId, Host)>>,
     /// Real input that arrived during one of them.
@@ -455,6 +458,11 @@ fn run_turn(id: u64) {
 /// The focus that waits for the widget of a NativeHost.
 struct AwaitedFocus {
     node: NodeId,
+    /// The Window or Dialog that it is in.
+    root: NodeId,
+    /// Whether nobody has asked for this node, but it is the first one in a Dialog that has
+    /// come up. If its widget takes no focus, the next one gets it.
+    is_first: bool,
     /// What had the focus when it was asked for, in a window that the user had
     /// seen.
     before: Option<Option<glib::WeakRef<gtk4::Widget>>>,
@@ -637,44 +645,60 @@ impl Shared {
             // The content could not be measured before.
             self.sink.invalidate_measurement(node);
         }
-        self.give_awaited_focus();
+        for awaited in self.awaited_focus.take() {
+            self.give_awaited_focus(awaited);
+        }
     }
 
     /// Gives the focus to the content of a NativeHost, unless it is inside it
-    /// already. It waits for a widget that GTK does not have yet.
-    pub fn focus_host(&self, node: NodeId, host: &Host) -> Result<(), ActionError> {
+    /// already. It waits for a widget that GTK does not have yet, and `is_first` says what
+    /// happens if that takes none, see [`AwaitedFocus`].
+    pub fn focus_host(&self, node: NodeId, host: &Host, is_first: bool) -> Result<(), ActionError> {
         if host.content().is_none() {
             return Err(ActionError::Failed("the NativeHost is empty".into()));
         }
         if host.shown().is_some() {
             return give_focus_into(host);
         }
+        let root = self.top(node).ok_or(ActionError::StaleNode(node))?;
         let window = host.root().and_downcast::<gtk4::Window>();
         // One that has not been laid out is not shown to the user yet, and GTK
-        // gives it a focus by itself.
-        let before = window.filter(|window| window.width() > 0).map(|window| {
+        // gives it a focus by itself. It has done so when a Dialog comes up.
+        let window = window.filter(|window| is_first || window.width() > 0);
+        let before = window.map(|window| {
             let focus = gtk4::prelude::GtkWindowExt::focus(&window);
             focus.map(|focus| focus.downgrade())
         });
-        self.awaited_focus
-            .replace(Some(AwaitedFocus { node, before }));
+        self.awaited_focus.borrow_mut().push(AwaitedFocus {
+            node,
+            root,
+            is_first,
+            before,
+        });
         Ok(())
+    }
+
+    /// Another focus counts in the window of this root now.
+    pub fn forget_awaited_focus(&self, root: NodeId) {
+        let mut awaited = self.awaited_focus.borrow_mut();
+        awaited.retain(|one| one.root != root);
     }
 
     /// The focus that was asked for before GTK had the widget, unless the user
     /// has moved it meanwhile.
-    fn give_awaited_focus(&self) {
-        let Some(awaited) = self.awaited_focus.take() else {
-            return;
-        };
-        let Some(host) = self.content_host(awaited.node) else {
-            return;
-        };
-        if host.content().is_some() && host.shown().is_none() {
-            self.awaited_focus.replace(Some(awaited));
+    fn give_awaited_focus(&self, awaited: AwaitedFocus) {
+        let host = self.content_host(awaited.node);
+        let is_early = |host: &Host| host.content().is_some() && host.shown().is_none();
+        if host.as_ref().is_some_and(is_early) {
+            self.awaited_focus.borrow_mut().push(awaited);
             return;
         }
-        let Some(window) = host.root().and_downcast::<gtk4::Window>() else {
+        let window = match awaited.is_first {
+            // The node may have gone.
+            true => self.gtk_window(awaited.root),
+            false => host.as_ref().and_then(|host| host.root().and_downcast()),
+        };
+        let Some(window) = window else {
             return;
         };
         let now = gtk4::prelude::GtkWindowExt::focus(&window);
@@ -682,13 +706,20 @@ impl Shared {
             // To nobody is what happens to a widget that goes.
             now.is_some() && now != before.and_then(|before| before.upgrade())
         });
-        if has_moved || !host.is_mapped() || !host.is_sensitive() {
+        if has_moved {
             return;
         }
-        // There may be nothing in it to focus, which is no error.
-        let _ = self.busy(|| give_focus_into(&host));
-        self.outdate(awaited.node);
-        self.draw_if_wanted(awaited.node);
+        let host = host
+            .filter(|host| host.is_ancestor(&window) && host.is_mapped() && host.is_sensitive());
+        let is_given = host.is_some_and(|host| self.busy(|| give_focus_into(&host)).is_ok());
+        if !is_given && awaited.is_first && self.is_up(awaited.root) {
+            // The same question again, which this widget now refuses at once. A Dialog in
+            // front of this one keeps the keyboard, as only the window here changes its focus.
+            self.busy(|| self.give_first_focus(awaited.root));
+        }
+        // Without one that was asked for there may be nothing to focus, which is no error.
+        self.outdate(awaited.root);
+        self.draw_if_wanted(awaited.root);
     }
 
     /// Does something from the main loop, if the backend still exists then.
@@ -1326,6 +1357,21 @@ impl Shared {
                     self.outdate_menus(menu);
                 }
             }
+            Op::SetNamedBy {
+                node,
+                label,
+                gives_name,
+            } => {
+                let label = label.filter(|_| gives_name);
+                let widget = self.nodes.borrow_mut().get_mut(&node).map(|entry| {
+                    entry.named_by = label;
+                    entry.widget.clone()
+                });
+                if let Some(widget) = widget.filter(|_| label.is_none()) {
+                    controls::relate(&widget, None);
+                }
+                self.name(node, PropertyId::AccessibleLabel);
+            }
             Op::SetClickable { node, is_clickable } => {
                 if let Some(column) = self.widget(node).and_downcast::<Column>() {
                     column.set_clickable(is_clickable);
@@ -1445,6 +1491,7 @@ impl Shared {
             axis: ScrollAxis::Vertical,
             label: String::new(),
             description: String::new(),
+            named_by: None,
             text: None,
             known_rows: Arc::default(),
             known_page: None,
@@ -1576,7 +1623,16 @@ impl Shared {
                 | PropertyId::AccessibleDescription
         );
         if renames {
-            let names = self.nodes.borrow().get(&node).map(|entry| {
+            self.name(node, property);
+        }
+    }
+
+    /// Tells assistive technology what a control is called and described with, after a
+    /// change of this property.
+    fn name(&self, node: NodeId, property: PropertyId) {
+        let names = {
+            let nodes = self.nodes.borrow();
+            nodes.get(&node).and_then(|entry| {
                 let is_named = !entry.label.is_empty() || !entry.description.is_empty();
                 let is_embedded =
                     entry.kind == WidgetKind::Window && !entry.widget.is::<gtk4::Window>();
@@ -1586,19 +1642,18 @@ impl Shared {
                     _ => true,
                 };
                 let title = entry.text.clone().filter(|_| is_embedded);
-                changes.then(|| {
-                    (
-                        Some(entry.label.clone())
-                            .filter(|label| !label.is_empty())
-                            .or(title)
-                            .unwrap_or_default(),
-                        entry.description.clone(),
-                        entry.text.clone(),
-                    )
-                })
-            });
-            if let Some(Some((label, description, text))) = names {
-                controls::describe(&widget, &label, &description, text.as_deref());
+                let label = Some(entry.label.clone()).filter(|label| !label.is_empty());
+                let label = label.or(title).unwrap_or_default();
+                let by = entry.named_by.and_then(|label| nodes.get(&label));
+                let by = by.map(|label| label.widget.clone());
+                let names = (label, entry.description.clone(), entry.text.clone(), by);
+                changes.then(|| (entry.widget.clone(), names))
+            })
+        };
+        if let Some((widget, (label, description, text, by))) = names {
+            controls::describe(&widget, &label, &description, text.as_deref());
+            if by.is_some() {
+                controls::relate(&widget, by.as_ref());
             }
         }
     }
@@ -1857,7 +1912,9 @@ impl Shared {
         let takes_it = host.is_none() || kind == WidgetKind::ScrollView;
         // The keyboard does not reach what is behind a Dialog, though its
         // window keeps the focus inside it.
-        let is_covered = self.top(node).is_some_and(|top| self.is_covered(top));
+        let is_covered = self
+            .top(node)
+            .is_some_and(|top| self.is_covered(top) || self.front_elsewhere(top).is_some());
         let focused = !kind.has_own_window()
             && !is_covered
             && takes_it
@@ -2129,15 +2186,9 @@ impl Shared {
 
     fn act(&self, node: NodeId, action: &Action) -> Result<(), ActionError> {
         let widget = self.widget(node).ok_or(ActionError::StaleNode(node))?;
-        // What the application around an embedded Window does, the core does not know.
-        if let Some(content) = self.top(node).and_then(|top| self.embedded_content(top)) {
-            if !content.is_mapped() {
-                return Err(ActionError::Hidden);
-            }
+        if let Some(top) = self.top(node) {
             let scrolls = matches!(action, Action::ScrollTo | Action::ScrollToRow(_));
-            if !content.is_sensitive() && !scrolls {
-                return Err(ActionError::Disabled);
-            }
+            self.check_place(top, scrolls)?;
         }
         let button = widget.downcast_ref::<gtk4::Button>();
         let check = widget.downcast_ref::<gtk4::CheckButton>();
@@ -2257,7 +2308,7 @@ impl Shared {
             }
             Action::Focus if widget.is::<Host>() => {
                 if let Some(host) = widget.downcast_ref::<Host>() {
-                    self.focus_host(node, host)?;
+                    self.focus_host(node, host, false)?;
                 }
             }
             Action::Focus if table.is_some() => {
@@ -2375,6 +2426,7 @@ fn node_of(op: &Op) -> NodeId {
         | Op::SetListRows { node, .. }
         | Op::SetClickable { node, .. }
         | Op::SetContextMenu { node, .. }
+        | Op::SetNamedBy { node, .. }
         | Op::ShowPage { node, .. } => node,
         Op::Insert { child, .. } | Op::Remove { child, .. } => child,
     }
@@ -2547,9 +2599,13 @@ impl Backend for GtkBackend {
         if matches!(action, Action::Click | Action::Answer(_)) {
             self.0.clicks.end();
         }
-        // The last one counts.
+        // The last one counts. Another Dialog still gets its first focus.
         if matches!(action, Action::Focus) {
-            self.0.awaited_focus.take();
+            let root = self.0.top(node);
+            root.into_iter()
+                .for_each(|root| self.0.forget_awaited_focus(root));
+            let mut awaited = self.0.awaited_focus.borrow_mut();
+            awaited.retain(|one| one.is_first);
         }
         self.0.act(node, action)?;
         if matches!(action, Action::Focus) {

@@ -339,6 +339,19 @@ fn missing_accessible_name() {
 }
 
 #[test]
+fn a_label_that_names_a_control_is_a_name_unless_it_says_nothing() {
+    let (ui, _, input) = one(WidgetKind::TextInput, "");
+    let column = ui.app.parent(input).unwrap().unwrap();
+    let label = ui.add(column, WidgetKind::Label, "of", "City");
+    ui.set(label, PropertyId::Names, input);
+    assert!(types(&ui.issues()).is_empty());
+    ui.set(label, PropertyId::Text, " ");
+    assert_eq!(types(&ui.issues()), ["missing_accessible_name"]);
+    ui.set(label, PropertyId::AccessibleLabel, "City");
+    assert!(types(&ui.issues()).is_empty());
+}
+
+#[test]
 fn frame_mismatch() {
     for (frame, is_issue) in [
         ([1.0, 1.0, 41.0, 15.0], false),

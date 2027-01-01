@@ -45,6 +45,26 @@ nva_status nva_gtk_native_host_set_content(nva_node node, GtkWidget *widget);
    that. */
 nva_status nva_gtk_native_host_remove_content(nva_node node);
 
+/* ---- Embedded Window ------------------------------------------------------ */
+
+/* A Window whose content is in a widget that the program puts into a window of
+   its own. The application is one of nva_app_new_within, and the loop is that
+   of the program. */
+
+/* The widget that shows the content of a Window, in place of a window that the
+   library makes. Every call returns the same one. The program puts it into one
+   of its own, and owns no reference (transfer none): the library keeps the
+   widget until it has a parent for the first time, or the Window has gone, and
+   from then on the container keeps it, as any other widget. It asks for the
+   size of its content, or the `width` and `height` of the Window. When nobody
+   holds it any more, as after the window around it was destroyed, the Window
+   closes: the handlers for `closed` run in the next turn. When the Window goes
+   first, or the application, the widget stays where it is, empty. Call this
+   before the turn that shows the Window, best before nva_app_start. Returns
+   NULL if that is over, if the node is no Window, or if its widget has gone,
+   with NVA_ERROR_VALUE. */
+GtkWidget *nva_gtk_window_widget(nva_node node);
+
 #ifdef __cplusplus
 }
 #endif

@@ -20,7 +20,7 @@ use nativane_core::{
     Action, ActionError, Answer, Application, Backend, BackendError, BackendInfo, Capability,
     CaptureError, CopyRequest, EnumValue, Image, ImageFileError, InputEvent, InputSink, Insets,
     LayoutMode, MeasureRequest, NodeId, Observed, Op, PasteRequest, Pictures, PropertyId, Rect,
-    Size, SliderMove, Strings, TurnError, Value, WidgetKind,
+    Size, SliderMove, Strings, TextStyle, TurnError, Value, WidgetKind,
 };
 use windows::Win32::Foundation::HWND;
 use windows::Win32::UI::WindowsAndMessaging::{
@@ -91,6 +91,7 @@ pub(crate) struct Node {
     pub text: String,
     placeholder: String,
     wraps: bool,
+    style: TextStyle,
     is_primary: bool,
     pub label: String,
     pub description: String,
@@ -262,6 +263,14 @@ impl Win32 {
         self.0.upgrade()?.handle(node)
     }
 
+    /// Runs what builds the interface with the current look, which a program with a
+    /// loop of its own has not given the thread.
+    pub(crate) fn with_styles<R>(&self, build: impl FnOnce() -> R) -> R {
+        let shared = self.0.upgrade();
+        let _active = shared.as_ref().map(|shared| shared.styles.activate());
+        build()
+    }
+
     /// For tests: how long a paste waits for a program that has only promised its text.
     #[doc(hidden)]
     pub fn set_clipboard_patience(&self, patience: std::time::Duration) {
@@ -284,23 +293,27 @@ impl Win32 {
         }
     }
 
-    /// Has the loop of the program around run the turns. `after` is called after each, with
-    /// whether the backend has failed.
-    pub(crate) fn be_guest(&self, after: impl Fn(bool) + 'static) -> Result<u64, BackendError> {
+    /// Has the loop of the program around run the turns.
+    pub(crate) fn be_guest(&self) -> Result<(), BackendError> {
         let shared = self.0.upgrade();
         let shared = shared.ok_or_else(|| BackendError::new("the application has ended"))?;
         shared.watch().map_err(|error| {
             BackendError::new(format!("Windows lets nobody follow the loop: {error}"))
         })?;
         shared.is_guest.set(true);
+        Ok(())
+    }
+
+    /// Has `after` called after each turn, with the number of the backend, which this returns,
+    /// and whether the application is over.
+    pub(crate) fn after_turns(&self, after: impl Fn(u64, bool) + 'static) -> Option<u64> {
+        let shared = self.0.upgrade()?;
+        let id = shared.id;
         let weak = Rc::downgrade(&shared);
-        let after = move || {
-            if let Some(shared) = weak.upgrade() {
-                after(shared.has_failed.get());
-            }
-        };
+        // Not kept, as the backend may end.
+        let after = move || after(id, Win32(Weak::clone(&weak)).has_ended());
         *shared.after_turn.borrow_mut() = Some(Rc::new(after));
-        Ok(shared.id)
+        Some(id)
     }
 
     /// Does not wait for the loop. Within a turn this is refused, and another one is asked
@@ -323,6 +336,12 @@ impl Win32 {
         if let Some(shared) = self.0.upgrade() {
             shared.requests.end();
         }
+    }
+
+    /// Whether there is nothing more to do for the loop of a program.
+    pub(crate) fn has_ended(&self) -> bool {
+        let shared = self.0.upgrade();
+        shared.is_none_or(|shared| shared.has_failed.get() || shared.sink.is_finished())
     }
 
     /// Whether the loop for this application has to end.
@@ -362,7 +381,9 @@ impl Win32Backend {
                 error,
             )
         })?;
-        Win32Backend::within(sink)
+        let backend = Win32Backend::within(sink)?;
+        backend.0.styles.keep();
+        Ok(backend)
     }
 
     /// The same for a program that has windows of its own: the thread keeps the awareness of
@@ -373,8 +394,12 @@ impl Win32Backend {
             |what: &str, error: windows::core::Error| BackendError::new(format!("{what}: {error}"));
         let styles = Styles::new()
             .map_err(|error| failed("Windows has no Common Controls of version 6", error))?;
+        // Windows gives a window procedure the look that the window was made with, so
+        // the turns, which run in that of the hub, have it, and so has what they make.
+        let active = styles.activate();
         let hub = sys::create_window(Class::Hub)
             .map_err(|error| failed("Windows cannot make a window", error))?;
+        drop(active);
         // Only version 6 answers.
         let has_current =
             sys::create_control(&styles, hub, Sort::Button, true).is_ok_and(|button| {
@@ -816,6 +841,7 @@ impl Shared {
                     text: entry.text.clone(),
                     placeholder: entry.placeholder.clone(),
                     wraps: entry.wraps,
+                    style: entry.style,
                     is_primary: entry.is_primary,
                     is_upright: parent.is_some_and(|parent| parent.kind == WidgetKind::Row),
                     // One that is disabled scrolls all the same.
@@ -891,7 +917,7 @@ impl Shared {
                 styles: &self.styles,
                 theme: &theme,
                 names: &self.names,
-                font: &fonts.font,
+                fonts: &fonts,
                 dpi,
             };
             let had = match had {
@@ -952,8 +978,8 @@ impl Shared {
                         // The user may be dragging its bar, or in it.
                         sys::release_mouse(had.handle);
                     }
-                    if had.dpi != dpi {
-                        controls::rescale(kind, had.handle, &fonts.font, dpi);
+                    if had.dpi != dpi || had.look.style != look.style {
+                        controls::rescale(kind, had.handle, fonts.of(&look), dpi);
                     }
                     if kind == WidgetKind::Select && !(is_visible && look.is_enabled) {
                         // Windows may leave it open.
@@ -1235,7 +1261,7 @@ impl Shared {
                     controls::rescale(kind, control.handle, &fonts.font, control.dpi);
                     controls::arrange_radios(control.handle, control.dpi, &fonts);
                 } else {
-                    fonts.font.give_to(control.handle);
+                    fonts.of(&control.look).give_to(control.handle);
                 }
             }
             self.renew_messages();
@@ -1388,6 +1414,8 @@ impl Shared {
                     entry.table.next = Some(rows.clone());
                 }
             }
+            // Windows takes the name of a control as a text, which comes as its label.
+            Op::SetNamedBy { .. } => {}
             Op::SetContextMenu { node, menu } => {
                 self.set_context_menu(node, menu);
                 batch.menus.extend(menu);
@@ -1442,6 +1470,7 @@ impl Shared {
             text: String::new(),
             placeholder: String::new(),
             wraps: true,
+            style: TextStyle::Body,
             is_primary: false,
             label: String::new(),
             description: String::new(),
@@ -1517,6 +1546,9 @@ impl Shared {
                     return;
                 }
                 (PropertyId::Wrap, _) => entry.wraps = is_on,
+                (PropertyId::Style, Value::Enum(EnumValue::TextStyle(style))) => {
+                    entry.style = *style;
+                }
                 (PropertyId::Primary, _) => entry.is_primary = is_on,
                 (PropertyId::Number, Value::F64(number)) => entry.range.number = *number,
                 (PropertyId::Minimum, Value::F64(number)) => entry.range.minimum = *number,

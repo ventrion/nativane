@@ -14,7 +14,7 @@
 /* The number that the buttons go to. */
 #define LIMIT 100
 
-enum { most_waiting = 16, most_of_unit = 15 };
+enum { most_waiting = 16, most_of_unit = 15, most_numbers = 100, most_of_text = 100 };
 enum event { amount_event, wraps_event, unit_event, tone_event, limit_event, events };
 
 /* What has happened before the function for it was given. */
@@ -27,15 +27,25 @@ struct told {
 
 struct nativane_extension_test_stepper {
     double amount;
-    int32_t wraps, tone, given;
+    /* The number that `lead` has answered, or -1. */
+    double led_from;
+    int32_t wraps, tone, given, calls;
     char unit[most_of_unit + 1];
     nativane_extension_test_f64_fn on_change;
     nativane_extension_test_i32_fn on_wraps_change, on_tone_change;
     nativane_extension_test_string_fn on_unit_change;
-    nativane_extension_test_fn on_limit;
+    nativane_extension_test_fn on_limit, on_ask;
+    void *ask_data;
+    nativane_extension_test_f64_fn on_level;
+    void *level_data;
     void *user_data[events];
     struct told waiting[most_waiting];
     int count;
+    /* The drawing that it shows. */
+    double numbers[most_numbers];
+    size_t numbers_len, text_len;
+    int32_t shapes;
+    char text[most_of_text + 1];
 #ifdef EXTENSION_TEST_GTK
     GtkWidget *button;
     guint idle;
@@ -46,6 +56,8 @@ struct nativane_extension_test_stepper {
 static char message[200];
 static nativane_extension_test_stepper *last;
 static int32_t count, fails, tells_on_free, is_something;
+static int32_t is_asking, freed_within = -1;
+static int32_t keeps_with = NATIVANE_EXTENSION_TEST_KEPT;
 static double begins_with = -1;
 
 static int32_t refuse(const char *why, const char *text, size_t length)
@@ -92,6 +104,16 @@ static void changed(nativane_extension_test_stepper *stepper, enum event of)
     memcpy(one->unit, stepper->unit, sizeof one->unit);
 }
 
+/* What waits to be told of a property is not told once that was set. */
+static void forget(nativane_extension_test_stepper *stepper, enum event of)
+{
+    int i, kept = 0;
+    for (i = 0; i < stepper->count; ++i)
+        if (stepper->waiting[i].of != of)
+            stepper->waiting[kept++] = stepper->waiting[i];
+    stepper->count = kept;
+}
+
 #ifdef EXTENSION_TEST_GTK
 static gboolean back_in_loop(gpointer data)
 {
@@ -107,12 +129,24 @@ static void value_changed(GtkSpinButton *button, gpointer data)
     if (stepper->is_setting)
         return;
     stepper->amount = gtk_spin_button_get_value(button);
+    stepper->led_from = -1;
     changed(stepper, amount_event);
     if (stepper->amount == LIMIT)
         changed(stepper, limit_event);
     tell(stepper);
 }
 #endif
+
+/* The widget has another number that the user has not chosen. */
+static void show(nativane_extension_test_stepper *stepper, double amount)
+{
+    stepper->amount = amount;
+#ifdef EXTENSION_TEST_GTK
+    stepper->is_setting = TRUE;
+    gtk_spin_button_set_value(GTK_SPIN_BUTTON(stepper->button), amount);
+    stepper->is_setting = FALSE;
+#endif
+}
 
 /* What the user does. */
 static void choose(nativane_extension_test_stepper *stepper, double amount)
@@ -121,6 +155,7 @@ static void choose(nativane_extension_test_stepper *stepper, double amount)
     gtk_spin_button_set_value(GTK_SPIN_BUTTON(stepper->button), amount);
 #else
     stepper->amount = amount;
+    stepper->led_from = -1;
     changed(stepper, amount_event);
     if (amount == LIMIT)
         changed(stepper, limit_event);
@@ -142,6 +177,7 @@ nativane_extension_test_stepper *nativane_extension_test_stepper_new(void)
         return NULL;
     }
     stepper->tone = NATIVANE_EXTENSION_TEST_TONE_PLAIN;
+    stepper->led_from = -1;
 #ifdef EXTENSION_TEST_GTK
     stepper->button = gtk_spin_button_new_with_range(0, 200, 1);
     g_object_ref_sink(stepper->button);
@@ -167,6 +203,8 @@ void nativane_extension_test_stepper_free(nativane_extension_test_stepper *stepp
     if (stepper == last)
         last = NULL;
     --count;
+    if (freed_within != 1)
+        freed_within = is_asking;
 #ifdef EXTENSION_TEST_GTK
     if (stepper->idle != 0)
         g_source_remove(stepper->idle);
@@ -188,19 +226,19 @@ void *nativane_extension_test_stepper_widget(nativane_extension_test_stepper *st
 int32_t nativane_extension_test_stepper_set_amount(nativane_extension_test_stepper *stepper, double amount)
 {
     char text[40];
+    ++stepper->calls;
     if (!(amount >= 0)) {
         snprintf(text, sizeof text, "%g", amount);
         return refuse("the amount cannot be %.*s", text, strlen(text));
     }
+    if (stepper->led_from == amount)
+        return keeps_with;
+    stepper->led_from = -1;
+    forget(stepper, amount_event);
     if (stepper->amount == amount)
         return 0;
-    stepper->amount = amount;
+    show(stepper, amount);
     ++stepper->given;
-#ifdef EXTENSION_TEST_GTK
-    stepper->is_setting = TRUE;
-    gtk_spin_button_set_value(GTK_SPIN_BUTTON(stepper->button), amount);
-    stepper->is_setting = FALSE;
-#endif
     return 0;
 }
 
@@ -259,6 +297,7 @@ int32_t nativane_extension_test_stepper_on_limit(
 
 int32_t nativane_extension_test_stepper_set_wraps(nativane_extension_test_stepper *stepper, int32_t wraps)
 {
+    forget(stepper, wraps_event);
     if (stepper->wraps != (wraps != 0)) {
         stepper->wraps = wraps != 0;
         ++stepper->given;
@@ -292,6 +331,8 @@ int32_t nativane_extension_test_stepper_set_unit(
         nativane_extension_test_stepper *stepper, const char *unit, size_t unit_len)
 {
     const int32_t taken = take_unit(stepper, unit, unit_len);
+    if (taken >= 0)
+        forget(stepper, unit_event);
     if (taken > 0)
         ++stepper->given;
     return taken < 0 ? taken : 0;
@@ -322,6 +363,8 @@ static int32_t take_tone(nativane_extension_test_stepper *stepper, int32_t tone)
 int32_t nativane_extension_test_stepper_set_tone(nativane_extension_test_stepper *stepper, int32_t tone)
 {
     const int32_t taken = take_tone(stepper, tone);
+    if (taken >= 0)
+        forget(stepper, tone_event);
     if (taken > 0)
         ++stepper->given;
     return taken < 0 ? taken : 0;
@@ -347,6 +390,86 @@ int32_t nativane_extension_test_stepper_step(nativane_extension_test_stepper *st
 {
     for (; times >= 1; times -= 1)
         choose(stepper, stepper->amount + by);
+    return 0;
+}
+
+/* How many numbers a shape has that begins here, and its bytes of the text, or 0 if it is
+ * not whole. A library that draws also looks for NaN, infinity and texts that are not UTF-8. */
+static size_t length_of(const double *numbers, size_t numbers_len, double *bytes)
+{
+    size_t i, needed = 1;
+    /* Where the fields are whose length is in front, after the code. */
+    const char *fields = numbers[0] == NATIVANE_EXTENSION_TEST_SHAPE_CLEAR ? ""
+        : numbers[0] == NATIVANE_EXTENSION_TEST_SHAPE_DOT                  ? "nnnnn"
+        : numbers[0] == NATIVANE_EXTENSION_TEST_SHAPE_PANEL                ? "nnnnnn"
+        : numbers[0] == NATIVANE_EXTENSION_TEST_SHAPE_SIGN                 ? "tptpn"
+                                                                           : NULL;
+    if (fields == NULL)
+        return 0;
+    for (i = 0; fields[i] != 0; ++i) {
+        const double number = needed < numbers_len ? numbers[needed] : -1;
+        ++needed;
+        if (fields[i] == 'n')
+            continue;
+        if (!(number >= 0 && number <= most_numbers))
+            return 0;
+        if (fields[i] == 't')
+            *bytes += number;
+        else
+            needed += 2 * (size_t)number;
+    }
+    return needed <= numbers_len ? needed : 0;
+}
+
+int32_t nativane_extension_test_stepper_draw(nativane_extension_test_stepper *stepper,
+        const double *numbers, size_t numbers_len, const char *text, size_t text_len)
+{
+    size_t at = 0;
+    double bytes = 0;
+    int32_t shapes = 0;
+    if (numbers_len > most_numbers || text_len > most_of_text)
+        return refuse("the drawing is too large%.*s", "", 0);
+    while (at < numbers_len) {
+        const size_t length = length_of(numbers + at, numbers_len - at, &bytes);
+        if (length == 0)
+            return refuse("the drawing is not whole%.*s", "", 0);
+        at += length;
+        ++shapes;
+    }
+    if (bytes != (double)text_len)
+        return refuse("the text \"%.*s\" has another length", text, text_len);
+    if (numbers_len > 0)
+        memcpy(stepper->numbers, numbers, numbers_len * sizeof *numbers);
+    if (text_len > 0)
+        memcpy(stepper->text, text, text_len);
+    stepper->text[text_len] = 0;
+    stepper->numbers_len = numbers_len;
+    stepper->text_len = text_len;
+    stepper->shapes = shapes;
+    return 0;
+}
+
+int32_t nativane_extension_test_stepper_find(nativane_extension_test_stepper *stepper,
+        const char *text, size_t text_len, double *at, int32_t *is_last)
+{
+    size_t i;
+    if (text_len == 0)
+        return refuse("nothing is everywhere%.*s", "", 0);
+    *at = -1;
+    *is_last = 0;
+    for (i = 0; i + text_len <= stepper->text_len; ++i) {
+        if (memcmp(stepper->text + i, text, text_len) == 0) {
+            *at = (double)i;
+            *is_last = i + text_len == stepper->text_len;
+            break;
+        }
+    }
+    return 0;
+}
+
+int32_t nativane_extension_test_stepper_count(nativane_extension_test_stepper *stepper, double *shapes)
+{
+    *shapes = stepper->shapes;
     return 0;
 }
 
@@ -393,6 +516,14 @@ nativane_extension_test_stepper *nativane_extension_test_test_last(void) { retur
 int32_t nativane_extension_test_test_count(void) { return count; }
 void nativane_extension_test_test_step(double by) { choose(last, last->amount + by); }
 void nativane_extension_test_test_idle(void) { tell(last); }
+void nativane_extension_test_test_lead(double to)
+{
+    last->led_from = last->amount;
+    show(last, to);
+    changed(last, amount_event);
+    tell(last);
+}
+void nativane_extension_test_test_keep_with(int32_t status) { keeps_with = status; }
 void nativane_extension_test_test_tell_tone(int32_t tone)
 {
     last->tone = tone;
@@ -405,4 +536,53 @@ double nativane_extension_test_test_amount(void) { return last->amount; }
 int32_t nativane_extension_test_test_wraps(void) { return last->wraps; }
 const char *nativane_extension_test_test_unit(void) { return last->unit; }
 int32_t nativane_extension_test_test_tone(void) { return last->tone; }
+size_t nativane_extension_test_test_numbers(const double **numbers)
+{
+    *numbers = last->numbers;
+    return last->numbers_len;
+}
+const char *nativane_extension_test_test_text(void) { return last->text; }
+int32_t nativane_extension_test_test_calls(void) { return last->calls; }
 int32_t nativane_extension_test_test_given(void) { return last->given; }
+
+int32_t nativane_extension_test_stepper_test_on_ask(
+        nativane_extension_test_stepper *stepper, nativane_extension_test_fn function, void *user_data)
+{
+    if (function != NULL && stepper->on_ask != NULL)
+        return given_already();
+    stepper->on_ask = function;
+    stepper->ask_data = user_data;
+    return 0;
+}
+
+int32_t nativane_extension_test_stepper_test_ask_of(nativane_extension_test_stepper *stepper)
+{
+    const int32_t before = is_asking;
+    is_asking = 1;
+    freed_within = -1;
+    if (stepper->on_ask != NULL)
+        stepper->on_ask(stepper->ask_data);
+    is_asking = before;
+    /* The library still has it. */
+    ++stepper->given;
+    return 0;
+}
+
+void nativane_extension_test_test_ask(void) { nativane_extension_test_stepper_test_ask_of(last); }
+
+int32_t nativane_extension_test_stepper_test_on_level(nativane_extension_test_stepper *stepper,
+        nativane_extension_test_f64_fn function, void *user_data)
+{
+    if (function != NULL && stepper->on_level != NULL)
+        return given_already();
+    stepper->on_level = function;
+    stepper->level_data = user_data;
+    return 0;
+}
+
+void nativane_extension_test_test_level(double level)
+{
+    if (last->on_level != NULL)
+        last->on_level(last->level_data, level);
+}
+int32_t nativane_extension_test_test_freed_within(void) { return freed_within; }

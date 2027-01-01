@@ -44,8 +44,8 @@ use crate::layout::rescale;
 use crate::scrolling::{capture_of, until};
 use crate::support::{Seen, Ui, client, handled, post, send, thread};
 use crate::user::{
-    bring_to_front, click_at, click_with, move_pointer, press, press_button, send_until,
-    turn_wheel_over, type_text,
+    bring_to_front, click_at, click_with, move_pointer, move_the_pointer_away, press, press_button,
+    send_until, turn_wheel_over, type_text,
 };
 
 fn keys(all: &[&str]) -> Strings {
@@ -319,6 +319,9 @@ fn drawn_by(ui: &Ui, list: HWND, work: impl FnOnce()) -> RECT {
 fn only_the_row_that_has_changed_is_drawn_again() {
     let ui = Ui::new();
     let files = files(&ui, 1000);
+    // The row under the pointer lights up, which draws it at a time of its own. An
+    // earlier test may have left the pointer where the window comes up.
+    move_the_pointer_away();
     window_of(&ui, files.node);
     ui.settle();
     let list = ui.handle(files.node);

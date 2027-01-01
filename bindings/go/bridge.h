@@ -31,6 +31,7 @@ typedef nva_status (*nativane_go_insets_fn)(nva_node, double, double, double, do
 typedef nva_status (*nativane_go_enum_fn)(nva_node, int32_t);
 typedef nva_status (*nativane_go_string_fn)(nva_node, const char *, size_t);
 typedef nva_status (*nativane_go_bytes_fn)(nva_node, const void *, size_t);
+typedef nva_status (*nativane_go_node_value_fn)(nva_node, nva_node);
 typedef nva_status (*nativane_go_strings_fn)(nva_node, const char *const *, const size_t *, size_t);
 typedef nva_status (*nativane_go_bind_fn)(nva_node, const nva_signal *, size_t, nva_value_fn,
         void *, nva_release_fn);
@@ -53,6 +54,17 @@ typedef void *(*nativane_go_control_fn)(nva_app, const char *, size_t, const cha
 nativane_go_result nativane_go_app_new(const char *id, size_t size);
 nativane_go_result nativane_go_app_on_error(nva_app app, uintptr_t callback);
 nativane_go_result nativane_go_app_run(nva_app app);
+/* For a program that has the loop. */
+typedef void *(*nativane_go_widget_fn)(nva_node);
+nativane_go_result nativane_go_app_new_within(const char *id, size_t size);
+nativane_go_result nativane_go_app_start(nva_app app);
+nativane_go_result nativane_go_app_quit_now(nva_app app);
+nativane_go_result nativane_go_widget(nativane_go_widget_fn function, nva_node window,
+        void **widget);
+/* On macOS, an autorelease pool of its own, so that what goes into it goes at its end.
+   Elsewhere there is none, and both do nothing. */
+void *nativane_go_pool_push(void);
+void nativane_go_pool_pop(void *pool);
 nativane_go_result nativane_go_app_post(nva_app app, uintptr_t callback);
 nativane_go_result nativane_go_app_copy_text(nva_app app, const char *text, size_t size);
 nativane_go_result nativane_go_app_paste_text(nva_app app, uintptr_t callback);
@@ -82,6 +94,8 @@ nativane_go_result nativane_go_set_string(nativane_go_string_fn function, nva_no
         const char *value, size_t size);
 /* The texts are one after the other at `texts`, as Go may hand over no pointers to
    pointers of its own. */
+nativane_go_result nativane_go_set_node(nativane_go_node_value_fn function, nva_node node,
+        nva_node other);
 nativane_go_result nativane_go_set_bytes(nativane_go_bytes_fn function, nva_node node,
         const void *data, size_t size);
 nativane_go_result nativane_go_set_strings(nativane_go_strings_fn function, nva_node node,
@@ -145,6 +159,8 @@ uintptr_t nativane_go_current(void);
 uintptr_t nativane_go_set_current(uintptr_t app);
 /* Whether a callback runs on this thread. */
 int32_t nativane_go_is_in_callback(void);
+// A number of the calling thread, which no other one has while it lives.
+uintptr_t nativane_go_thread(void);
 /* Notes that this is the thread of the function main, and tells it later. */
 void nativane_go_note_main_thread(void);
 int32_t nativane_go_is_main_thread(void);

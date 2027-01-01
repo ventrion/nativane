@@ -229,6 +229,15 @@ impl Application {
         Ok(tree.context_menu(node))
     }
 
+    /// What names a node for assistive technology, apart from its own `text`: its
+    /// `accessible_label`, or else the text of the Label whose `names` it is, or the
+    /// `accessible_label` of that. Empty if there is neither.
+    pub fn name(&self, node: NodeId) -> Result<String, UsageError> {
+        let tree = self.inner.tree.borrow();
+        tree.node(node)?;
+        Ok(tree.name(node))
+    }
+
     /// Takes a node with its subtree away from its parent, or from the roots, and a Menu
     /// from the node whose context menu it is.
     /// It stays alive, is not shown, and can be inserted again. Does nothing

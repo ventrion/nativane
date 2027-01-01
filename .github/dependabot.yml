@@ -1,0 +1,12 @@
+# The alerts of Dependabot are on for this repository and need no file. They do not cover the
+# Actions that the workflows use, as those are pinned to commits: so once a month one pull
+# request brings all of them up to date. Everything else is updated by hand.
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: monthly
+    groups:
+      actions:
+        patterns: ["*"]

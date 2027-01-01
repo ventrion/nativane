@@ -12,6 +12,8 @@ The contract is section 11 of the architecture document; what a NativeHost has f
 
 **The library may not be called while it calls.** An event only hands a value over; the binding posts the handler, which then runs in a turn like every other. So nobody who writes a library has to think of a handler that destroys the widget in the middle of its click, which is where most libraries of widgets have their worst bugs. The price is one turn between the click and the handler, as with every control of ours.
 
+**An internal event is a question, so it is answered at once.** At first `frame` of the canvas was posted as every event. Then the first picture was empty, a Dialog gave its first focus to the control after the canvas, as there were no parts yet, and a window that got wider showed the old drawing for a picture or more. The pen only computes, as the functions that give a Table its texts, and those run within the call of the platform too. So does the pen now: at the end of a layout, or when somebody wants to give the focus. It may call the library in it, which holds nothing while it asks. What a pen may not do is what `map` may not: change a state.
+
 **An event names its property, so that an old value never replaces a new one.** Handlers are posted, and signals settle after each. If the widget tells of `b` and then of `c` before the turn, the state is `b` for a moment, and a property that simply followed it would take a browser back to `b`. The core holds such a value back for its own controls; here the binding does it, as only it knows both the events and the signal. For that it gives the library its function for such an event at once, also if the application has no handler.
 
 **Callbacks have no release function here.** The binding gives one function for each event, once, and keeps what it points to until `free` has returned. A release function would be one more thing to do right in every library, and only the binding calls it.
@@ -49,12 +51,23 @@ The contract is section 11 of the architecture document; what a NativeHost has f
 | a drawing in one call | **shapes.** The description names each with its fields and a number. A kind with shapes has one function, `draw`, which takes a list of numbers and one text. The generated writer has a method for each shape |
 | `polyline`, `text`, `part` | fields of the types `points`, which has its length first, and `string`, which has its length in bytes among the numbers and its bytes in the text |
 | colours that follow light and dark | a field of the type `color`: two numbers, for light and dark, each `0xRRGGBBAA`, or the negative code of a role. The library looks them up when it paints, so nothing is drawn anew |
-| a call for each picture: size and time | an event without a value, and a call that `returns` width, height and time |
+| a call for each picture: size and time | an internal event without a value, told right before the picture, and a call that `returns` width, height and time |
 | `measure` | a call that `returns` two numbers |
 | parts for each picture | they are in the drawing, so the library has those of the last one, and tells them when the inspection asks |
-| `glide`, and whether a part is chosen | nothing of the library: the pen in each language computes both |
+| `glide` | the time of `view` and whether anybody sees it; the way itself the pen in each language computes |
+| whether a part is chosen | a call `is_chosen`. The library knows it from the click on, before the application has heard of it, so the next drawing shows it, as with every control. At first the pen was to compute this from the value of the application |
 
-The pen, and the function `canvas(ui, months, draw)`, are written by hand in each language, about as much as in the trial. They are in the same package, next to what is generated.
+The pen, and the function `canvas(ui, months, draw)`, are written by hand in each language, about as much as in the trial. They are in the same package, next to what is generated. The calls and the event that only they need are listed as `internal`, so that an application sees neither them nor a function `canvas(ui)` that draws nothing.
+
+**On Windows the canvas is one window, drawn in the memory.** Direct2D draws into a bitmap without the graphics card, and GDI copies it. So `PrintWindow` and `WM_PRINT`, with which the inspection takes its pictures (ADR 0017), get the same as the screen, there is no picture to bring back from the card, and nothing flickers. A window for each part would have given the keys and the screen reader for nothing, but not two parts that overlap or lie between pixels, nor a thousand of them.
+
+**What a screen reader gets there is written by hand,** about 500 lines with UI Automation, and not with AccessKit (`accesskit_windows` 0.35, MIT or Apache-2.0). It would hang its tree below the window of the canvas as well, whose parent has one of its own. But it needs `windows` 0.62 next to our 0.101, `accesskit`, `accesskit_consumer` and `parking_lot`, all of them in each shared library, and a tree of its own to be kept in step with the parts. What we need is one level of radio buttons, and `nativane-win32` has the same kind of code already, so nobody has to learn anything new for it.
+
+**On macOS the canvas is one view,** which draws with the paths and the texts of AppKit. Those are Core Graphics and Core Text below, and what a Label has comes for nothing: its font, its lines and its widths. Core Text itself would have been one more package. For a screen reader each part is an `NSAccessibilityElement`, which has a name and asks the view for the rest, so nothing has to be kept in step.
+
+**A disabled NativeHost says so with `isEnabled`.** AppKit has no disabled views, so a view in it could neither fade nor tell a screen reader. The view of the host now answers the method that every `NSControl` has, and has what is in it drawn anew. A library needs no function of Nativane for it, and one that nobody has written for Nativane is not touched.
+
+**What glides has a timer beside the clock of the screen,** four times a second. macOS stops that clock while the window is covered or the screen is off, and what is on its way has to end then too. One timer covers all of these cases, in place of a notification for each, and it runs only while something glides.
 
 ## Rejected
 
@@ -66,7 +79,7 @@ The pen, and the function `canvas(ui, months, draw)`, are written by hand in eac
 
 ## Consequences
 
-- An event of an extension comes one turn after the click, also in C++ and Rust.
+- An event of an extension comes one turn after the click, also in C++ and Rust. An internal one that names no property comes at once.
 - Two extensions with the same name cannot be in one program.
 - A library is found by each language in its own way, as that of Nativane, so there is a second file to give to others with every program.
 - The parts are for the inspection only. A screen reader sees what the widget itself tells the platform.

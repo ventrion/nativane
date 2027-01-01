@@ -7,7 +7,7 @@ use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
 use nativane::headless::Headless;
-use nativane::untyped::{Action, ActionError, Application, NodeId, PropertyId, Value};
+use nativane::untyped::{Action, ActionError, Application, NodeId, PropertyId, Value, WidgetKind};
 use nativane::{
     Align, App, Button, Column, Error, Insets, Label, Length, RunError, State, TextInput, Ui,
     UsageError,
@@ -351,6 +351,40 @@ fn the_errors_of_the_interface_surface_together() {
     let first = format!("\n  {}:{line}:34: Column.gap: property", file!());
     assert!(shown.contains(&first), "{shown}");
     assert!(shown.ends_with("\n  no such file"), "{shown}");
+}
+
+#[test]
+fn a_label_names_one_node_that_can_have_a_name() {
+    let foreign = start(|ui| {
+        ui.window();
+        ui.text_input()
+    });
+    let foreign = foreign.parts;
+    let result = try_start(|ui| {
+        let (city, label) = (ui.text_input(), ui.label().text("City"));
+        ui.window()
+            .child(ui.column().child(label.names(city)).child(city));
+        ui.label().names(city);
+        ui.label().names(ui.separator()).names(label);
+        ui.label().names(foreign);
+        // It is free again.
+        label.destroy();
+        ui.label().names(city);
+    });
+    let Err(RunError::Interface { errors, .. }) = result else {
+        panic!("it was built");
+    };
+    let texts: Vec<_> = errors.iter().map(without_location).collect();
+    let property = PropertyId::Names;
+    let kinds = [WidgetKind::Separator, WidgetKind::Label];
+    let [separator, label] = kinds.map(|kind| UsageError::WrongNode { property, kind });
+    let expected = [
+        UsageError::AlreadyNamed(WidgetKind::TextInput),
+        separator,
+        label,
+        UsageError::OtherApplication,
+    ];
+    assert_eq!(texts, expected.map(|error| format!("Label.names: {error}")));
 }
 
 #[test]

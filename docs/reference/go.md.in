@@ -2,7 +2,7 @@
 
 The API of Nativane for applications in Go, on Linux with GTK4, and on Windows and macOS with their own controls. [SKILL.md](../SKILL.md) has what holds for every language: the layout rules, and how to look at and operate a running application. `nativane skill install` puts this skill into your project; `cargo install --locked nativane-cli` installs the command.
 
-Contents: [Depend on it](#depend-on-it), [A whole application](#a-whole-application), [How it works](#how-it-works), [States and signals](#states-and-signals), [Rows that come and go](#rows-that-come-and-go), [Many records](#many-records), [Other goroutines](#other-goroutines), [Errors](#errors), [Quitting](#quitting), [Widgets of the platform](#widgets-of-the-platform), [Node kinds](#node-kinds), [Shared properties](#shared-properties), [Other methods](#other-methods), [Enums](#enums).
+Contents: [Depend on it](#depend-on-it), [A whole application](#a-whole-application), [How it works](#how-it-works), [States and signals](#states-and-signals), [Rows that come and go](#rows-that-come-and-go), [Many records](#many-records), [Other goroutines](#other-goroutines), [Errors](#errors), [Quitting](#quitting), [Widgets of the platform](#widgets-of-the-platform), [In an application that you have](#in-an-application-that-you-have), [Node kinds](#node-kinds), [Shared properties](#shared-properties), [Other methods](#other-methods), [Enums](#enums).
 
 ## Depend on it
 
@@ -164,7 +164,7 @@ The application ends when its last window closes. `ui.Quit` closes all windows w
 
 ## Widgets of the platform
 
-What no kind of node offers, such as a drawing or a video, is a widget of the platform in a `NativeHost`. Before you write a control that draws itself, read [A control of your own](own-control-go.md): it has the code for each platform, with keys, focus, a name for screen readers, dark colours and animation. [Show 3D](https://github.com/ventrion/nativane/blob/main/docs/guides/3d.md) has the graphics card draw, with OpenGL, Direct3D or Metal.
+For a chart, a rating or a diagram with parts that the user chooses, take [the canvas](https://nativane.dev/docs/canvas/), the extension `nativane-canvas`. What else no kind of node offers, such as a video, is a widget of the platform in a `NativeHost`. Before you write a control that draws itself, read [A control of your own](own-control-go.md): it has the code for each platform, with keys, focus, a name for screen readers, dark colours and animation. [Show 3D](https://github.com/ventrion/nativane/blob/main/docs/guides/3d.md) has the graphics card draw, with OpenGL, Direct3D or Metal.
 
 On Linux it is one of GTK, with the package `github.com/ventrion/nativane/bindings/go/gtk`. `gtk.Content(host, widget)` takes the address of a `GtkWidget`, so it works with any binding of GTK4 for Go and with cgo. The example is under [NativeHost](#nativehost).
 
@@ -179,6 +179,32 @@ On macOS it is a view of AppKit, with the package `github.com/ventrion/nativane/
 {{snippet bindings/go/internal/appkittest/reference.go appkit}}
 
 Any `NSView` that is in no other view will do. Its natural size is what AppKit knows of it, and otherwise the size that it has when it comes, so a view that only draws is made with a frame, or the node gets a width and a height.
+
+## In an application that you have
+
+A program with windows and a loop of its own takes one page or panel from Nativane: `Start` in place of `Run` builds the interface and returns, and the `Widget` function of the platform's package gives what shows a Window, to put where any widget of the platform goes. With GTK4 it is the address of a `GtkWidget`, here with cgo:
+
+{{snippet bindings/go/examples/embedded/program_gtk.go embedded}}
+
+`Start` returns a `*Running`, with `Quit`, which ends the page; `defer` it where the program ends its loop itself. Nothing ends the page when the `Running` is forgotten: it also ends with the window around it, and `OnClosed` runs in both cases. Errors of the interface are returned by `Start`, as by `Run`.
+
+Call `Start` on the thread of the program's loop, usually the main goroutine after `runtime.LockOSThread` in an `init`. Another goroutine is refused before anything is touched: `Widget` gives nil there, and `Quit` asks the loop to end the page. `Widget` is nil, or 0 on Windows, whenever there is no widget, and `OnError` says why. You get no reference of your own: Nativane keeps the widget until it is put into a container, and then that does. The widget asks for the size of its content, and has the background and the fonts of its place; Tab goes in and out. Dialogs open over the window around it. Menus of the Window are not shown, but context menus are.
+
+On Windows it is an `HWND`, from the package `win32`, here with `syscall`. The program gives it its place, and asks `win32.SizesOf` what the content needs, as Windows asks no window for its size:
+
+{{snippet bindings/go/examples/embedded/program_win32.go embedded-win32}}
+
+The page closes with the window around it, or with `DestroyWindow`. Tab goes in and out if the loop calls `IsDialogMessage` for the window around. Start the application with the awareness of the scale that the window around was made with, or `SetParent` fails.
+
+On macOS it is the address of an `NSView`, from the package `appkit`, for constraints or a frame:
+
+{{snippet bindings/go/examples/embedded/program_appkit.go embedded-appkit}}
+
+`add_page` is a function in Objective-C, in the preamble of cgo (`#cgo CFLAGS: -x objective-c -fobjc-arc`). `arrange` constrains the page to the four edges of its place:
+
+{{snippet bindings/go/examples/embedded/program_appkit.go embedded-appkit-helper}}
+
+With constraints the page is as high as its width needs, and the window gets no smaller than the page needs. A view in a tab of an `NSTabView` that was never selected has no superview yet, so the page does not end with the window around it. The page also closes when `NSApplication` terminates; a program that ends its loop with `stop` calls `Quit` before.
 
 ## Node kinds
 

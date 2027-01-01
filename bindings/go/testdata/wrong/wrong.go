@@ -46,6 +46,8 @@ func mistakes(ui nativane.UI) error {
 	ui.Window().ScrollIntoView()       // wrong
 	ui.Window().ContextMenu(ui.Menu()) // wrong
 	label.ContextMenu(label)           // wrong
+	label.Names(ui.Window())           // wrong
+	label.Names("city")                // wrong
 
 	// Values.
 	label.Text(1)                          // wrong

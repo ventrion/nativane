@@ -16,6 +16,8 @@ pub(crate) const HEADER: &str = "\
 
 /// The kind whose content is a widget of the platform.
 const NATIVE_HOST: &str = "NativeHost";
+/// The kind that can be embedded.
+const WINDOW: &str = "Window";
 /// The kind that shows records.
 const TABLE: &str = "Table";
 const LIST: &str = "List";
@@ -25,6 +27,7 @@ const LIST: &str = "List";
 const NAMES: &[&str] = &[
     "app",
     "child",
+    "computed",
     "detail",
     "detail_access",
     "error",
@@ -357,6 +360,9 @@ fn class(out: &mut String, spec: &Spec, kind: &Kind) {
         follow(out, &class);
         parts(out, &class);
     }
+    if kind.name == WINDOW {
+        widget(out, &class);
+    }
     if kind.name == TABLE {
         records(out, &class);
         scroll_to(out, &class, "table");
@@ -644,6 +650,36 @@ fn content(out: &mut String, class: &Class) {
     );
 }
 
+/// The method that gives the widget of an embedded Window, whose type the header of the
+/// platform adds.
+fn widget(out: &mut String, class: &Class) {
+    let template = "    template <class Platform = detail::include_the_header_of_the_platform>\n";
+    let doc = "The widget that shows the content of this window, in place of a window that Nativane\n\
+               makes, for a program that has windows of its own and calls `app::start`: with GTK a\n\
+               `GtkWidget *`, on Windows an `HWND`, on macOS an `NSView *`. This needs the header of\n\
+               the platform, <nativane/gtk.hpp>, <nativane/win32.hpp> or <nativane/appkit.hpp>,\n\
+               which says how the program puts it into its own window. Every call returns the same\n\
+               one.\n\n\
+               This window closes, with `on_closed`, when the one around the widget is destroyed.\n\
+               When this one goes first, the widget stays, empty.\n\n\
+               It is an error to ask for it once the window is shown in one of its own; null comes\n\
+               back then.";
+    for line in doc.lines() {
+        let _ = writeln!(out, "{}", format!("    /// {line}").trim_end());
+    }
+    let _ = writeln!(
+        out,
+        "{template}    [[nodiscard]] typename Platform::widget* widget(\n        {WHERE}) const\n    \
+         {{\n        \
+         typename Platform::widget* const made =\n            \
+         handle() == 0 ? nullptr : Platform::widget_of(handle());\n        \
+         if (handle() != 0 && made == nullptr)\n            \
+         detail::report(nva_last_error(), {});\n        \
+         return made;\n    }}\n",
+        class.call("widget")
+    );
+}
+
 /// The method that has the widget in a NativeHost follow a signal.
 fn follow(out: &mut String, class: &Class) {
     class.method(
@@ -712,7 +748,7 @@ pub(crate) fn default_text(property: &Property) -> String {
         Default::Insets([t, r, b, l]) => format!("`{t}`, `{r}`, `{b}`, `{l}`"),
         Default::Strings(texts) if texts.is_empty() => "none".into(),
         Default::Strings(texts) => format!("`{texts:?}`"),
-        Default::Bytes => "none".into(),
+        Default::Bytes | Default::Node => "none".into(),
         Default::Enum(value) => match &property.ty {
             Type::Enum(of) => format!("`{}::{}`", name(of), name(value)),
             _ => format!("`{value}`"),
@@ -722,6 +758,9 @@ pub(crate) fn default_text(property: &Property) -> String {
 
 /// The parameter of the method of a property, before the place of the call.
 pub(crate) fn setter_parameter(property: &Property) -> String {
+    if property.ty == Type::Node {
+        return "const child& other".into();
+    }
     format!(
         "const property<{}>& {}",
         cpp_type(&property.ty),
@@ -737,27 +776,24 @@ pub(crate) fn handler_arguments(event: &KindEvent) -> String {
 
 fn setter(out: &mut String, class: &Class, property: &Property) {
     let default = default_text(property);
-    let min = property.min.map(|min| format!(" Smallest: `{min}`."));
+    let doc = format!("{}\n\n{}", property.doc, property.limits(&default, "`"));
     let method = name(&property.name);
+    let (of_c, of_spec, call) = (&class.of_c, &property.name, class.call(&method));
+    let body = match property.ty {
+        Type::Node => {
+            format!("        detail::refer(&nva_{of_c}_set_{of_spec}, handle(), other, {call});\n")
+        }
+        _ => format!(
+            "        {method}.apply(handle(), &nva_{of_c}_set_{of_spec}, &nva_{of_c}_bind_{of_spec},\n            \
+             {call});\n"
+        ),
+    };
     class.method(
         out,
-        &format!(
-            "{}\n\nDefault: {default}.{}",
-            property.doc,
-            min.unwrap_or_default()
-        ),
+        doc.trim_end(),
         "",
-        &format!(
-            "{method}({},\n        {WHERE})",
-            setter_parameter(property)
-        ),
-        &format!(
-            "        {method}.apply(handle(), &nva_{of_c}_set_{of_spec}, &nva_{of_c}_bind_{of_spec},\n            \
-             {});\n",
-            class.call(&method),
-            of_c = class.of_c,
-            of_spec = property.name,
-        ),
+        &format!("{method}({},\n        {WHERE})", setter_parameter(property)),
+        &body,
     );
 }
 
@@ -876,6 +912,7 @@ pub(crate) fn cpp_type(ty: &Type) -> String {
         Type::Insets => "nativane::insets".into(),
         Type::Strings => "std::vector<std::string>".into(),
         Type::Bytes => "std::span<const std::byte>".into(),
+        Type::Node => "nativane::child".into(),
         Type::Enum(of) => format!("nativane::{}", name(of)),
     }
 }

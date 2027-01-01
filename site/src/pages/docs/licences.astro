@@ -9,7 +9,8 @@ const list = join(PROGRAMS, 'crates.json');
 const crates = existsSync(list) ? JSON.parse(readFileSync(list, 'utf8')) : [];
 ---
 
-<Page title="Licences" weight={0.3}>
+<Page title="Licences of Nativane and what it uses"
+  description="Nativane has the Apache License 2.0. Here are also the licences of the fonts of this site and of the crates in the programs that run in its pages." weight={0.3}>
   <h1>Licences</h1>
   <h2 id="nativane">Nativane</h2>
   <p>Apache License 2.0: <a href="/docs/licences/nativane.txt">its text</a>.</p>

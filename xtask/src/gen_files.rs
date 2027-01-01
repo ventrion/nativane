@@ -50,6 +50,16 @@ const EXTENSIONS: &[(&str, &str, &str)] = &[
         "bindings/go/internal/extensiontest",
     ),
     (
+        "extensions/sample/extension.toml",
+        "extensions/sample",
+        "extensions/sample/go",
+    ),
+    (
+        "extensions/canvas/extension.toml",
+        "extensions/canvas",
+        "extensions/canvas/go",
+    ),
+    (
         "extensions/browser/extension.toml",
         "extensions/browser",
         "extensions/browser/go",
@@ -104,6 +114,7 @@ pub fn run(root: &Path, check: bool) -> Result<Vec<String>, Box<dyn Error>> {
     ];
     let read = |path: &str| fs::read_to_string(root.join(path));
     let skill = reference::generate(&spec, &read)?;
+    let pages = reference::generate_pages(&spec, &read)?;
     let file = |path| read(path).map_err(|e| format!("{path}: {e}"));
     let readme = notes::readme(&file(README)?, &file(notes::STATE)?)
         .map_err(|e| format!("{README}: {e}"))?;
@@ -111,6 +122,7 @@ pub fn run(root: &Path, check: bool) -> Result<Vec<String>, Box<dyn Error>> {
     let outputs: Vec<(String, String)> = outputs
         .into_iter()
         .chain(skill)
+        .chain(pages)
         .chain([(README, readme)])
         .map(|(path, content)| (path.to_owned(), content))
         .collect();
@@ -198,6 +210,14 @@ fn guides(
         guides::check_links(&path, &content, &read, &exists)?;
         filled.push((path, content));
     }
+    // These pages are no guides, but their links are looked at too.
+    let is_page = |path: &str| reference::PAGES.iter().any(|(_, page)| *page == path);
+    for (page, content) in generated.iter().filter(|(path, _)| is_page(path)) {
+        let exists = |target: &str| {
+            generated.iter().any(|(name, _)| name == target) || root.join(target).exists()
+        };
+        guides::check_links(page, content, &read, &exists)?;
+    }
     let path = format!("{}/{}", guides::GUIDES, guides::CONTENTS);
     match read(&path) {
         Ok(text) => {
@@ -218,7 +238,7 @@ fn guides(
 mod tests {
     use super::*;
 
-    const ALL: [&str; 39] = [
+    const ALL: [&str; 41] = [
         CORE,
         RUST,
         FFI,
@@ -244,6 +264,8 @@ mod tests {
         "skills/nativane/reference/cpp.md",
         "skills/nativane/reference/python.md",
         "skills/nativane/reference/go.md",
+        "docs/extensions.md",
+        "extensions/canvas/skills/nativane-canvas/making.md",
         README,
         "skills/nativane/reference/own-control-rust.md",
         "skills/nativane/reference/own-control-cpp.md",
@@ -286,6 +308,23 @@ mod tests {
             fs::create_dir_all(to.parent().unwrap()).unwrap();
             fs::copy(repository.join(file), to).unwrap();
         };
+        // What a text in this directory links to, but for the skill, which is generated.
+        let linked = |directory: &str, text: &str| {
+            for link in guides::links(text) {
+                let link = link.split('#').next().unwrap_or_default();
+                let target = repository.join(directory).join(link);
+                let to = root.path().join(directory).join(link);
+                if link.contains("../skills") || link.is_empty() {
+                    continue;
+                }
+                if target.is_dir() {
+                    fs::create_dir_all(to).unwrap();
+                } else {
+                    fs::create_dir_all(to.parent().unwrap()).unwrap();
+                    fs::copy(target, to).unwrap();
+                }
+            }
+        };
         copy(SPEC);
         EXTENSIONS
             .iter()
@@ -303,26 +342,24 @@ mod tests {
         for name in guides::ORDER {
             let guide = format!("{}/{name}.md", guides::GUIDES);
             copy(&guide);
-            // The programs, and the other files that the guide takes in.
-            for file in fs::read_dir(repository.join(guides::GUIDES).join(name)).unwrap() {
+            // The programs, and the other files that the guide takes in. One whose
+            // code is all from elsewhere has no directory.
+            for file in fs::read_dir(repository.join(guides::GUIDES).join(name))
+                .into_iter()
+                .flatten()
+            {
                 let file = file.unwrap().file_name().into_string().unwrap();
                 copy(&format!("{}/{name}/{file}", guides::GUIDES));
             }
             let text = fs::read_to_string(repository.join(&guide)).unwrap();
-            for link in guides::links(&text) {
-                let link = link.split('#').next().unwrap_or_default();
-                let target = repository.join(guides::GUIDES).join(link);
-                let to = root.path().join(guides::GUIDES).join(link);
-                if link.starts_with("../../skills") || link.is_empty() {
-                    continue;
-                }
-                if target.is_dir() {
-                    fs::create_dir_all(to).unwrap();
-                } else {
-                    fs::create_dir_all(to.parent().unwrap()).unwrap();
-                    fs::copy(target, to).unwrap();
-                }
-            }
+            guides::sources(&text).for_each(copy);
+            linked(guides::GUIDES, &text);
+        }
+        for (template, page) in reference::PAGES {
+            copy(template);
+            let text = fs::read_to_string(repository.join(template)).unwrap();
+            reference::sources(&text).for_each(copy);
+            linked(Path::new(page).parent().unwrap().to_str().unwrap(), &text);
         }
         let (begin, end) = notes::README_MARKS;
         fs::write(root.path().join(README), format!("{begin}\n{end}\n")).unwrap();

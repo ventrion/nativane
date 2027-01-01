@@ -13,37 +13,14 @@
 # It has to work with the Bash of macOS, version 3.2, and with Git Bash.
 set -euo pipefail
 
-root=$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)
-is_windows='' is_macos=''
-if [[ $(uname) == Darwin ]]; then
-    is_macos=yes
-    # shellcheck source=scripts/macos/commands.sh
-    source "$root/scripts/macos/commands.sh"
-elif [[ ${OS:-} == Windows_NT ]]; then
-    is_windows=yes
-    # As all programs understand it, such as D:/nativane.
-    root=$(cygpath -m "$root")
-    # shellcheck source=scripts/windows/msvc.sh
-    source "$root/scripts/windows/msvc.sh"
-fi
+# shellcheck source=scripts/release/common.sh
+source "$(dirname "${BASH_SOURCE[0]}")/common.sh"
 cd "$root"
 
-target=$root/target
 dist=$target/dist
 work=$target/release-work
 version=$(cargo --quiet --locked xtask version)
-library=libnativane_ffi.so component=gtk suffix=
-targets=("$(uname -m)-unknown-linux-gnu")
-platform=linux-$(uname -m)
-if [[ $is_macos ]]; then
-    library=libnativane_ffi.dylib component=appkit platform=macos-universal
-    targets=(aarch64-apple-darwin x86_64-apple-darwin)
-    # The oldest macOS that has all that the backend calls (ADR 0018).
-    export MACOSX_DEPLOYMENT_TARGET=11.0
-elif [[ $is_windows ]]; then
-    library=nativane_ffi.dll component=win32 platform=windows-x86_64 suffix=.exe
-    targets=(x86_64-pc-windows-msvc)
-fi
+library=${prefix}nativane_ffi.$extension
 name=nativane-$version-$platform
 
 build() {
@@ -54,13 +31,7 @@ build() {
         cargo build --locked --release -p nativane-ffi --target "$one"
         built+=("$target/$one/release/$library")
     done
-    if [[ $is_macos ]]; then
-        lipo -create "${built[@]}" -output "$work/lib/$library"
-    else
-        cp "${built[0]}" "$work/lib/$library"
-    fi
-    # The import library, which the linker of MSVC takes.
-    [[ ! $is_windows ]] || cp "${built[0]}.lib" "$work/lib/$library.lib"
+    merge_library "$work/lib/$library" "${built[@]}"
     uv run --no-project python scripts/release/licences.py "$work/THIRD-PARTY.txt" "${targets[@]}"
     archive
     wheel
@@ -68,37 +39,17 @@ build() {
 }
 
 archive() {
-    if [[ $is_windows ]]; then
-        use_msvc
-        export CMAKE_GENERATOR=Ninja CXX=cl
-    fi
+    cmake_compiler
     cmake -S bindings/cpp -B "$work/cmake" -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_LIBDIR=lib \
         "-DNATIVANE_LIBRARY=$work/lib/$library"
     cmake --install "$work/cmake" --prefix "$work/$name"
     cp LICENSE "$work/THIRD-PARTY.txt" "$work/$name"
-    if [[ $is_windows ]]; then
-        (cd "$work" && cmake -E tar cf "$dist/$name.zip" --format=zip "$name")
-    else
-        tar -C "$work" -czf "$dist/$name.tar.gz" "$name"
-    fi
+    pack "$work" "$name" "$dist"
 }
 
 wheel() {
-    local built
     export NATIVANE_LIBRARY=$work/lib/$library NATIVANE_THIRD_PARTY=$work/THIRD-PARTY.txt
-    # As a Python for macOS 11 and both processors builds it.
-    [[ ! $is_macos ]] || export _PYTHON_HOST_PLATFORM=macosx-11.0-universal2
-    uv build --wheel --out-dir "$work/wheel" bindings/python
-    built=("$work"/wheel/*.whl)
-    if [[ $is_windows || $is_macos ]]; then
-        cp "${built[0]}" "$dist"
-    else
-        # PyPI takes no wheel for "linux" but only one for a version of the C library.
-        # The library would do with 2.34, but systems before 2.39 have no GTK 4.14: there
-        # pip had better say that it has no wheel. auditwheel refuses if 2.39 is too old.
-        uvx auditwheel@6.8.2 repair --plat "manylinux_2_39_$(uname -m)" --only-plat \
-            --exclude '*' --wheel-dir "$dist" "${built[0]}"
-    fi
+    build_wheel bindings/python "$dist"
 }
 
 # operate <directory>: starts the program `counter` there, or with NATIVANE_PYTHON the
@@ -115,26 +66,21 @@ operate() {
 
 test_archive() {
     # With a space, as the name of a user can give a directory one.
-    local place="$work/test/a place" prefix
+    local place="$work/test/a place" installed
     rm -rf "$work/test"
     mkdir -p "$place" "$work/test/go"
-    if [[ $is_windows ]]; then
-        (cd "$place" && cmake -E tar xf "$dist/$name.zip")
-        use_msvc
-        export CMAKE_GENERATOR=Ninja CXX=cl
-    else
-        tar -C "$place" -xzf "$dist/$name.tar.gz"
-    fi
-    prefix=$place/$name
-    ls "$prefix/LICENSE" "$prefix/THIRD-PARTY.txt"
+    unpack "$dist" "$name" "$place"
+    cmake_compiler
+    installed=$place/$name
+    ls "$installed/LICENSE" "$installed/THIRD-PARTY.txt"
     cmake -S bindings/cpp/tests/package -B "$work/test/cpp" -DCMAKE_BUILD_TYPE=Release \
-        "-DCMAKE_PREFIX_PATH=$prefix" "-DCOMPONENTS=$component"
+        "-DCMAKE_PREFIX_PATH=$installed" "-DCOMPONENTS=$component"
     cmake --build "$work/test/cpp"
     operate "$work/test/cpp"
 
     # Go, whose linker on Windows takes the DLL itself.
-    local lib=$prefix/lib
-    [[ ! $is_windows ]] || lib=$prefix/bin
+    local lib=$installed/lib
+    [[ ! $is_windows ]] || lib=$installed/bin
     export GOFLAGS=-mod=readonly GOPROXY=off CGO_LDFLAGS="'-L$lib'"
     [[ $is_windows ]] || CGO_LDFLAGS+=" '-Wl,-rpath,$lib'"
     go -C bindings/go build -o "$work/test/go/counter$suffix" ./examples/counter

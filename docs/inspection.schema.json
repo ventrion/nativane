@@ -814,6 +814,13 @@
           "format": "uint",
           "minimum": 0
         },
+        "name": {
+          "description": "What names the node for assistive technology if that is a Label, whose property\n`names` it is: the text of the Label. Left out if there is none, and if the node has\nan `accessible_label`, which wins.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
         "out_of_view": {
           "description": "True if the user has to scroll to see anything of the node, as all of it\nis outside of the view of a ScrollView around it. Any action scrolls there\nfirst. Left out if it is false.",
           "type": "boolean"

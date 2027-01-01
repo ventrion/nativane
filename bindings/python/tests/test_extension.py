@@ -13,13 +13,12 @@ import threading
 import types
 import unittest
 import weakref
-from collections.abc import Callable, Iterator
+from collections.abc import Iterator
 from typing import Any
 from unittest import mock
 
-from nativane_extension_test import Stepper, Tone, stepper
-from support import ID, _function, parts, perform, until
-from support import run as run_steps
+from nativane_extension_test import Stepper, StepperDrawing, Tone, stepper
+from support import ID, _function, parts, perform, run, until
 
 from nativane import App, Error, InterfaceError, Node, Ui, _library
 from nativane._abi import ERROR_CAPABILITY
@@ -44,13 +43,27 @@ class Sample:
         self.count = function("count", ctypes.c_int32)
         self.step = function("step", None, ctypes.c_double)
         self.idle = function("idle", None)
+        self.ask = function("ask", None)
+        self.freed_within = function("freed_within", ctypes.c_int32)
         self.amount = function("amount", ctypes.c_double)
+        self.lead = function("lead", None, ctypes.c_double)
+        self.keep_with = function("keep_with", None, ctypes.c_int32)
+        self.calls = function("calls", ctypes.c_int32)
         self.given = function("given", ctypes.c_int32)
         self.tell_tone = function("tell_tone", None, ctypes.c_int32)
         self.wraps = function("wraps", ctypes.c_int32)
         self.unit = function("unit", ctypes.c_char_p)
         self.tone = function("tone", ctypes.c_int32)
         self.show_something = function("show_something", None, ctypes.c_int32)
+        place = ctypes.POINTER(ctypes.c_double)
+        self._numbers = function("numbers", ctypes.c_size_t, ctypes.POINTER(place))
+        self._text = function("text", ctypes.c_char_p)
+
+    def shown(self) -> tuple[list[float], str]:
+        """The drawing that the last instance has."""
+        first = ctypes.POINTER(ctypes.c_double)()
+        count = self._numbers(ctypes.byref(first))
+        return first[:count], self._text().decode()
 
 
 def property_of(node: Node, name: str) -> str:
@@ -75,21 +88,6 @@ def told_of(errors: list[Error]) -> list[str]:
 
 class Thing:
     """Something that a handler holds."""
-
-
-def run(
-    interface: Callable[[Ui], Iterator[None]], on_error: Callable[[Error], object]
-) -> None:
-    """As that of `support`, with two turns for each `yield`. An event takes its turn
-    among what is posted, as the next step does, and what the event has caused may
-    reach the widget only after all that was posted before that turn has run."""
-
-    def twice(ui: Ui) -> Iterator[None]:
-        for _ in interface(ui):
-            yield
-            yield
-
-    run_steps(twice, on_error)
 
 
 class Extensions(unittest.TestCase):
@@ -212,6 +210,24 @@ class Extensions(unittest.TestCase):
             ["Stepper.on_change: the function has raised RuntimeError: no"],
         )
 
+    def test_an_event_that_waits_ends_with_a_value_that_is_set(self) -> None:
+        told: list[Error] = []
+        log: list[float] = []
+        library = self.library
+
+        def interface(ui: Ui) -> Iterator[None]:
+            library.begin(7, 0)
+            number = stepper(ui).amount(5)
+            number.on_change(log.append)
+            ui.window().child(number)
+            yield
+            library.idle()
+            yield
+            self.assertEqual(log, [])
+
+        run(interface, told.append)
+        self.assertEqual(told_of(told), [])
+
     def test_an_event_takes_its_turn_among_the_posted_functions(self) -> None:
         told: list[Error] = []
         log: list[str] = []
@@ -225,6 +241,34 @@ class Extensions(unittest.TestCase):
             ui.post(log.append, "after")
             yield
             self.assertEqual(log, ["before", "heard 1", "after"])
+
+        run(interface, told.append)
+        self.assertEqual(told_of(told), [])
+
+    def test_what_is_posted_after_an_event_finds_the_widget_compared(self) -> None:
+        told: list[Error] = []
+        seen: list[float] = []
+        library = self.library
+
+        def interface(ui: Ui) -> Iterator[None]:
+            number = stepper(ui).amount(ui.state(1.0))
+            number.on_change(lambda _now: None)
+            ui.window().child(number)
+            yield
+
+            def look() -> None:
+                seen.append(library.amount())
+
+            # Nobody takes the edits over, so they are undone before what follows
+            # the last of them.
+            library.step(1)
+            ui.post(look)
+            library.step(1)
+            ui.post(look)
+            library.step(1)
+            ui.post(look)
+            yield
+            self.assertEqual(seen, [4, 4, 1])
 
         run(interface, told.append)
         self.assertEqual(told_of(told), [])
@@ -484,6 +528,49 @@ class Extensions(unittest.TestCase):
             ['Stepper.unit: the unit "a unit that is too long" is too long'],
         )
 
+    def test_a_drawing_goes_to_the_library_with_all_that_is_in_it(self) -> None:
+        told: list[Error] = []
+        lines: list[int] = []
+
+        def has() -> None:
+            numbers, text = self.library.shown()
+            dot = [2, 1.5, -2, 3, 0xFF0000FF, -2]
+            panel = [3, 1, 2, 3, 4, 1, 2]
+            sign = [40, 3, 1, 5, 6, 5, 2, 7, 8, 9, 10, 0.5]
+            self.assertEqual(numbers, [*dot, *panel, *sign, 1])
+            self.assertEqual(text, "n\u00e9\u20ac b")
+
+        def interface(ui: Ui) -> Iterator[None]:
+            number = stepper(ui)
+            ui.window().child(number)
+            drawing = StepperDrawing().dot((1.5, -2), 3, (0xFF0000FF, -2))
+            drawing.panel((1, 2, 3, 4), True, Tone.STRONG)
+            drawing.sign("n\u00e9", [(5, 6)], "\u20ac b", [(7, 8), (9, 10)], 0.5)
+            self.assertIs(number.draw(drawing.clear()), number)
+            has()
+            self.assertEqual(number.count(), 4)
+            self.assertEqual(number.find("\u20ac"), (3, False))
+            self.assertEqual(number.find(" b"), (6, True))
+            yield
+            # What is refused leaves the drawing as it was, and a result that is none
+            # is zero.
+            for _ in range(100):
+                drawing.clear()
+            lines.append(line() + 1)
+            number.draw(drawing)
+            self.assertEqual(number.find(""), (0, False))
+            has()
+
+        run(interface, told.append)
+        self.assertEqual(
+            told_of(told),
+            [
+                "Stepper.draw: the drawing is too large",
+                "Stepper.find: nothing is everywhere",
+            ],
+        )
+        self.assertEqual(told[0].lineno, lines[0])
+
     def test_an_event_may_have_no_value_and_a_call_several(self) -> None:
         log: list[object] = []
         told: list[Error] = []
@@ -529,6 +616,92 @@ class Extensions(unittest.TestCase):
         run(interface, told.append)
         self.assertEqual(told_of(told), ["Stepper.amount: the amount cannot be -1"])
 
+    def test_an_agent_reads_what_the_widget_keeps_and_not_what_it_was_given(
+        self,
+    ) -> None:
+        told: list[Error] = []
+        library = self.library
+
+        def interface(ui: Ui) -> Iterator[None]:
+            state = ui.state(1.0)
+            number = stepper(ui).amount(state)
+            ui.window().child(number)
+
+            def shows(amount: int) -> None:
+                self.assertEqual(library.amount(), amount)
+                self.assertEqual(property_of(number, "value"), f'String("{amount}")')
+
+            yield
+            # The signal says 1, and the widget has gone from there to 8.
+            library.lead(8)
+            yield
+            self.assertEqual(library.calls(), 2)
+            shows(8)
+            state.set(2)
+            yield
+            shows(2)
+            # What it was led to is no longer what it has.
+            state.set(8)
+            yield
+            shows(8)
+            library.lead(9)
+            yield
+            # A value takes the place of the signal also then.
+            number.amount(8)
+            shows(9)
+            state.set(3)
+            yield
+            shows(9)
+            library.lead(10)
+            number.amount(9)
+            yield
+            shows(10)
+            number.amount(4)
+            shows(4)
+            library.lead(5)
+            yield
+            shows(5)
+            # A status that there is not is as 0.
+            library.keep_with(2)
+            number.amount(4)
+            self.assertEqual(property_of(number, "value"), 'String("4")')
+
+        try:
+            run(interface, told.append)
+        finally:
+            library.keep_with(1)
+        self.assertEqual(told, [])
+
+    def test_a_handler_that_takes_over_what_the_widget_keeps_gives_nothing_back(
+        self,
+    ) -> None:
+        told: list[Error] = []
+        library = self.library
+
+        def interface(ui: Ui) -> Iterator[None]:
+            state = ui.state(1.0)
+            number = stepper(ui).amount(state).on_change(state.set)
+            ui.window().child(number)
+            yield
+            library.lead(8)
+            yield
+            self.assertEqual((state.get(), library.calls()), (8, 1))
+            self.assertEqual(property_of(number, "value"), 'String("8")')
+            state.set(1)
+            yield
+            # It is known to have it still, also after a value that is refused.
+            self.assertEqual(library.calls(), 2)
+            self.assertEqual(property_of(number, "value"), 'String("8")')
+            number.amount(-1)
+            self.assertEqual(property_of(number, "value"), 'String("8")')
+            state.set(8)
+            yield
+            self.assertEqual((library.amount(), library.calls()), (8, 3))
+            self.assertEqual(property_of(number, "value"), 'String("8")')
+
+        run(interface, told.append)
+        self.assertEqual(told_of(told), ["Stepper.amount: the amount cannot be -1"])
+
     def test_the_instance_is_freed_when_its_node_ends(self) -> None:
         told: list[Error] = []
         library = self.library
@@ -565,6 +738,93 @@ class Extensions(unittest.TestCase):
         self.assertEqual(held(), before)
         self.assertEqual(len(told), 5, told_of(told))
         self.assertEqual([e.receiver for e in told[:4]], ["Stepper"] * 4)
+
+    def test_an_internal_event_runs_at_once_and_only_computes(self) -> None:
+        told: list[Error] = []
+        library = self.library
+        calls: list[str] = []
+        at = 0
+
+        def interface(ui: Ui) -> Iterator[None]:
+            nonlocal at
+            count = ui.state(0)
+            number = stepper(ui)
+            ui.window().child(number)
+
+            def asked() -> None:
+                calls.append("asked")
+                # Never within itself.
+                library.ask()
+                if len(calls) == 1:
+                    count.set(1)
+                else:
+                    raise ValueError("no")
+
+            at = line() + 1
+            number._hear("test_on_ask", None, asked)
+            yield
+            library.ask()
+            # At once, and told in a turn that comes.
+            self.assertEqual((calls, count.get(), told), (["asked"], 0, []))
+            yield
+            self.assertEqual(len(told), 1)
+            library.ask()
+            self.assertEqual((len(calls), len(told)), (2, 1))
+            yield
+
+        run(interface, told.append)
+        self.assertEqual(
+            told_of(told),
+            [
+                "State.set: nothing can be changed while a signal, a text of a row or "
+                "an order is computed",
+                "Stepper.test_on_ask: the function has raised ValueError: no",
+            ],
+        )
+        self.assertEqual(told[1].lineno, at)
+        self.assertIsInstance(told[1].__cause__, ValueError)
+
+    def test_an_instance_is_never_freed_within_an_internal_event(self) -> None:
+        told: list[Error] = []
+        library = self.library
+        before = held()
+
+        def interface(ui: Ui) -> Iterator[None]:
+            window = ui.column()
+            ui.window().child(window)
+            for is_of_the_extension in (False, True):
+                number = stepper(ui)
+                window.child(number)
+                number._hear("test_on_ask", None, number.destroy)
+                yield
+                if is_of_the_extension:
+                    number._invoke("test_ask_of")
+                else:
+                    library.ask()
+                # Kept until the library is through with it.
+                self.assertEqual((library.count(), library.freed_within()), (1, -1))
+                yield
+                self.assertEqual((library.count(), library.freed_within()), (0, 0))
+            number = stepper(ui)
+            window.child(number)
+            number._hear("test_on_ask", None, number.destroy)
+            yield
+            # The application ends before the turn that would free it.
+            library.ask()
+            ui.quit()
+
+        run(interface, told.append)
+        self.assertEqual(told_of(told), [])
+        # Freed by the end, or else when the next one is made.
+
+        def build(ui: Ui) -> None:
+            stepper(ui).destroy()
+            ui.window()
+            ui.quit()
+
+        App(ID).run(build)
+        self.assertEqual((library.count(), library.freed_within()), (0, 0))
+        self.assertEqual(held(), before)
 
     def test_an_error_names_the_line_of_the_application(self) -> None:
         library = self.library

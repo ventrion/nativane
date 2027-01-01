@@ -9,7 +9,7 @@ use std::collections::{BTreeMap, HashMap};
 use std::ops::Range;
 
 use nativane_core::{
-    Application, ImageFileError, NodeId, Observed, PropertyId, Rect, Value, WidgetKind,
+    Application, ImageFileError, NodeId, Observed, PropertyId, Rect, Value, ValueType, WidgetKind,
 };
 
 use crate::issues;
@@ -43,6 +43,8 @@ pub(crate) struct Entry {
     /// `None` for what is in no context menu.
     pub place_in_context_menu: Option<InContextMenu>,
     pub id: String,
+    /// What a Label names it, if it has no `accessible_label`.
+    pub name: Option<String>,
     /// See [`Snapshot::path`].
     path: String,
     pub visible: bool,
@@ -131,7 +133,26 @@ impl Snapshot {
             }
             snapshot.roots.extend(root);
         }
+        snapshot.refer(app);
         snapshot
+    }
+
+    /// Adds the properties whose value is a node, each as the path of that. One that is in
+    /// no window has none.
+    fn refer(&mut self, app: &Application) {
+        for index in 0..self.entries.len() {
+            let Entry { node, kind, .. } = self.entries[index];
+            for property in kind.properties() {
+                if property.value_type() == ValueType::Node
+                    && let Ok(Value::Node(Some(other))) = app.property(node, *property)
+                    && let Some(other) = self.position(other)
+                {
+                    let path = PropertyValue::String(self.path(other));
+                    let properties = &mut self.entries[index].properties;
+                    properties.insert(property.name().into(), path);
+                }
+            }
+        }
     }
 
     /// A node and all that is reported with it.
@@ -269,6 +290,7 @@ impl Snapshot {
             context_menu: None,
             place_in_context_menu: above.place_in_context_menu,
             id,
+            name: name(app, node),
             path: above.path.clone(),
             visible,
             enabled,
@@ -394,6 +416,7 @@ impl Snapshot {
         });
         Node {
             id: entry.id.clone(),
+            name: entry.name.clone(),
             path: self.path(index),
             kind: entry.kind.name().into(),
             content: entry.content.clone(),
@@ -520,13 +543,22 @@ fn properties(
     own.filter_map(|property| {
         let value = app.property(node, *property).ok()?;
         let is_told = value != property.default_value() || is_edited(*property);
+        let is_told = is_told && property.value_type() != ValueType::Node;
         is_told.then(|| (property.name().into(), value.into()))
     })
     .collect()
 }
 
+/// What a Label names a node.
+fn name(app: &Application, node: NodeId) -> Option<String> {
+    let is_own = !text(app, node, PropertyId::AccessibleLabel).is_empty();
+    let name = app.name(node).ok().filter(|_| !is_own)?;
+    (!name.is_empty()).then_some(name)
+}
+
 impl From<Value> for PropertyValue {
-    /// As a message shows the value.
+    /// As a message shows the value. That of a node is its path, which only
+    /// [`Snapshot::refer`] knows.
     fn from(value: Value) -> Self {
         match value {
             Value::Bool(value) => PropertyValue::Bool(value),
@@ -541,6 +573,7 @@ impl From<Value> for PropertyValue {
             ),
             Value::Strings(texts) => PropertyValue::Strings(texts.to_vec()),
             Value::Bytes(file) => PropertyValue::Bytes { bytes: file.len() },
+            Value::Node(_) => PropertyValue::String(String::new()),
             Value::Enum(value) => PropertyValue::String(value.name().into()),
         }
     }

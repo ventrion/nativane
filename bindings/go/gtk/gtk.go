@@ -20,6 +20,7 @@ package gtk
 // From nativane_gtk.h, which needs the headers of GTK.
 extern int32_t nva_gtk_native_host_set_content(uint64_t node, void *widget);
 extern int32_t nva_gtk_native_host_remove_content(uint64_t node);
+extern void *nva_gtk_window_widget(uint64_t window);
 */
 import "C"
 
@@ -51,4 +52,21 @@ func Content[P unsafe.Pointer | uintptr](host nativane.NativeHost, widget P) nat
 // of its own. It loses its parent with the next iteration of the main loop.
 func RemoveContent(host nativane.NativeHost) {
 	platform.Call(host, "gtk", "RemoveContent", C.nva_gtk_native_host_remove_content)
+}
+
+// Widget returns the widget that shows the content of a Window, in place of a window
+// that Nativane makes, for a program of GTK that has started the application with
+// [nativane.App.Start]. It is the address of a GtkWidget, and every call returns the
+// same one. The program puts it where it likes, as any widget.
+//
+// Call it while the interface is built, or in the handler that makes the Window:
+// before the turn that would show it. It is an error later, and for a Window that has
+// closed, and the result is nil then.
+//
+// The caller owns no reference: Nativane keeps the widget until it has a parent for
+// the first time, and from then on its container does. So it ends with the window
+// around it, and the Window closes. A program that takes a reference, as a Go object
+// for the widget may, keeps the Window open.
+func Widget(window nativane.Window) unsafe.Pointer {
+	return platform.Widget(window, "gtk", "Widget", C.nva_gtk_window_widget)
 }

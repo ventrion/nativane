@@ -5,9 +5,10 @@
  * A page of the web, or HTML of the application, shown by the engine of the platform.
  *
  * What holds for every function: it is called on one thread, which is also where the
- * library calls its functions. A status is 0 or negative, and a call that fails changes
- * nothing. Texts are UTF-8 with their length in bytes, and only valid until the call
- * returns. The whole contract is section 11 of docs/architecture.md of Nativane.
+ * library calls its functions. A status is 0 or negative, or that of a property that
+ * keeps what it shows, and a call that fails changes nothing. Texts are UTF-8 with their
+ * length in bytes, and only valid until the call returns. The whole contract is section
+ * 11 of docs/architecture.md of Nativane.
  */
 #ifndef NATIVANE_BROWSER_H
 #define NATIVANE_BROWSER_H
@@ -43,6 +44,10 @@ extern "C" {
 #define NATIVANE_BROWSER_ERROR_UNSUPPORTED (-11)
 /* It is not possible at this moment. */
 #define NATIVANE_BROWSER_ERROR_STATE (-12)
+/* No error, but what a function that sets a property may return: the widget has understood
+ * the value and keeps what it shows, the other value that its last event for this
+ * property has told. */
+#define NATIVANE_BROWSER_KEPT 1
 
 /* An event without a value, and one with a truth value or an enum, a number or a
  * text. */
@@ -72,7 +77,8 @@ NATIVANE_BROWSER_API nativane_browser_browser *nativane_browser_browser_new(void
 /* Its GtkWidget, HWND or NSView, always the same one. */
 NATIVANE_BROWSER_API void *nativane_browser_browser_widget(nativane_browser_browser *self);
 
-/* The page, which begins with http:// or https://. Empty while there is none, or HTML of the application. */
+/* The page, which begins with http:// or https://. Empty while there is none, or HTML of the application.
+ * Returns NATIVANE_BROWSER_KEPT if it keeps what it shows. */
 NATIVANE_BROWSER_API int32_t nativane_browser_browser_set_address(
         nativane_browser_browser *self, const char *address, size_t address_len);
 

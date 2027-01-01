@@ -12,7 +12,7 @@ use crate::callback::{self, Callback, ErrorFn, TaskFn, TextFn};
 use crate::error::{self, Failure, Outcome};
 use crate::generated::{self, ABI_VERSION, status};
 use crate::handle;
-use crate::node::with_node;
+use crate::node::{same_application, with_node};
 pub(crate) use crate::records::{
     list_set_records, node_reset_records, node_scroll_to, node_update_record, table_set_records,
 };
@@ -65,6 +65,14 @@ fn is_compatible((major, minor): (u16, u16), library: (u16, u16)) -> bool {
 }
 
 pub(crate) fn app_new(version: u32, id: Text) -> Outcome<u64> {
+    create(version, id, false)
+}
+
+pub(crate) fn app_new_within(version: u32, id: Text) -> Outcome<u64> {
+    create(version, id, true)
+}
+
+fn create(version: u32, id: Text, is_within: bool) -> Outcome<u64> {
     // Neither is cut off by accident, these are the two halves.
     let version = ((version >> 16) as u16, version as u16);
     if !is_compatible(version, ABI_VERSION) {
@@ -79,26 +87,28 @@ pub(crate) fn app_new(version: u32, id: Text) -> Outcome<u64> {
         let message = format!("{id:?} is not an application id such as \"org.example.Notes\"");
         return Err(Failure::new(status::VALUE, message));
     }
-    application::create(id).map(handle::from_application)
+    application::create(id, is_within).map(handle::from_application)
 }
 
 /// The application of a handle, unless a caller further up still uses it, or
 /// may do so: what the end of the application frees would be missing there.
 fn to_end(app: u64) -> Outcome<Rc<App>> {
     let app = application::of_handle(app)?;
-    let message = if callback::is_running() {
-        "an application cannot be run or ended in a callback"
-    } else if app.is_in_use() {
-        // The program was called by the platform, which no callback shows.
-        "the application is running, so it cannot be run or ended"
-    } else {
-        return Ok(app);
-    };
-    Err(Failure::new(status::STATE, message))
+    if app.is_in_use() {
+        // Also where the platform has called the program, which no callback shows.
+        let message = "the application is running or in a callback, so it cannot be run or ended";
+        return Err(Failure::new(status::STATE, message));
+    }
+    Ok(app)
 }
 
 pub(crate) fn app_run(app: u64) -> Outcome<()> {
     let app = to_end(app).map_err(Failure::for_the_caller)?;
+    if callback::is_running() {
+        let message = "an application cannot be run in a callback";
+        return Err(Failure::new(status::STATE, message).for_the_caller());
+    }
+    app.check_loop(false).map_err(Failure::for_the_caller)?;
     let result = catch_unwind(AssertUnwindSafe(|| app.run()));
     app.end();
     // `export` makes an error of a panic.
@@ -106,8 +116,26 @@ pub(crate) fn app_run(app: u64) -> Outcome<()> {
 }
 
 pub(crate) fn app_destroy(app: u64) -> Outcome<()> {
-    to_end(app)?.end();
+    to_end(app)?.abandon();
     Ok(())
+}
+
+pub(crate) fn app_start(app: u64) -> Outcome<()> {
+    let app = application::of_handle(app).map_err(Failure::for_the_caller)?;
+    app.check_loop(true).map_err(Failure::for_the_caller)?;
+    if app.is_in_use() {
+        let message = "an application cannot be started in one of its callbacks";
+        return Err(Failure::new(status::STATE, message).for_the_caller());
+    }
+    let result = catch_unwind(AssertUnwindSafe(|| app.start()));
+    if !matches!(result, Ok(Ok(()))) {
+        app.abandon();
+    }
+    result.unwrap_or_else(|panic| resume_unwind(panic))
+}
+
+pub(crate) fn app_quit_now(app: u64) -> Outcome<()> {
+    application::of_handle(app)?.quit_now()
 }
 
 pub(crate) fn app_post(app: u64, task: Callback<TaskFn>) -> Outcome<()> {
@@ -192,8 +220,7 @@ fn with_child(
     insert: impl FnOnce(&Application, NodeId, NodeId) -> Result<(), UsageError>,
 ) -> Outcome<()> {
     with_node(parent, |app, parent| {
-        let (number, child) = handle::to_node(child)?;
-        app.check_owns(number)?;
+        let child = same_application(app, child)?;
         Ok(insert(&app.core, parent, child)?)
     })
 }
@@ -212,6 +239,22 @@ pub(crate) fn node_clear(node: u64) -> Outcome<()> {
 
 pub(crate) fn node_focus(node: u64) -> Outcome<()> {
     with_node(node, |app, node| Ok(app.core.focus(node)?))
+}
+
+pub(crate) fn node_computed_size(
+    node: u64,
+    width: Option<&mut f64>,
+    height: Option<&mut f64>,
+) -> Outcome<()> {
+    with_node(node, |app, node| {
+        let frame = app.core.computed_frame(node)?.unwrap_or_default();
+        for (place, length) in [(width, frame.width), (height, frame.height)] {
+            if let Some(place) = place {
+                *place = length;
+            }
+        }
+        Ok(())
+    })
 }
 
 pub(crate) fn node_scroll_into_view(node: u64) -> Outcome<()> {

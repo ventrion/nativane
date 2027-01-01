@@ -107,7 +107,9 @@ type extended struct {
 	// The property that is the value for an agent.
 	value string
 	// The node is gone, and so is the instance.
-	hasEnded   bool
+	hasEnded bool
+	// How many internal events of it run, during which it is not freed.
+	hearing    int
 	free       func()
 	properties map[string]*tracked
 	slots      map[string]*eventSlot
@@ -141,6 +143,9 @@ type eventSlot struct {
 	handler *callback
 	// The value of the type of the handler, and whether the binding knows it.
 	value func(told any) (any, bool)
+	// Whether the handler is that of an internal event, which runs at once, and
+	// whether it does now.
+	isHeard, isRunning bool
 }
 
 // NewExtension makes a node of the kind Self and its instance, for the constructor in the
@@ -153,6 +158,8 @@ type eventSlot struct {
 func NewExtension[Self ExtensionHandle, I any](ui UI, library *ExtensionLibrary,
 	create func() (I, ExtensionInstance, bool), wrap func(Extension[Self], I) Self,
 ) Self {
+	// Those that no turn was left for.
+	freeEnded()
 	of := reflect.TypeFor[Self]()
 	bindings.Store(of.PkgPath()+".", nil)
 	kind := of.Name()
@@ -238,10 +245,65 @@ func (e *extended) fill(create func() (ExtensionInstance, bool)) bool {
 	return true
 }
 
-// release frees the instance, and what the library was given lives until that has
-// returned.
+// release is the end of the node.
 func (e *extended) release() {
 	e.hasEnded = true
+	// Else `hear` has the instance freed once the library is through with it.
+	if e.hearing == 0 {
+		e.finish()
+	}
+}
+
+// freeLater frees the instance in the next turn, or with the end of the application.
+// The library has called an internal event, and goes on with the instance when that
+// has returned.
+func (e *extended) freeLater() {
+	// A post that is refused releases what it was given at once, which is too early.
+	// The library refuses none before the application has ended, and calls nobody
+	// after that.
+	isPosting := true
+	isPosted := e.app.post(&callback{app: e.app, run: func() {}, forget: func() {
+		if !isPosting {
+			e.finish()
+		}
+	}})
+	isPosting = false
+	// The application has ended, such as within this event. The next extension that is
+	// made on this thread frees it.
+	if !isPosted {
+		ended.Lock()
+		defer ended.Unlock()
+		if ended.on == nil {
+			ended.on = map[C.uintptr_t][]*extended{}
+		}
+		thread := C.nativane_go_thread()
+		ended.on[thread] = append(ended.on[thread], e)
+	}
+}
+
+// ended are the instances that no turn is left for, by the thread of their application,
+// which is the one that their libraries take a call on.
+var ended struct {
+	sync.Mutex
+	on map[C.uintptr_t][]*extended
+}
+
+// freeEnded frees those of this thread.
+func freeEnded() {
+	thread := C.nativane_go_thread()
+	ended.Lock()
+	all := ended.on[thread]
+	delete(ended.on, thread)
+	ended.Unlock()
+	// Nothing is locked while the libraries end them.
+	for _, e := range all {
+		e.finish()
+	}
+}
+
+// finish frees the instance, and what the library was given lives until that has
+// returned.
+func (e *extended) finish() {
 	e.free()
 	for _, slot := range e.slots {
 		slot.handle.Delete()
@@ -335,7 +397,11 @@ func (e *extended) tellValue(name string, value any) {
 	}
 }
 
-// give gives the widget a value, and says whether it has it now or will.
+// keptStatus is that of a library whose widget has understood a value and keeps what it
+// shows.
+const keptStatus = 1
+
+// give gives the widget a value, and says whether that is done or will be.
 func give[T comparable](e *extended, name string, property *tracked, value T,
 	set func(T) int32, from *call,
 ) bool {
@@ -343,8 +409,13 @@ func give[T comparable](e *extended, name string, property *tracked, value T,
 	if property.queued > 0 || property.has == any(value) {
 		return true
 	}
-	if !e.succeeds(set(value), from) {
+	status := set(value)
+	if !e.succeeds(status, from) {
 		return false
+	}
+	// It has what the last event said, and an agent reads that already.
+	if status == keptStatus {
+		return true
 	}
 	property.has = nil
 	e.tellValue(name, value)
@@ -477,7 +548,7 @@ func ExtensionOn[S ExtensionHandle, T comparable](of S, method string, handler f
 		e.app.complain(&from, nilHandler)
 		return of
 	}
-	if slot := slotFor[T](e, method, tell, &from); slot != nil {
+	if slot := slotFor[T](e, method, tell, &from, false); slot != nil {
 		slot.handler = &callback{call: from, app: e.app, run: func(told any) {
 			value, _ := told.(T)
 			handler(value)
@@ -499,19 +570,67 @@ func ExtensionOnEvent[S ExtensionHandle](of S, method string, handler func(),
 		e.app.complain(&from, nilHandler)
 		return of
 	}
-	if slot := slotFor[struct{}](e, method, tell, &from); slot != nil {
+	if slot := slotFor[struct{}](e, method, tell, &from, false); slot != nil {
 		slot.handler = &callback{call: from, app: e.app, run: func(any) { handler() }}
+	}
+	return of
+}
+
+// ExtensionHear sets the function of an internal event with a value, which the package
+// of the extension hears and no application: it asks for something that the platform
+// needs now. It runs at once, within the library, and only computes, as that given to
+// [Map]: it must not set a state. A panic is an error, which OnError gets in a turn that
+// comes. It never runs within itself, and the instance is not freed while it runs.
+func ExtensionHear[S ExtensionHandle, T comparable](of S, method string, function func(T),
+	tell ExtensionTell,
+) S {
+	var run func(any)
+	if function != nil {
+		run = func(told any) {
+			value, _ := told.(T)
+			function(value)
+		}
+	}
+	return hearing[T](of, method, run, tell)
+}
+
+// ExtensionHearEvent is [ExtensionHear] for an event without a value.
+func ExtensionHearEvent[S ExtensionHandle](of S, method string, function func(),
+	tell ExtensionTell,
+) S {
+	var run func(any)
+	if function != nil {
+		run = func(any) { function() }
+	}
+	return hearing[struct{}](of, method, run, tell)
+}
+
+func hearing[T any, S ExtensionHandle](of S, method string, run func(any),
+	tell ExtensionTell,
+) S {
+	e := reach(of, method)
+	if e == nil {
+		return of
+	}
+	from := call{e.kind, method, here()}
+	if run == nil {
+		e.app.complain(&from, nilFunction)
+		return of
+	}
+	if slot := slotFor[T](e, method, tell, &from, true); slot != nil {
+		slot.handler = &callback{call: from, app: e.app, run: run}
 	}
 	return of
 }
 
 // slotFor is the slot of an event. If it is new, the library is given a function for it.
 // Nil if it takes none, which is reported.
-func slotFor[T any](e *extended, method string, tell ExtensionTell, from *call) *eventSlot {
+func slotFor[T any](e *extended, method string, tell ExtensionTell, from *call, isHeard bool,
+) *eventSlot {
 	if slot := e.slots[method]; slot != nil {
 		return slot
 	}
-	slot := &eventSlot{instance: e, name: method}
+	slot := &eventSlot{instance: e, name: method, isHeard: isHeard}
 	var function unsafe.Pointer
 	of := reflect.TypeFor[T]()
 	switch of.Kind() {
@@ -553,8 +672,44 @@ func slotFor[T any](e *extended, method string, tell ExtensionTell, from *call) 
 	return nil
 }
 
-// post is called by the library, which may not be called before this returns.
+// hear runs the function of an internal event.
+func (s *eventSlot) hear(told any) {
+	e, handler := s.instance, s.handler
+	// Never within itself, whatever the library does.
+	if e.hasEnded || s.isRunning || handler == nil {
+		return
+	}
+	value, isKnown := s.value(told)
+	s.isRunning = true
+	e.hearing++
+	// Also after runtime.Goexit.
+	defer func() {
+		s.isRunning = false
+		e.hearing--
+		if e.hasEnded && e.hearing == 0 {
+			e.freeLater()
+		}
+	}()
+	e.app.attempt(handler, func() {
+		if !isKnown {
+			e.app.report(handler.error(unknownValue(value)))
+			return
+		}
+		handler.run.(func(any))(value)
+	})
+}
+
+func unknownValue(value any) string {
+	return fmt.Sprintf("the library tells the value %d, which this binding does not know", value)
+}
+
+// post is called by the library. That of an event of the application may not call the
+// library before this returns.
 func (s *eventSlot) post(told any) {
+	if s.isHeard {
+		s.hear(told)
+		return
+	}
 	if s.property != nil {
 		s.property.queued++
 	}
@@ -587,8 +742,7 @@ func (s *eventSlot) run(value any, isKnown bool) {
 		if handler != nil {
 			from = handler.call
 		}
-		e.app.report(from.error(fmt.Sprintf(
-			"the library tells the value %d, which this binding does not know", value)))
+		e.app.report(from.error(unknownValue(value)))
 	case handler != nil:
 		handler.guard(func() { handler.run.(func(any))(value) })
 	}
@@ -618,7 +772,7 @@ func ExtensionEdits[T comparable, S ExtensionHandle](of S, property, event strin
 	tell ExtensionTell,
 ) {
 	if e := reach(of, "New"); e != nil {
-		if slot := slotFor[T](e, event, tell, &e.made); slot != nil {
+		if slot := slotFor[T](e, event, tell, &e.made, false); slot != nil {
 			slot.property = e.property(property)
 		}
 	}

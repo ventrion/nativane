@@ -196,6 +196,19 @@ func (n node) open(of, method string, owner Owner) {
 	}
 }
 
+// setNode sets a property whose value is another node.
+func (n node) setNode(function C.nativane_go_node_value_fn, of, method string, other Child) {
+	if !n.isUsable(of, method) {
+		return
+	}
+	given := nodeOf(other)
+	if given.app == nil {
+		n.app.complain(&call{of, method, here()}, "the node is nil")
+	} else if given.id != 0 {
+		n.app.check(C.nativane_go_set_node(function, n.id, given.id), of, method)
+	}
+}
+
 func (n node) contextMenu(of, method string, menu node) {
 	if !n.isUsable(of, method) {
 		return
@@ -384,6 +397,18 @@ func (ui UI) Handle() uint64 {
 }
 
 func init() {
+	platform.Widget = func(window any, of, method string, function unsafe.Pointer) unsafe.Pointer {
+		n := window.(Window).node
+		if !n.isUsable(of, method) {
+			return nil
+		}
+		var widget unsafe.Pointer
+		result := C.nativane_go_widget(C.nativane_go_widget_fn(function), n.id, &widget)
+		if !n.app.check(result, of, method) {
+			return nil
+		}
+		return widget
+	}
 	platform.Call = func(host any, of, method string, function unsafe.Pointer) {
 		n := host.(NativeHost).node
 		if n.isUsable("NativeHost", method) {

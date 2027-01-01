@@ -17,6 +17,8 @@
 //! | `{{enums}}` | every enum with its values |
 //! | `{{state SECTION}}` | that section of `docs/state.md` |
 //!
+//! The page for whoever writes an extension, `docs/extensions.md`, is made in the same way.
+//!
 //! `{{kind_names}}` and `{{version}}`, that of the framework, are replaced
 //! anywhere in a line. Under each kind, the
 //! references have the notes of [`crate::notes`].
@@ -29,7 +31,7 @@ use std::io;
 use thiserror::Error;
 
 use crate::rust::{pascal, snake};
-use crate::{Children, Enum, EnumValue, Kind, KindEvent, Property, Spec};
+use crate::{Children, Enum, EnumValue, Kind, KindEvent, Property, Spec, Type};
 use crate::{cpp, go, notes, python, rust_binding};
 
 /// Where the templates are.
@@ -117,6 +119,33 @@ pub fn generate(
             Ok((path, page.fill()?))
         })
         .collect()
+}
+
+/// Templates with their pages: that for whoever writes an extension, and that on how an
+/// application makes a canvas, which is part of the skill of its package.
+pub const PAGES: [(&str, &str); 2] = [
+    ("docs/reference/extensions.md.in", "docs/extensions.md"),
+    (
+        "docs/reference/canvas.md.in",
+        "extensions/canvas/skills/nativane-canvas/making.md",
+    ),
+];
+
+/// Generates [`PAGES`], like the files of [`generate`].
+pub fn generate_pages(
+    spec: &Spec,
+    read: &dyn Fn(&str) -> io::Result<String>,
+) -> Result<Vec<(&'static str, String)>, ReferenceError> {
+    let fill = |(template, path)| {
+        let page = Page {
+            spec,
+            read,
+            template,
+            language: None,
+        };
+        Ok((path, page.fill()?))
+    };
+    PAGES.into_iter().map(fill).collect()
 }
 
 /// The file of the notes on a kind.
@@ -217,7 +246,7 @@ impl Page<'_> {
                 }
             }
         }
-        Ok(with_note(&out))
+        Ok(with_note(&out, NOTE))
     }
 
     fn error(&self, message: String) -> ReferenceError {
@@ -471,17 +500,17 @@ impl Page<'_> {
     }
 }
 
-/// The note after the front matter, if there is one, and else first.
-fn with_note(text: &str) -> String {
+/// `note` after the front matter, if there is one, and else first.
+pub(crate) fn with_note(text: &str, note: &str) -> String {
     let after = text
         .strip_prefix("---\n")
         .and_then(|rest| rest.find("\n---\n"))
         .map(|end| end + "---\n".len() + "\n---\n".len());
     let (front, rest) = text.split_at(after.unwrap_or(0));
-    format!("{front}{NOTE}\n{rest}")
+    format!("{front}{note}\n{rest}")
 }
 
-fn row(out: &mut String, cells: &[&str]) {
+pub(crate) fn row(out: &mut String, cells: &[&str]) {
     for cell in cells {
         // Also in code, a `|` would end the cell.
         let _ = write!(out, "| {} ", cell.replace('|', "\\|"));
@@ -889,7 +918,10 @@ impl Spelling for Python {
     }
 
     fn default(&self, property: &Property) -> String {
-        format!("`{}`", python::default_value(property))
+        match property.ty {
+            Type::Node => "none".to_owned(),
+            _ => format!("`{}`", python::default_value(property)),
+        }
     }
 
     fn handler(&self, event: &KindEvent) -> (String, String) {
@@ -951,12 +983,17 @@ impl Spelling for Go {
     fn setters(&self, property: &Property) -> Vec<String> {
         let mut setters = vec![go::set_signature(property)];
         setters.extend(go::insets_signature(property));
-        setters.push(go::bind_signature(property));
+        if property.ty.can_be_bound() {
+            setters.push(go::bind_signature(property));
+        }
         setters
     }
 
     fn default(&self, property: &Property) -> String {
-        format!("`{}`", go::default_value(property, str::to_owned))
+        match property.ty {
+            Type::Node => "none".to_owned(),
+            _ => format!("`{}`", go::default_value(property, str::to_owned)),
+        }
     }
 
     fn handler(&self, event: &KindEvent) -> (String, String) {
@@ -1023,6 +1060,17 @@ mod tests {
     }
 
     #[test]
+    fn a_node_is_shown_without_a_signal_and_without_a_default_to_set() {
+        let spec = Spec::parse(include_str!("../../../spec/nativane.toml")).unwrap();
+        let names = spec.property("names").unwrap();
+        let languages: [&dyn Spelling; 4] = [&Rust, &Cpp, &Python, &Go];
+        for language in languages {
+            assert_eq!(language.setters(names).len(), 1);
+            assert_eq!(language.default(names), "none");
+        }
+    }
+
+    #[test]
     fn a_snippet_that_is_missing_or_not_ended_is_none() {
         assert_eq!(snippet(CODE, Some("c")), None);
         assert_eq!(snippet("// snippet: a\nx\n", Some("a")), None);
@@ -1038,9 +1086,9 @@ mod tests {
     #[test]
     fn the_note_comes_after_the_front_matter() {
         assert_eq!(
-            with_note("---\nname: a\n---\n# A\n"),
+            with_note("---\nname: a\n---\n# A\n", NOTE),
             format!("---\nname: a\n---\n{NOTE}\n# A\n")
         );
-        assert_eq!(with_note("# A\n"), format!("{NOTE}\n# A\n"));
+        assert_eq!(with_note("# A\n", NOTE), format!("{NOTE}\n# A\n"));
     }
 }

@@ -6,7 +6,7 @@
 
 use nativane::{
     Align, AlignSelf, ImageFit, Insets, Justify, Length, MenuRole, Part, Rect, ScrollAxis,
-    SortOrder, TextAlign, Ui,
+    SortOrder, TextAlign, TextStyle, Ui,
 };
 use nativane_conformance::Log;
 
@@ -63,6 +63,8 @@ pub(crate) fn every(ui: Ui) {
         .child(ui.menu().id("menu_visible").visible(false))
         .child(ui.menu().id("menu_enabled").enabled(false))
         .child(all);
+    let referred = ui.column().id("referred");
+    all.child(referred);
     all.child(
         ui.column()
             .id("column")
@@ -185,7 +187,9 @@ pub(crate) fn every(ui: Ui) {
             .align_self(AlignSelf::Start)
             .column_span(23)
             .text("text of Label é🙂")
-            .wrap(false),
+            .wrap(false)
+            .style(TextStyle::Heading)
+            .names(referred),
     );
     all.child(
         ui.button()
@@ -298,10 +302,10 @@ pub(crate) fn every(ui: Ui) {
             .shrink(14)
             .align_self(AlignSelf::Start)
             .column_span(23)
-            .value(34)
-            .minimum(35)
-            .maximum(36)
-            .step(37)
+            .value(36)
+            .minimum(37)
+            .maximum(38)
+            .step(39)
             .on_change(move |value| log.event_with("slider", "change", value)),
     );
     all.child(
@@ -319,8 +323,8 @@ pub(crate) fn every(ui: Ui) {
             .shrink(14)
             .align_self(AlignSelf::Start)
             .column_span(23)
-            .value(34)
-            .maximum(36)
+            .value(36)
+            .maximum(38)
             .indeterminate(true),
     );
     all.child(
@@ -502,7 +506,7 @@ pub(crate) fn every(ui: Ui) {
             .shrink(14)
             .align_self(AlignSelf::Start)
             .column_span(23)
-            .row_height(142)
+            .row_height(144)
             .records(
                 ui.records(["a", "b"].map(String::from), |key: &String| key.clone()),
                 move |key| ui.label().text(key),
@@ -645,6 +649,14 @@ pub(crate) fn every(ui: Ui) {
             .id("axis_horizontal")
             .axis(ScrollAxis::Horizontal),
     );
+    all.child(
+        ui.label()
+            .id("style_body")
+            .style(TextStyle::Heading)
+            .style(TextStyle::Body),
+    );
+    all.child(ui.label().id("style_heading").style(TextStyle::Heading));
+    all.child(ui.label().id("style_title").style(TextStyle::Title));
     all.child(
         ui.image()
             .id("fit_contain")

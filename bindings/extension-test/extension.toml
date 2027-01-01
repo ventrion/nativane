@@ -19,6 +19,7 @@ name = "amount"
 type = "f64"
 default = 0
 doc = "The number."
+keeps = true
 
 [[property]]
 name = "wraps"
@@ -85,6 +86,58 @@ parameters = [
   { name = "times", type = "f64", doc = "How often." },
 ]
 
+[[call]]
+name = "find"
+doc = "Looks for a text in the texts of the drawing."
+parameters = [{ name = "text", type = "string", doc = "The text." }]
+returns = [
+  { name = "at", type = "f64", doc = "Behind how many bytes it begins, or -1." },
+  { name = "is_last", type = "bool", doc = "Whether nothing comes after it." },
+]
+
+[[call]]
+name = "count"
+doc = "Counts the shapes of the drawing."
+returns = [{ name = "shapes", type = "f64", doc = "How many there are." }]
+
+# A shape for each type of a field, and one with all that have no fixed length.
+[[shape]]
+name = "clear"
+code = 1
+doc = "Covers everything."
+
+[[shape]]
+name = "dot"
+code = 2
+doc = "A point."
+fields = [
+  { name = "at", type = "point", doc = "Where." },
+  { name = "size", type = "f64", doc = "How large." },
+  { name = "color", type = "color", doc = "The colour." },
+]
+
+[[shape]]
+name = "panel"
+code = 3
+doc = "A rectangle."
+fields = [
+  { name = "frame", type = "rect", doc = "Where." },
+  { name = "is_round", type = "bool", doc = "Whether its corners are round." },
+  { name = "tone", type = "Tone", doc = "How it looks." },
+]
+
+[[shape]]
+name = "sign"
+code = 40
+doc = "Two texts with lines."
+fields = [
+  { name = "name", type = "string", doc = "The first text." },
+  { name = "line", type = "points", doc = "The ends of a line." },
+  { name = "text", type = "string", doc = "The second text." },
+  { name = "other", type = "points", doc = "Those of another line." },
+  { name = "width", type = "f64", doc = "How wide the lines are." },
+]
+
 [[kind]]
 name = "Stepper"
 doc = "A number that the user changes with two buttons."
@@ -96,6 +149,7 @@ events = [
   { name = "tone_change", property = "tone" },
   { name = "limit" },
 ]
-calls = ["reset", "wrap", "rename", "paint", "step"]
+calls = ["reset", "wrap", "rename", "paint", "step", "find", "count"]
+shapes = ["clear", "dot", "panel", "sign"]
 value = "amount"
 parts = true

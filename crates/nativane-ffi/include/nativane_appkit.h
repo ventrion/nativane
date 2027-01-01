@@ -54,6 +54,33 @@ nva_status nva_appkit_native_host_set_content(nva_node node, NSView *view);
    called. */
 nva_status nva_appkit_native_host_remove_content(nva_node node);
 
+/* ---- Embedded Window ------------------------------------------------------ */
+
+/* A Window whose content is in a view that the program puts into a window of
+   its own. The application is one of nva_app_new_within, and the loop is that
+   of the program. */
+
+/* The view that shows the content of a Window, in place of a window that the
+   library makes. Every call returns the same one. The program puts it into one
+   of its own, with a frame or with constraints, and owns no reference: the
+   library retains the view until it is in another one for the first time, or
+   the Window has gone, and from then on its superview does, as for any other.
+   That is still to come for a view that is only in an NSTabViewItem that has
+   never been selected, which has no superview: the library keeps it, and
+   `closed` waits, also after the end of the window around, until the
+   application ends, as with nva_app_quit_now or with terminate. Call this, and
+   place the view, in an @autoreleasepool: with ARC too, a returned view may go
+   into the pool, which holds it until it is emptied, in main only after the
+   loop. With constraints it takes the size of its content where there is room.
+   When nobody holds it any more, as after the end of the window around it, the
+   Window closes: the handlers for `closed` run in the next turn. So they do
+   when NSApplication ends the process. When the Window goes first, or the
+   application, the view stays where it is, empty. Call this before the turn
+   that shows the Window, best before nva_app_start. Returns NULL if that is
+   over, if the node is no Window, or if its view has gone, with
+   NVA_ERROR_VALUE. */
+NSView *nva_appkit_window_widget(nva_node node);
+
 #ifdef __cplusplus
 }
 #endif

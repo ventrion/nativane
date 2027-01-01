@@ -394,13 +394,11 @@ impl Tabs {
         }
     }
 
-    /// Gives the list of the tabs, and what has the focus on them, a name.
-    pub(crate) fn describe(&self, label: &str, description: &str) {
+    /// The list of the tabs, and what has the focus on them: both have the name.
+    pub(crate) fn told(&self) -> Vec<gtk4::Widget> {
         let list = self.row().and_then(|row| row.first_child());
-        let parts = [Some(self.notebook().clone().upcast()), list];
-        for part in parts.iter().flatten() {
-            describe_one(part, label, description);
-        }
+        let notebook = self.notebook().clone().upcast();
+        std::iter::once(notebook).chain(list).collect()
     }
 
     /// Whether there is a page, and with it a tab for the focus.

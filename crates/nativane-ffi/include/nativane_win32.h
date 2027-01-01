@@ -29,6 +29,10 @@ struct HWND__;
 typedef struct HWND__ *HWND;
 #endif
 
+/* The code of the WM_NOTIFY that says that nva_win32_sizes has other answers for
+   the window of an embedded Window, hwndFrom. */
+#define NVA_WIN32_SIZE_CHANGED (0x4e41u)
+
 /* ---- NativeHost ----------------------------------------------------------- */
 
 /* A NativeHost shows one window of the program, in the frame of its node. The
@@ -64,6 +68,38 @@ nva_status nva_win32_native_host_set_content(nva_node node, HWND window);
 /* Takes the window out of a NativeHost, if there is one. It is a child of
    HWND_MESSAGE again when the call returns. */
 nva_status nva_win32_native_host_remove_content(nva_node node);
+
+/* ---- Embedded Window ------------------------------------------------------ */
+
+/* A Window whose content is in a window of the program. The application is one
+   of nva_app_new_within, and the loop is that of the program, which gets and
+   dispatches the messages of the whole thread. */
+
+/* The window that shows the content of a Window, in place of one that the
+   library makes. Every call returns the same one. It is a child window whose
+   parent is HWND_MESSAGE. The program puts it into one of its own with
+   SetParent, and gives it its place in WM_SIZE; it ends with that one, or with
+   DestroyWindow. Then the Window closes: the handlers for `closed` run in the
+   next turn. When the Window goes first, or the application, the window stays,
+   empty, and the program destroys it. Tab goes into it and out again if the
+   loop calls IsDialogMessage for the window around it. Call this before the
+   turn that shows the Window, best before nva_app_start. Returns NULL if that
+   is over, if the node is no Window, or if its window has gone, with
+   NVA_ERROR_VALUE. The widget has the awareness of the scale that the thread
+   has at nva_app_start, and SetParent fails for a window with another one, so
+   the window around is made with the same. */
+HWND nva_win32_window_widget(nva_node node);
+
+/* What size the content of an embedded Window needs, whose window is that of
+   nva_win32_window_widget, in physical pixels. In less than the least one the
+   content is cut off. The heights are for a window that is `width` wide, or for
+   the natural width if that is negative. All are 0 once the Window has closed,
+   while it is not `visible`, and for any other window. A pointer may be NULL.
+   When an answer has changed, the window around gets a WM_NOTIFY with the code
+   NVA_WIN32_SIZE_CHANGED, from which the program may ask again and give the
+   window another size. It is called on the thread of the window. */
+nva_status nva_win32_sizes(HWND widget, int32_t width, int32_t *least_width,
+        int32_t *least_height, int32_t *natural_width, int32_t *natural_height);
 
 #ifdef __cplusplus
 }

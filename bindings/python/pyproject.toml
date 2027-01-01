@@ -5,7 +5,7 @@ build-backend = "hatchling.build"
 [project]
 name = "nativane"
 # The version of the workspace: `cargo xtask version` writes it.
-version = "0.1.0"
+version = "0.2.0"
 description = "Native user interfaces, written as code"
 readme = "README.md"
 license = "Apache-2.0"
@@ -41,13 +41,18 @@ mypy_path = [
     "src",
     "tests",
     "conformance",
+    "examples",
     "../extension-test/python/src",
     "../extension-shapes/bare/python/src",
     "../extension-shapes/awkward/python/src",
+    "../../extensions/sample/python/src",
+    "../../extensions/canvas/python/src",
+    "../../extensions/canvas/examples",
+    "../../extensions/canvas/tests",
     "../../docs/guides/own-control",
     "../../docs/guides/3d",
 ]
-files = ["src", "tests", "conformance", "examples", "../extension-test/python/src", "../extension-shapes/bare/python/src", "../extension-shapes/awkward/python/src", "../../docs/guides"]
+files = ["src", "tests", "conformance", "examples", "../extension-test/python/src", "../extension-shapes/bare/python/src", "../extension-shapes/awkward/python/src", "../../extensions/sample", "../../extensions/canvas", "../../docs/guides"]
 explicit_package_bases = true
 
 [[tool.mypy.overrides]]
@@ -75,13 +80,16 @@ strict = [
     "../../docs/guides/records",
     "../../docs/guides/thread",
 ]
-include = ["src", "../extension-shapes/bare/python/src", "../extension-shapes/awkward/python/src", "conformance", "examples", "../../docs/guides", "tests/types_rejected.py"]
+include = ["src", "../extension-shapes/bare/python/src", "../extension-shapes/awkward/python/src", "../../extensions/sample", "../../extensions/canvas", "conformance", "examples", "../../docs/guides", "tests/types_rejected.py"]
 extraPaths = [
     "src",
     "conformance",
+    "examples",
     "../extension-test/python/src",
     "../extension-shapes/bare/python/src",
     "../extension-shapes/awkward/python/src",
+    "../../extensions/sample/python/src",
+    "../../extensions/canvas/python/src",
     "../../docs/guides/own-control",
     "../../docs/guides/3d",
 ]

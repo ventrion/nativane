@@ -5,7 +5,7 @@ use nativane_core::PropertyId::{
     self, AlignSelf as Own, Gap, Grow, Height, MaxHeight, MaxWidth, MinHeight, MinWidth, Padding,
     Shrink, Visible, Width, Wrap,
 };
-use nativane_core::{Align, AlignSelf, Insets, Justify, UsageError, Value, WidgetKind};
+use nativane_core::{Align, AlignSelf, Insets, Justify, TextStyle, UsageError, Value, WidgetKind};
 
 use crate::support::{Set, Ui, length, number, px, size, text};
 
@@ -824,4 +824,64 @@ fn a_root_told_its_size_again_keeps_its_own() {
         ui.run();
         assert_eq!(ui.frame(column), [0., 0., 10., 10.]);
     }
+}
+
+#[test]
+fn a_heading_is_measured_with_its_own_font_also_when_its_style_changes() {
+    let ui = Ui::new();
+    let window = ui.window(200., 100.);
+    let column = ui.add(window, WidgetKind::Column, &[]);
+    let title = (PropertyId::Style, TextStyle::Title.into());
+    let label = ui.add(column, WidgetKind::Label, &[text("a title"), title]);
+    ui.run();
+    assert_eq!(ui.frame(label), [0., 0., 84., 24.]);
+    ui.set(label, PropertyId::Style, TextStyle::Heading);
+    ui.run();
+    assert_eq!(ui.frame(label), [0., 0., 63., 16.]);
+    ui.set(label, PropertyId::Style, TextStyle::Body);
+    ui.run();
+    assert_eq!(ui.frame(label), [0., 0., 56., 16.]);
+}
+
+#[test]
+fn a_root_tells_the_sizes_that_it_asks_for() {
+    let ui = Ui::new();
+    let window = ui.app.create(WidgetKind::Window).unwrap();
+    let column = ui.add(window, WidgetKind::Column, &[]);
+    ui.add(
+        column,
+        WidgetKind::Label,
+        &[text("abcd abcd"), (Wrap, true.into())],
+    );
+    // Whatever size it has.
+    ui.run();
+    let sizes = |width| ui.sink.measure_root(window, width).unwrap();
+    let natural = sizes(None);
+    assert_eq!(
+        (natural.min, natural.natural),
+        (size(32., 16.), size(72., 16.))
+    );
+    // The heights are for the width of the question, which is not less than the least.
+    let narrow = sizes(Some(40.));
+    assert_eq!(
+        (narrow.min, narrow.natural),
+        (size(32., 32.), size(72., 32.))
+    );
+    assert_eq!(sizes(Some(1.)), sizes(Some(32.)));
+
+    // `width` and `height` of a Window replace the natural size, not the least one.
+    ui.set(window, Width, px(200.));
+    ui.set(window, Height, px(100.));
+    ui.run();
+    let asked = sizes(None);
+    assert_eq!(
+        (asked.min, asked.natural),
+        (size(32., 16.), size(200., 100.))
+    );
+    // What is no root, and a Window that is hidden, ask for nothing.
+    let nothing = Default::default();
+    assert_eq!(ui.sink.measure_root(column, None), Some(nothing));
+    ui.set(window, Visible, false);
+    ui.run();
+    assert_eq!(sizes(None), nothing);
 }

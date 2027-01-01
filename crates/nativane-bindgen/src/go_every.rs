@@ -4,7 +4,9 @@
 use std::fmt::Write as _;
 
 use crate::go::{HEADER, constant, name};
-use crate::samples::{OWNER, PART, RECORD_KEYS, Sample, SampleEvent, SampleNode, WINDOW, every};
+use crate::samples::{
+    OWNER, PART, RECORD_KEYS, REFERRED, Sample, SampleEvent, SampleNode, WINDOW, every,
+};
 use crate::{Spec, Type};
 
 /// Generates `every.go` of the program.
@@ -52,6 +54,9 @@ pub fn generate(spec: &Spec) -> String {
             (false, true) if node.is_opened => writeln!(out, "\t{made}.\n\t\tOpen(owner)"),
             (false, true) if node.id == OWNER => writeln!(out, "\towner := {made}"),
             (false, true) => writeln!(out, "\t{made}"),
+            (false, false) if node.id == REFERRED => {
+                writeln!(out, "\t{REFERRED} := {made}\n\tall.Child({REFERRED})")
+            }
             // A name for the node keeps the lines as gofmt wants them.
             (false, false) => writeln!(out, "\tall.Child({made})"),
         };
@@ -122,6 +127,7 @@ fn literal(value: &Sample) -> String {
             let all: Vec<_> = bytes.iter().map(u8::to_string).collect();
             format!("[]byte{{{}}}", all.join(", "))
         }
+        Sample::Referred => REFERRED.into(),
         Sample::Auto => "nativane.Auto".into(),
         Sample::Insets([t, r, b, l]) => {
             format!("nativane.Insets{{Top: {t}, Right: {r}, Bottom: {b}, Left: {l}}}")

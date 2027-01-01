@@ -156,9 +156,9 @@ pub fn generate_abi(spec: &Spec) -> String {
     }
     out.push_str("}\n\nFUNCTIONS: Final[dict[str, str]] = {\n");
     let mut sections = c_abi::sections(spec);
-    sections.push(c_abi::gtk_section());
-    sections.push(c_abi::win32_section());
-    sections.push(c_abi::appkit_section());
+    sections.extend(c_abi::gtk_sections());
+    sections.extend(c_abi::win32_sections());
+    sections.extend(c_abi::appkit_sections());
     for function in sections.iter().flat_map(|section| &section.functions) {
         let parameters = function.parameters.iter().map(|parameter| &parameter.ty);
         let returns = signature_type(&function.returns);
@@ -203,6 +203,8 @@ fn signature_type(ty: &CType) -> &'static str {
         CType::Data => "Data",
         CType::Lengths => "Lengths",
         CType::Places => "Places",
+        CType::Number => "Number",
+        CType::Length => "Length",
         CType::GtkWidget => "GtkWidget",
         CType::Window => "Window",
         CType::NsView => "NSView",
@@ -229,7 +231,7 @@ pub fn generate_widgets(spec: &Spec) -> String {
          from ._host import HostContent\n\
          from ._library import library\n\
          from ._node import (\n    Child,\n    Closable,\n    Destroyable,\n    Focusable,\n    Followable,\n    HasContextMenu,\n    Openable,\n    TakesChild,\n    \
-         TakesChildren,\n    create,\n    set_handler,\n    set_property,\n)\n\
+         TakesChildren,\n    create,\n    set_handler,\n    set_node,\n    set_property,\n)\n\
          from ._records import ShowsRecords, ShowsRows\n\
          from ._signal import Signal\n\
          from ._ui import UiBase\n\
@@ -319,7 +321,7 @@ fn widget(out: &mut String, spec: &Spec, kind: &Kind, functions: &[&Function<'_>
         Children::Any => bases.push("TakesChildren"),
     }
     // The functions written by hand for each platform are in a section of that name.
-    let is_host = c_abi::gtk_section().title == *name;
+    let is_host = c_abi::gtk_sections()[0].title == *name;
     if is_host {
         bases.push("HostContent");
         bases.push("HostProperties");
@@ -390,6 +392,7 @@ pub(crate) fn default_value(property: &Property) -> String {
             format!("[{}]", texts.join(", "))
         }
         Default::Bytes => "b\"\"".to_owned(),
+        Default::Node => "None".to_owned(),
         Default::Enum(value) => match &property.ty {
             Type::Enum(name) => enum_value(name, value),
             _ => value.clone(),
@@ -405,6 +408,9 @@ pub(crate) fn enum_value(of: &str, value: &str) -> String {
 /// The parameter of the method of a property.
 pub(crate) fn setter_parameter(property: &Property) -> String {
     let one = python_type(&property.ty);
+    if property.ty == Type::Node {
+        return format!("other: {one}");
+    }
     format!("{}: {one} | Signal[{one}]", method(&property.name))
 }
 
@@ -422,16 +428,28 @@ pub(crate) fn handler_parameter(event: &KindEvent) -> String {
 fn setter(out: &mut String, kind: &Kind, property: &Property, returns: &str) {
     let Property { name, doc, ty, .. } = property;
     let default = default_value(property);
-    let min = property.min.map(|min| format!(" Smallest: ``{min}``."));
-    let default = format!("Default: ``{default}``.{}", min.unwrap_or_default());
+    let limits = property.limits(&format!("``{default}``"), "``");
     let method = method(name);
     let _ = write!(
         out,
         "\n    def {method}(self, {}) -> {returns}:\n",
         setter_parameter(property),
     );
-    docstring(out, 8, &[&rst(doc), &default]);
+    let doc = rst(doc);
+    let paragraphs = [doc.as_str(), &limits];
+    let count = if limits.is_empty() { 1 } else { 2 };
+    docstring(out, 8, &paragraphs[..count]);
+    let prefix = format!("library.nva_{}", snake(&kind.name));
     let converter = match ty {
+        Type::Node => {
+            let set = format!("{prefix}_set_{name}");
+            let method = format!("\"{method}\"");
+            return call(
+                out,
+                "set_node",
+                &["self".into(), method, set, "other".into()],
+            );
+        }
         Type::Bool => "BOOL".to_owned(),
         Type::F64 => "F64".to_owned(),
         Type::String => "STRING".to_owned(),
@@ -441,7 +459,6 @@ fn setter(out: &mut String, kind: &Kind, property: &Property, returns: &str) {
         Type::Bytes => "BYTES".to_owned(),
         Type::Enum(name) => converter(name),
     };
-    let prefix = format!("library.nva_{}", snake(&kind.name));
     let arguments = [
         "self".to_owned(),
         format!("\"{method}\""),
@@ -555,6 +572,7 @@ fn python_type(ty: &Type) -> String {
         Type::Insets => "float | Insets",
         Type::Strings => "Texts",
         Type::Bytes => "Data",
+        Type::Node => "Child",
         Type::Enum(name) => name,
     }
     .to_owned()

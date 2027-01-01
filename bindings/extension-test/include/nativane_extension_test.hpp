@@ -8,12 +8,15 @@
 #ifndef NATIVANE_EXTENSION_TEST_HPP
 #define NATIVANE_EXTENSION_TEST_HPP
 
+#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <source_location>
 #include <string>
 #include <string_view>
+#include <tuple>
 #include <utility>
+#include <vector>
 
 #include <nativane.hpp>
 #include <nativane/extension.hpp>
@@ -59,6 +62,73 @@ struct stepper_library {
 };
 
 } // namespace detail
+
+/// A drawing of a `stepper`: each method adds a shape on top of those before.
+class stepper_drawing {
+public:
+    /// Covers everything.
+    stepper_drawing& clear()
+    {
+        numbers_.insert(numbers_.end(), {1});
+        return *this;
+    }
+
+    /// A point.
+    ///
+    /// `at`: Where. As x and y.
+    ///
+    /// `size`: How large.
+    ///
+    /// `color`: The colour. For a light and a dark look, each `0xRRGGBBAA` or a role below 0.
+    stepper_drawing& dot(std::array<double, 2> at, double size, std::array<double, 2> color)
+    {
+        numbers_.insert(numbers_.end(), {2, at[0], at[1], size, color[0], color[1]});
+        return *this;
+    }
+
+    /// A rectangle.
+    ///
+    /// `frame`: Where. As x, y, width and height.
+    ///
+    /// `is_round`: Whether its corners are round.
+    ///
+    /// `tone`: How it looks.
+    stepper_drawing& panel(std::array<double, 4> frame, bool is_round, ::nativane_extension_test::tone tone)
+    {
+        numbers_.insert(numbers_.end(), {3, frame[0], frame[1], frame[2], frame[3], is_round ? 1.0 : 0.0, static_cast<double>(tone)});
+        return *this;
+    }
+
+    /// Two texts with lines.
+    ///
+    /// `name`: The first text.
+    ///
+    /// `line`: The ends of a line. Each as x and y.
+    ///
+    /// `text`: The second text.
+    ///
+    /// `other`: Those of another line. Each as x and y.
+    ///
+    /// `width`: How wide the lines are.
+    stepper_drawing& sign(std::string_view name, const std::vector<std::array<double, 2>>& line, std::string_view text, const std::vector<std::array<double, 2>>& other, double width)
+    {
+        numbers_.insert(numbers_.end(), {40, static_cast<double>(name.size()), static_cast<double>(line.size())});
+        for (const auto& point_ : line)
+            numbers_.insert(numbers_.end(), point_.begin(), point_.end());
+        numbers_.insert(numbers_.end(), {static_cast<double>(text.size()), static_cast<double>(other.size())});
+        for (const auto& point_ : other)
+            numbers_.insert(numbers_.end(), point_.begin(), point_.end());
+        numbers_.insert(numbers_.end(), {width});
+        text_.append(name);
+        text_.append(text);
+        return *this;
+    }
+
+private:
+    friend class stepper;
+    std::vector<double> numbers_{};
+    std::string text_{};
+};
 
 /// A number that the user changes with two buttons.
 class stepper : public nativane::extension<stepper, detail::stepper_library> {
@@ -211,6 +281,41 @@ public:
         double by, double times, std::source_location where = std::source_location::current()) const
     {
         return extension::call("step", &nativane_extension_test_stepper_step, where, by, times);
+    }
+
+/// Looks for a text in the texts of the drawing.
+///
+/// `text`: The text.
+///
+/// `at`: Returned. Behind how many bytes it begins, or -1.
+///
+/// `is_last`: Returned. Whether nothing comes after it.
+    std::tuple<double, bool> find(
+        std::string_view text, std::source_location where = std::source_location::current()) const
+    {
+        double at_ = 0;
+        std::int32_t is_last_ = 0;
+        extension::call("find", &nativane_extension_test_stepper_find, where, text.data(), text.size(), &at_, &is_last_);
+        return {at_, is_last_ != 0};
+    }
+
+/// Counts the shapes of the drawing.
+///
+/// `shapes`: Returned. How many there are.
+    double count(
+        std::source_location where = std::source_location::current()) const
+    {
+        double shapes_ = 0;
+        extension::call("count", &nativane_extension_test_stepper_count, where, &shapes_);
+        return shapes_;
+    }
+
+    /// Shows this drawing instead of the one before.
+    stepper draw(
+        const stepper_drawing& drawing, std::source_location where = std::source_location::current()) const
+    {
+        return extension::call("draw", &nativane_extension_test_stepper_draw, where, drawing.numbers_.data(),
+            drawing.numbers_.size(), drawing.text_.data(), drawing.text_.size());
     }
 };
 

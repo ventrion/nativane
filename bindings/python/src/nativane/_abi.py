@@ -52,7 +52,10 @@ FUNCTIONS: Final[dict[str, str]] = {
     "nva_abi_version": "U32()",
     "nva_callback_fail": "Status(Text, Size)",
     "nva_app_new": "App(U32, Text, Size)",
+    "nva_app_new_within": "App(U32, Text, Size)",
     "nva_app_run": "Status(App)",
+    "nva_app_start": "Status(App)",
+    "nva_app_quit_now": "Status(App)",
     "nva_app_destroy": "Status(App)",
     "nva_app_post": "Status(App, nva_task_fn, UserData, nva_release_fn)",
     "nva_app_quit": "Status(App)",
@@ -66,6 +69,7 @@ FUNCTIONS: Final[dict[str, str]] = {
     "nva_node_destroy": "Status(Node)",
     "nva_node_clear": "Status(Node)",
     "nva_node_focus": "Status(Node)",
+    "nva_node_computed_size": "Status(Node, Length, Length)",
     "nva_node_scroll_into_view": "Status(Node)",
     "nva_node_set_context_menu": "Status(Node, Node)",
     "nva_node_remove_context_menu": "Status(Node)",
@@ -737,6 +741,11 @@ FUNCTIONS: Final[dict[str, str]] = {
     "nva_label_bind_wrap": (
         "Status(Node, Signals, Size, nva_value_fn, UserData, nva_release_fn)"
     ),
+    "nva_label_set_style": "Status(Node, I32)",
+    "nva_label_bind_style": (
+        "Status(Node, Signals, Size, nva_value_fn, UserData, nva_release_fn)"
+    ),
+    "nva_label_set_names": "Status(Node, Node)",
     "nva_button_new": "Node(App)",
     "nva_button_set_id": "Status(Node, Text, Size)",
     "nva_button_bind_id": (
@@ -1835,9 +1844,13 @@ FUNCTIONS: Final[dict[str, str]] = {
     ),
     "nva_gtk_native_host_set_content": "Status(Node, GtkWidget)",
     "nva_gtk_native_host_remove_content": "Status(Node)",
+    "nva_gtk_window_widget": "GtkWidget(Node)",
     "nva_win32_control": "Window(App, Text, Size, Text, Size, U32, F64, F64)",
     "nva_win32_native_host_set_content": "Status(Node, Window)",
     "nva_win32_native_host_remove_content": "Status(Node)",
+    "nva_win32_window_widget": "Window(Node)",
+    "nva_win32_sizes": "Status(Window, I32, Number, Number, Number, Number)",
     "nva_appkit_native_host_set_content": "Status(Node, NSView)",
     "nva_appkit_native_host_remove_content": "Status(Node)",
+    "nva_appkit_window_widget": "NSView(Node)",
 }

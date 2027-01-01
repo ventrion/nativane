@@ -2,7 +2,7 @@
 
 The API of Nativane for applications in C++20, on Linux with GTK4, and on Windows and macOS with their own controls. [SKILL.md](../SKILL.md) has what holds for every language: the layout rules, and how to look at and operate a running application. `nativane skill install` puts this skill into your project; `cargo install --locked nativane-cli` installs the command.
 
-Contents: [Build with it](#build-with-it), [A whole application](#a-whole-application), [How it works](#how-it-works), [States and signals](#states-and-signals), [Rows that come and go](#rows-that-come-and-go), [Many records](#many-records), [Other threads](#other-threads), [Errors](#errors), [Quitting](#quitting), [Widgets of the platform](#widgets-of-the-platform), [Node kinds](#node-kinds), [Shared properties](#shared-properties), [Other methods](#other-methods), [Enums](#enums).
+Contents: [Build with it](#build-with-it), [A whole application](#a-whole-application), [How it works](#how-it-works), [States and signals](#states-and-signals), [Rows that come and go](#rows-that-come-and-go), [Many records](#many-records), [Other threads](#other-threads), [Errors](#errors), [Quitting](#quitting), [Widgets of the platform](#widgets-of-the-platform), [In an application that you have](#in-an-application-that-you-have), [Node kinds](#node-kinds), [Shared properties](#shared-properties), [Other methods](#other-methods), [Enums](#enums).
 
 ## Build with it
 
@@ -168,7 +168,7 @@ The application ends when its last window closes. `ui.quit()` closes all windows
 
 ## Widgets of the platform
 
-What no kind of node offers, such as a drawing or a video, is a widget of the platform in a `native_host`. Before you write a control that draws itself, read [A control of your own](own-control-cpp.md): it has the code for each platform, with keys, focus, a name for screen readers, dark colours and animation. [Show 3D](https://github.com/ventrion/nativane/blob/main/docs/guides/3d.md) has the graphics card draw, with OpenGL, Direct3D or Metal.
+For a chart, a rating or a diagram with parts that the user chooses, take [the canvas](https://nativane.dev/docs/canvas/), the extension `nativane-canvas`. What else no kind of node offers, such as a video, is a widget of the platform in a `native_host`. Before you write a control that draws itself, read [A control of your own](own-control-cpp.md): it has the code for each platform, with keys, focus, a name for screen readers, dark colours and animation. [Show 3D](https://github.com/ventrion/nativane/blob/main/docs/guides/3d.md) has the graphics card draw, with OpenGL, Direct3D or Metal.
 
 On Linux it is one of GTK. Include `<nativane/gtk.hpp>`, find the component with `find_package(nativane REQUIRED COMPONENTS gtk)` and link `nativane::gtk`. `content` takes a `GtkWidget *`; with gtkmm, pass `widget.gobj()`. The example is under [NativeHost](#nativehost).
 
@@ -183,6 +183,28 @@ On macOS it is a view of AppKit. Include `<nativane/appkit.hpp>` in a file of Ob
 {{snippet bindings/cpp/tests/appkit.mm appkit}}
 
 Any `NSView` that is in no other view will do. The host retains it, so compile with `-fobjc-arc` and there is nothing to release. Its natural size is what AppKit knows of it, and otherwise the size that it has when it comes, so a view that only draws is made with a frame, or the node gets a width and a height. Its target and action are Objective-C: a target that holds a `nativane::state` brings a value into the interface.
+
+## In an application that you have
+
+A program with windows and a loop of its own takes one page or panel from Nativane: `start` in place of `run` builds the interface and returns, and `widget` of a `window` goes where any widget of the platform goes. With GTK4 it is a `GtkWidget *`, from `<nativane/gtk.hpp>`:
+
+{{snippet bindings/cpp/examples/embedded/program_gtk.cpp embedded}}
+
+`start` returns a `nativane::running`, which can be moved. **Its end ends the page**, so keep it for as long as the page is to be there, or call `detach`. The page also ends with the window around it: `on_closed` runs in both cases. A program that ends its loop itself calls `quit` before, or lets go of the handle. If the interface could not be built, the handle is empty, and the error is on stderr, or in the `run_error` that `start` was given.
+
+You get no reference to the widget: it is held by the container that you put it into. If you keep one, the page stays when its window goes. The widget asks for the size of its content, and has the background and the fonts of its place; Tab goes in and out. Dialogs open over the window around it. Menus of the `window` are not shown, but context menus are.
+
+On Windows it is an `HWND` for `SetParent`, from `<nativane/win32.hpp>`. The program gives it its place, and asks `nativane::win32::sizes` what the content needs, as Windows asks no window for its size:
+
+{{snippet bindings/cpp/examples/embedded/program_win32.cpp embedded-win32}}
+
+A window has no references: the page closes with the window around it, or with `DestroyWindow`. Tab goes in and out if the loop calls `IsDialogMessage` for the window around, and has the page at its place in the Z order, which is the first after `SetParent`; without that call it goes around in the page. The background is the colour with which the window around erases its own, and where that is dark the page is, too. The font is that of the user. Call `start` with the awareness of the scale that the window around was made with, or `SetParent` fails.
+
+On macOS it is an `NSView *`, from `<nativane/appkit.hpp>`, for constraints or a frame, here in Objective-C++:
+
+{{snippet bindings/cpp/examples/embedded/program_appkit.mm embedded-appkit}}
+
+With constraints the page is as high as its width needs, and the window gets no smaller than the page needs. With frames the program asks `intrinsicContentSize`. Tab goes in and out by `nextKeyView`, or by the places if the window finds its order itself. The page also closes when `NSApplication` terminates; a program that ends its loop with `stop` calls `quit` before. Dialogs are sheets, of which a window shows one at a time. Create your own subclass of `NSApplication`, if you have one, before you call `start`.
 
 ## Node kinds
 

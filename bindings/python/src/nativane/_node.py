@@ -275,6 +275,17 @@ def _append(parent: Node, method: str, child: Child) -> None:
         parent._change(method, library.nva_node_append, child._id)
 
 
+def set_node(
+    node: Node,
+    method: str,
+    set_: Callable[[int, int], int],
+    other: Child,
+) -> None:
+    """Sets a property whose value is another node."""
+    if node._id and _is_node(node, method, other) and other._id:
+        node._change(method, set_, other._id)
+
+
 def _is_node(parent: Node, method: str, child: object) -> bool:
     if parent._is_out_of_reach(method):
         return False

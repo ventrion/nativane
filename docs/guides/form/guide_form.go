@@ -35,11 +35,10 @@ func build(ui nativane.UI) error {
 	// end: window
 
 	// snippet: fields
-	nameField := textField(ui, "name", "Name", name).Focus()
-	emailField := textField(ui, "email", "Email", email)
+	nameField := textField(ui, "name", name).Focus()
+	emailField := textField(ui, "email", email)
 	courseField := ui.Select().
 		ID("course").
-		AccessibleLabel("Course").
 		Options("Cooking", "Drawing", "Gardening").
 		Grow(1).
 		BindValue(course).
@@ -97,9 +96,9 @@ func build(ui nativane.UI) error {
 
 // snippet: rows
 
-// addRow adds a label and its field: one row of the grid.
+// addRow adds a label and the field that it names: one row of the grid.
 func addRow(ui nativane.UI, form nativane.Grid, label string, field nativane.Child) {
-	form.Child(ui.Label().Text(label)).Child(field)
+	form.Child(ui.Label().Text(label).Names(field)).Child(field)
 }
 
 // addHint adds a row below a field that says what is missing there. It returns
@@ -120,10 +119,9 @@ func addHint(ui nativane.UI, form nativane.Grid, id, text string,
 // end: rows
 
 // snippet: text-field
-func textField(ui nativane.UI, id, label string, value *nativane.State[string]) nativane.TextInput {
+func textField(ui nativane.UI, id string, value *nativane.State[string]) nativane.TextInput {
 	return ui.TextInput().
 		ID(id).
-		AccessibleLabel(label).
 		Grow(1).
 		BindValue(value).
 		OnChange(value.Set)

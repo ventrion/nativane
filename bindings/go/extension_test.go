@@ -310,6 +310,93 @@ func TestAValueOfAnExtensionThatWaitedAndIsRefusedChangesNothing(t *testing.T) {
 	equal(t, messages(told), "Stepper.Amount: the amount cannot be -1\n")
 }
 
+func TestAnAgentReadsWhatAnExtensionKeepsAndNotWhatItWasGiven(t *testing.T) {
+	told := run(t, func(ui nativane.UI) []func() {
+		state := nativane.NewState(ui, 1.0)
+		number := extensiontest.NewStepper(ui).BindAmount(state)
+		ui.Window().Child(number)
+		shows := func(amount int) {
+			t.Helper()
+			equal(t, extensiontest.Amount(), float64(amount))
+			expect(t, number, "value", fmt.Sprintf("String(\"%d\")", amount))
+		}
+		return []func(){
+			// The signal says 1, and the widget has gone from there to 8.
+			func() { extensiontest.Lead(8) },
+			func() {
+				equal(t, extensiontest.Calls(), 2)
+				shows(8)
+				state.Set(2)
+			},
+			func() {
+				shows(2)
+				// What it was led to is no longer what it has.
+				state.Set(8)
+			},
+			func() {
+				shows(8)
+				extensiontest.Lead(9)
+			},
+			func() {
+				// A value takes the place of the signal also then.
+				number.Amount(8)
+				shows(9)
+				state.Set(3)
+			},
+			func() {
+				shows(9)
+				extensiontest.Lead(10)
+				number.Amount(9)
+			},
+			func() {
+				shows(10)
+				number.Amount(4)
+				shows(4)
+				extensiontest.Lead(5)
+			},
+			func() {
+				shows(5)
+				// A status that there is not is as 0.
+				defer extensiontest.KeepWith(2)()
+				number.Amount(4)
+				expect(t, number, "value", `String("4")`)
+			},
+		}
+	})
+	equal(t, messages(told), "")
+}
+
+func TestAHandlerThatTakesOverWhatAnExtensionKeepsGivesNothingBack(t *testing.T) {
+	told := run(t, func(ui nativane.UI) []func() {
+		state := nativane.NewState(ui, 1.0)
+		number := extensiontest.NewStepper(ui).BindAmount(state).OnChange(state.Set)
+		ui.Window().Child(number)
+		return []func(){
+			func() { extensiontest.Lead(8) },
+			func() {
+				equal(t, state.Get(), 8)
+				equal(t, extensiontest.Calls(), 1)
+				expect(t, number, "value", `String("8")`)
+				state.Set(1)
+			},
+			func() {
+				// It is known to have it still, also after a value that is refused.
+				equal(t, extensiontest.Calls(), 2)
+				expect(t, number, "value", `String("8")`)
+				number.Amount(-1)
+				expect(t, number, "value", `String("8")`)
+				state.Set(8)
+			},
+			func() {
+				equal(t, extensiontest.Calls(), 3)
+				equal(t, extensiontest.Amount(), 8)
+				expect(t, number, "value", `String("8")`)
+			},
+		}
+	})
+	equal(t, messages(told), "Stepper.Amount: the amount cannot be -1\n")
+}
+
 func TestAValueOfAnEnumThatTheBindingDoesNotKnowRunsNoHandler(t *testing.T) {
 	var log []string
 	handled, made := 0, 0
@@ -358,6 +445,50 @@ func TestAValueOfAnEnumThatTheBindingDoesNotKnowRunsNoHandler(t *testing.T) {
 		equal(t, told[0].Line, handled)
 		equal(t, told[2].Line, made)
 	}
+}
+
+func TestADrawingGoesToTheLibraryWithAllThatIsInIt(t *testing.T) {
+	told := run(t, func(ui nativane.UI) []func() {
+		number := extensiontest.NewStepper(ui)
+		ui.Window().Child(number)
+		var drawing extensiontest.StepperDrawing
+		drawing.Dot([2]float64{1.5, -2}, 3, [2]float64{0xff0000ff, -2}).
+			Panel([4]float64{1, 2, 3, 4}, true, extensiontest.ToneStrong).
+			Sign("n\u00e9", [][2]float64{{5, 6}}, "\u20ac b", [][2]float64{{7, 8}, {9, 10}}, 0.5).
+			Clear()
+		has := func() {
+			t.Helper()
+			numbers, text := extensiontest.Shown()
+			equal(t, fmt.Sprint(numbers), fmt.Sprint([]float64{
+				2, 1.5, -2, 3, 0xff0000ff, -2, 3, 1, 2, 3, 4, 1, 2,
+				40, 3, 1, 5, 6, 5, 2, 7, 8, 9, 10, 0.5, 1,
+			}))
+			equal(t, text, "n\u00e9\u20ac b")
+		}
+		return []func(){func() {
+			equal(t, number.Draw(&drawing), number)
+			has()
+			equal(t, number.Count(), 4)
+			at, isLast := number.Find("\u20ac")
+			equal(t, at, 3)
+			equal(t, isLast, false)
+			at, isLast = number.Find(" b")
+			equal(t, at, 6)
+			equal(t, isLast, true)
+			// What is refused leaves the drawing as it was, and a result that is none is zero.
+			for range 100 {
+				drawing.Clear()
+			}
+			number.Draw(&drawing)
+			at, isLast = number.Find("")
+			equal(t, at, 0)
+			equal(t, isLast, false)
+			has()
+			number.Draw(nil)
+			equal(t, number.Count(), 0)
+		}}
+	})
+	equal(t, messages(told), "Stepper.Draw: the drawing is too large\nStepper.Find: nothing is everywhere\n")
 }
 
 func TestAnEventMayHaveNoValueAndACallSeveral(t *testing.T) {
@@ -571,4 +702,109 @@ func TestAnotherGoroutineIsRefusedBeforeAnExtensionIsTouched(t *testing.T) {
 		}}
 	})
 	equal(t, messages(told), "")
+}
+
+func TestAnInternalEventRunsAtOnceAndOnlyComputes(t *testing.T) {
+	var at, calls, seen int
+	var count *nativane.State[int]
+	var inTurn []int
+	told := run(t, func(ui nativane.UI) []func() {
+		count = nativane.NewState(ui, 0)
+		number := extensiontest.NewStepper(ui)
+		ui.Window().Child(number)
+		at = line() + 1
+		number.OnAsk(func() {
+			calls++
+			// Never within itself.
+			extensiontest.Ask()
+			if calls == 1 {
+				count.Set(1)
+			} else {
+				panic("no")
+			}
+		})
+		return []func(){func() {
+			extensiontest.Ask()
+			// At once, and told in a turn that comes.
+			inTurn = []int{calls, count.Get()}
+		}, func() {
+			extensiontest.Ask()
+			seen = calls
+		}, func() {}}
+	})
+	equal(t, slices.Equal(inTurn, []int{1, 0}), true)
+	equal(t, seen, 2)
+	equal(t, len(told), 2)
+	equal(t, told[0].Method, "Set")
+	equal(t, told[0].Message,
+		"nothing can be changed while a signal, a text of a row or an order is computed")
+	equal(t, told[1].Type+"."+told[1].Method, "Stepper.test_on_ask")
+	contains(t, told[1].Message, "panic: no")
+	equal(t, told[1].Line, at)
+}
+
+func TestAnInternalEventWithAValueGivesItAtOnce(t *testing.T) {
+	var at int
+	var heard, inStep []float64
+	told := run(t, func(ui nativane.UI) []func() {
+		number := extensiontest.NewStepper(ui)
+		ui.Window().Child(number)
+		at = line() + 1
+		number.OnLevel(func(amount float64) {
+			heard = append(heard, amount)
+			if amount > 3 {
+				panic("no")
+			}
+		})
+		return []func(){func() {
+			extensiontest.Level(3)
+			inStep = slices.Clone(heard)
+		}, func() { extensiontest.Level(5) }, func() {}}
+	})
+	equal(t, slices.Equal(inStep, []float64{3}), true)
+	equal(t, slices.Equal(heard, []float64{3, 5}), true)
+	equal(t, len(told), 1)
+	if len(told) > 0 {
+		equal(t, told[0].Type+"."+told[0].Method, "Stepper.test_on_level")
+		contains(t, told[0].Message, "panic: no")
+		equal(t, told[0].Line, at)
+	}
+}
+
+func TestAnInstanceIsNeverFreedWithinAnInternalEvent(t *testing.T) {
+	var states []int
+	look := func() { states = append(states, extensiontest.Count(), extensiontest.FreedWithin()) }
+	told := run(t, func(ui nativane.UI) []func() {
+		column := ui.Column()
+		ui.Window().Child(column)
+		var steps []func()
+		for _, isOfTheExtension := range []bool{false, true} {
+			var number extensiontest.Stepper
+			steps = append(steps, func() {
+				number = extensiontest.NewStepper(ui)
+				column.Child(number)
+				number.OnAsk(number.Destroy)
+			}, func() {
+				if isOfTheExtension {
+					extensiontest.AskOf(number)
+				} else {
+					extensiontest.Ask()
+				}
+				// Kept until the library is through with it.
+				look()
+			}, look)
+		}
+		return append(steps, func() {
+			number := extensiontest.NewStepper(ui)
+			column.Child(number)
+			number.OnAsk(number.Destroy)
+			// The application ends before the turn that would free it.
+			extensiontest.Ask()
+			ui.Quit()
+		})
+	})
+	equal(t, messages(told), "")
+	equal(t, fmt.Sprint(states), "[1 -1 0 0 1 -1 0 0]")
+	equal(t, extensiontest.Count(), 0)
+	equal(t, extensiontest.FreedWithin(), 0)
 }

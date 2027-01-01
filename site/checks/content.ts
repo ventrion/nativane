@@ -130,6 +130,10 @@ for (const file of repo.files('docs/guides', '.md').filter((f) => !f.endsWith('R
   }
 }
 
+// ---- beyond the controls ----
+page('/docs/canvas/', 'docs/canvas.md');
+page('/docs/extensions/', 'docs/extensions.md');
+
 // ---- reference: the same entries as that of the skill ----
 page('/docs/reference/', 'site/src/pages/docs/reference/index.astro');
 for (const language of languages) {
@@ -214,6 +218,22 @@ for (const url of pages().filter((u) => !u.startsWith('/programs/'))) {
   const text = html(url).replace(/<(script|style|pre)[\s\S]*?<\/\1>/g, '');
   for (const [found] of text.matchAll(/[^<>]{0,30}[a-z][.,;:]?<(?:code|a |time|strong)[^>]*>[^<]*/g)) {
     find(url, 'site/src/pages', `no space in "${found.replace(/<[^>]*>/g, '|')}"`);
+  }
+}
+
+// ---- what a search engine and a card for a link show ----
+if (PICTURES_REQUIRED) page('/showcase/preview.jpg', 'site/showcase/preview.js');
+const said = new Map<string, string>();
+for (const url of pages().filter((u) => !u.startsWith('/programs/') && !u.startsWith('/404'))) {
+  const text = html(url);
+  const title = /<title>([^<]*)<\/title>/.exec(text)?.[1]?.replace(/&[#\w]+;/g, '-') ?? '';
+  const description = /<meta name="description" content="([^"]*)"/.exec(text)?.[1]?.replace(/&[#\w]+;/g, '-') ?? '';
+  if (title.length < 25 || title.length > 70) find(url, 'its title', `${title.length} letters, 25 to 70 are meant: ${title}`);
+  if (description.length < 70 || description.length > 210) find(url, 'its description', `${description.length} letters, 70 to 210 are meant: ${description}`);
+  for (const [what, value] of [['title', title], ['description', description]] as const) {
+    const other = said.get(`${what} ${value}`);
+    if (other) find(url, `its ${what}`, `the same as that of ${other}`);
+    said.set(`${what} ${value}`, url);
   }
 }
 

@@ -148,6 +148,8 @@ pub const SHOTS: &[Shot] = &[
         "wrapped",
         "A longer text that wraps onto several lines.",
     ),
+    shot("Label", "heading", "A heading over a line of text."),
+    shot("Label", "title", "A title over a line of text."),
     shot("Button", "normal", "A button labelled Save."),
     shot(
         "Button",
@@ -282,12 +284,8 @@ pub fn missing(spec: &Spec, shot: &Shot, platform: &str) -> Option<String> {
         return None;
     }
     let reason = match (shot.kind, shot.state) {
-        ("Menu" | "MenuItem", _) => {
-            "the web backend lacks the capability `menus`: nothing is shown"
-        }
-        ("OpenDialog" | "SaveDialog", _) => {
-            "the web backend lacks the capability `file_dialogs`: nothing is shown"
-        }
+        ("Menu" | "MenuItem", _) => "not available in a browser",
+        ("OpenDialog" | "SaveDialog", _) => "not available in a browser",
         ("Window", _) => "on the web a window is an element of the page and has no frame",
         ("Select", "open") => {
             "the browser draws the list of a <select> outside the page, where nothing takes it"

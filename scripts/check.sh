@@ -10,7 +10,7 @@
 #   scripts/check.sh macos            the part for a Mac, on a Mac
 #
 # Environment:
-#   NATIVANE_CHECK_TIMEOUT   hard limit for each part in seconds (default 900)
+#   NATIVANE_CHECK_TIMEOUT   hard limit for each part in seconds (default 1200)
 #   NATIVANE_GTK_CACHE_DIR   keep the container's cargo caches in this directory
 #                         instead of named volumes (used by CI)
 #   NATIVANE_PLAYWRIGHT_WITH_DEPS
@@ -24,7 +24,7 @@ root=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 script=$root/scripts/check.sh
 logs=$root/target/check
 parts=(core gtk web)
-limit=${NATIVANE_CHECK_TIMEOUT:-900}
+limit=${NATIVANE_CHECK_TIMEOUT:-1200}
 cd "$root"
 # A check run gains little from incremental builds, whose caches take up to 1 GB.
 # The script sets this again when it runs inside the GTK container.
@@ -114,13 +114,17 @@ gtk_tests_ran() {
 # The crates that need no backend for the target but their own.
 others=(--workspace --exclude nativane --exclude nativane-gtk --exclude nativane-web
     --exclude nativane-conformance --exclude nativane-ffi --exclude nativane-showcase
-    --exclude nativane-browser
+    --exclude nativane-sample --exclude nativane-canvas --exclude nativane-browser
     # The library in Rust of the extension for the tests, with its functions for C, and
     # those of the two descriptions of which what is generated only has to compile.
     --features nativane-extension-test/c-abi,bare/c-abi,gauge2/c-abi)
 # Without a screen: by default the binding needs the backend of the target.
 binding=(-p nativane --no-default-features --features "headless inspect")
 ffi=(-p nativane-ffi --no-default-features --features "headless inspect test-support")
+# The sample of an extension, with the stand-in for its controls.
+sample=(-p nativane-sample --no-default-features --features "nativane c-abi")
+# The canvas in the same way.
+canvas=(-p nativane-canvas --no-default-features --features "nativane c-abi")
 # The browser view, with a stand-in for the engine.
 browser=(-p nativane-browser --no-default-features --features "nativane c-abi")
 # The same with the engine of the platform.
@@ -135,7 +139,8 @@ check_target() {
     local target=$1 status libdir
     cargo check --locked -p nativane-core -p nativane-headless -p nativane-inspect \
         -p nativane-cli -p nativane -p nativane-ffi -p nativane-win32 -p nativane-appkit \
-        -p nativane-extension-test -p nativane-browser --all-targets --all-features --target "$target" \
+        -p nativane-extension-test -p nativane-sample -p nativane-canvas -p nativane-browser \
+        --all-targets --all-features --target "$target" \
         && cargo check --locked "${conformance_headless[@]}" --all-targets --target "$target" \
         && return
     status=$?
@@ -165,6 +170,11 @@ steps_core() {
         --all-targets -- -D warnings
     step binding-test cargo test --locked "${binding[@]}"
     step binding-tests-built all_tests_built "$logs/core/binding-test.log" crates/nativane
+    step sample-clippy cargo clippy --locked "${sample[@]}" --all-targets -- -D warnings
+    step sample-test cargo test --locked "${sample[@]}"
+    step extension-packages scripts/extension-packages.sh
+    step canvas-clippy cargo clippy --locked "${canvas[@]}" --all-targets -- -D warnings
+    step canvas-test cargo test --locked "${canvas[@]}"
     step browser-clippy cargo clippy --locked "${browser[@]}" --all-targets -- -D warnings
     step browser-test cargo test --locked "${browser[@]}"
     step ffi-clippy cargo clippy --locked "${ffi[@]}" --all-targets -- -D warnings
@@ -186,9 +196,11 @@ steps_core() {
     step windows-check check_target x86_64-pc-windows-msvc
     # On this host these crates are empty, so here is where their code is looked at.
     step windows-clippy cargo clippy --locked -p nativane-win32 -p nativane-ffi \
-        -p nativane-conformance --all-targets --target x86_64-pc-windows-msvc -- -D warnings
+        -p nativane-conformance -p nativane-sample -p nativane-canvas --all-targets \
+        --target x86_64-pc-windows-msvc -- -D warnings
     step macos-clippy cargo clippy --locked -p nativane-appkit -p nativane-ffi \
-        -p nativane-conformance --all-targets --target aarch64-apple-darwin -- -D warnings
+        -p nativane-conformance -p nativane-sample -p nativane-canvas --all-targets \
+        --target aarch64-apple-darwin -- -D warnings
     # The command line tool must not depend on the core.
     step inspect-client cargo check --locked -p nativane-inspect --no-default-features
     # Alone and without its tests, the command gets no more of that crate than
@@ -357,6 +369,15 @@ steps_gtk_inside() {
         --all-targets -- -D warnings
     step extension-test timeout --kill-after=10 120 \
         cargo test --locked -p nativane-extension-test --features gtk --test extension_gtk
+    # The sample, and its program in Rust. Those in the other languages are with the bindings.
+    step sample-clippy cargo clippy --locked -p nativane-sample --features c-abi --all-targets \
+        -- -D warnings
+    step sample-test timeout --kill-after=10 120 cargo test --locked -p nativane-sample
+    # The canvas, and its programs in Rust, with a user and a screen reader.
+    step canvas-clippy cargo clippy --locked -p nativane-canvas --features c-abi --all-targets \
+        -- -D warnings
+    step canvas-test timeout --kill-after=10 180 \
+        cargo test --locked -p nativane-canvas --features c-abi
     step binding-tests-ran some_tests_ran "$logs/gtk/binding-test.log"
     step ffi-clippy cargo clippy --locked -p nativane-ffi --features test-support \
         --all-targets -- -D warnings
@@ -386,6 +407,8 @@ steps_gtk_inside() {
     for language in rust cpp python go; do
         step "reference-setup-$language" timeout --kill-after=10 300 scripts/reference-setup.sh "$language"
     done
+    # So does the page for whoever writes an extension, from an empty directory on.
+    step extension-setup timeout --kill-after=10 900 scripts/extension-setup.sh
 }
 
 wasm_bindgen_version() {
@@ -487,6 +510,17 @@ signup_page() {
         "$out/wasm32-unknown-unknown/debug/examples/signup.wasm"
 }
 
+# The programs of the canvas and the page of its tests. Not built with the others, as its
+# dev-dependencies would switch on the inspection in their examples too.
+canvas_pages() {
+    local bindgen=$1 out=$2 name
+    cargo build --locked -p nativane-canvas --target wasm32-unknown-unknown --examples || return
+    for name in canvas_fixture chart stars; do
+        "$bindgen" --target web --out-dir "$out/pkg" \
+            "$out/wasm32-unknown-unknown/debug/examples/$name.wasm" || return
+    done
+}
+
 # The checks run here, on the host; only the applications are in the browser.
 conformance_tests() {
     NATIVANE_WEB_PKG=$1/pkg \
@@ -523,6 +557,9 @@ steps_web() {
         --target wasm32-unknown-unknown --lib --bins -- -D warnings
     step conformance-page conformance_page "$bindgen/bin/wasm-bindgen" "$out"
     step signup-page signup_page "$bindgen/bin/wasm-bindgen" "$out"
+    step canvas-clippy cargo clippy --locked -p nativane-canvas \
+        --target wasm32-unknown-unknown --lib --examples -- -D warnings
+    step canvas-pages canvas_pages "$bindgen/bin/wasm-bindgen" "$out"
     step conformance-build cargo test --locked "${conformance_headless[@]}" --no-run
     step npm install_node_modules
     step browser install_browser
@@ -653,6 +690,16 @@ steps_macos() {
     step appkit-headless-test timeout --kill-after=10 300 \
         cargo test --locked --no-fail-fast -p nativane --features "headless inspect" \
         --test off_the_main_thread
+    # The sample of an extension, and its program in Rust.
+    $lint sample-clippy cargo clippy --locked -p nativane-sample --features c-abi \
+        --all-targets -- -D warnings
+    step sample-test timeout --kill-after=10 300 \
+        cargo test --locked --no-fail-fast -p nativane-sample
+    # The canvas, and its programs in Rust.
+    $lint canvas-clippy cargo clippy --locked -p nativane-canvas --features c-abi \
+        --all-targets -- -D warnings
+    step canvas-test timeout --kill-after=10 300 \
+        cargo test --locked --no-fail-fast -p nativane-canvas --features c-abi
 
     step test cargo test --locked --no-fail-fast "${others[@]}" --exclude nativane-appkit
     step binding-test cargo test --locked --no-fail-fast "${binding[@]}"

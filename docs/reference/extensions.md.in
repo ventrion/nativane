@@ -1,0 +1,135 @@
+# Write an extension
+
+An extension is a library that makes a widget of the platform, and that applications in Rust, C++, Python and Go use like a kind of node of Nativane. Write one for a widget that several applications need. For one application, a [control of its own](guides/own-control.md) in a NativeHost is less work.
+
+This page goes from an empty directory to a control in all four languages. The control is a number with two buttons, and its files are those of [extensions/sample](../extensions/sample). The checks run these commands with these files on Linux. What holds for every extension is in [section 11 of the architecture document](architecture.md#11-extensions).
+
+**Before you begin:** you need what the [skill](../skills/nativane/SKILL.md) says for each language that you want to try, and the command `nativane`. A checkout of Nativane is in `../nativane`. The page shows the files of the sample; yours have other names, which you give once, in step 1.
+
+## 1. Begin with the sample
+
+Make an empty directory next to `../nativane`, and in it run this with three names of your own: that of the package, such as `acme-gauge`, that of the kind, such as `Gauge`, and that of the module for Go. Names that begin with `nativane` are for this project.
+
+{{snippet scripts/extension-setup.sh copy}}
+
+It copies all that is written by hand, and writes your names where the sample has `nativane-sample`, `nativane_sample`, `NATIVANE_SAMPLE`, `Stepper`, `stepper` and its module for Go. No command below has a name in it.
+
+Everything that an application sees is in one file, `extension.toml`. Make it describe your widget:
+
+{{file extensions/sample/extension.toml}}
+
+The types are `f64`, `bool`, `string` and enums of your own, which are written as in [this description](../bindings/extension-test/extension.toml). Name an event together with its `property` if it tells of a new value of that. `value` and `parts` are for agents, which then read and set the value, and click the parts. For a widget that shows a drawing of the application there are `[[shape]]`s, as in the same description.
+
+## 2. Generate
+
+{{snippet scripts/extension-setup.sh generate}}
+
+This writes the C header, the bindings of all languages, `src/generated.rs` with the trait `library::Stepper` for you to implement, and `skills/nativane-sample/SKILL.md`, a page for coding agents that use the extension. Never edit these files: change the description and run the command again. With `--check` it only says which files are out of date.
+
+## 3. Implement it
+
+`Cargo.toml`:
+
+{{file docs/reference/apps/extension/Cargo.toml}}
+
+`src/lib.rs` chooses the controls of the platform:
+
+{{file extensions/sample/src/lib.rs}}
+
+`src/platform.rs` implements the trait `library::Stepper` of `src/generated.rs`. A method gets a property of the type `string` as `&str`, and one of an enum as that enum, which is in `src/generated.rs` too. Nothing in `src/platform.rs` depends on the platform:
+
+{{file extensions/sample/src/platform.rs}}
+
+The rules that this file keeps, and yours has to keep too:
+
+- `set_...` calls no handler, and no handler hears later of what was there before it. Only what the user does, a call, `enter` and `click_part` do.
+- An agent reads what `set_...` was given last, or a later event has told. If your widget goes on from there by itself, and then keeps what it shows when it is given the same value again, write `keeps = true` at the property. The method then returns `Given::Taken` or `Given::Kept`.
+- What cannot be done is an `Error`, and changes nothing. Do not panic.
+- What happens before `on_...` was called waits, and is told from the loop, not within `on_...`.
+- When the instance is dropped, nobody is called any more.
+
+`src/gtk.rs` has the controls for Linux:
+
+{{snippet extensions/sample/src/gtk.rs controls}}
+
+`frames` are in logical pixels from the top left corner of the widget. `gtk4::init` comes first: the shared library has a copy of `gtk4` of its own, which otherwise takes GTK for not started.
+
+The others have the same functions with other controls:
+
+- [src/win32.rs](../extensions/sample/src/win32.rs) for Windows. The buttons are in a window of their own, a child of `HWND_MESSAGE` that has its natural size from the start. Its procedure hears of the clicks, passes the font on to what is in it, and asks the window around it for the colours. The buttons look as those of today without you doing anything, except within a program with a loop of its own, where Nativane gives the thread that look only while `start` builds the interface and in its turns, so that what is made at another time has the look that the program's manifest asks for. When the node is disabled, Nativane disables the window around yours and has it painted anew, of which Windows tells nobody in it: a control of Windows looks disabled only if you disable it, as the sample does on `WM_PAINT` after asking each window around with `IsWindowEnabled`. All calls of Win32 are `unsafe`: say above each why it holds.
+- [src/appkit.rs](../extensions/sample/src/appkit.rs) for macOS. A class of Objective-C, defined with `define_class!`, is what the buttons call. AppKit counts from the bottom, so `frames` turns the places around.
+
+[src/view.rs](../extensions/sample/src/view.rs) is for tests without a screen, and for a platform that you leave out. To leave one out, delete its line in `src/lib.rs`, and its file if you like.
+
+## 4. Show it in Rust
+
+`examples/number.rs`:
+
+{{snippet extensions/sample/examples/number.rs program}}
+
+Start it with the inspection:
+
+{{snippet scripts/extension-setup.sh rust}}
+
+In another terminal, look at it and operate it as an agent does:
+
+{{file docs/reference/session/extension.txt}}
+
+If `issues` finds something, or `set-value` does not change the number, correct that before you go on: the other languages use the same code.
+
+## 5. Build the libraries
+
+C++, Python and Go load your extension as a shared library, next to that of Nativane:
+
+{{snippet scripts/extension-setup.sh libraries}}
+
+The commands of this page are for Linux. On macOS the libraries end in `.dylib` instead of `.so`, and `DYLD_LIBRARY_PATH` takes the place of `LD_LIBRARY_PATH`. For Windows see [below](#on-windows).
+
+## 6. Show it in C++
+
+`CMakeLists.txt` and `examples/number.cpp` are there already. An application of others adds your directory with `add_subdirectory` and links `nativane-sample::nativane-sample`.
+
+{{snippet scripts/extension-setup.sh cpp}}
+
+{{snippet scripts/extension-setup.sh cpp-run}}
+
+## 7. Show it in Python
+
+`python/src/nativane_sample/__init__.py` is the package, and `examples/number.py` its program:
+
+{{file extensions/sample/python/src/nativane_sample/__init__.py}}
+
+{{snippet scripts/extension-setup.sh python}}
+
+## 8. Show it in Go
+
+`go/examples/number/main.go` is the program, and `go/go.mod` takes Nativane from the checkout.
+
+{{snippet scripts/extension-setup.sh go}}
+
+In each language, the commands of step 4 print the same.
+
+What you write by hand beside the generated files, as the canvas does for its pen, has these of the binding for Go, and no application needs them: `ExtensionHear` and `ExtensionHearEvent` set the function of an event that your package hears itself, which runs at once, within your library, and only computes; `NewComputed` makes a function of the application that you run when you choose, with the value of a signal; `ExtensionHere` is the place of the call that is under way, and `ExtensionReport` reports what the application has done wrong there; `ExtensionSize` is the size that the layout of Nativane has given the node.
+
+## 9. Make the packages
+
+To give your extension to others, run this in its directory, in Git Bash on Windows:
+
+{{snippet scripts/extension-packages.sh packages}}
+
+It publishes nothing. `target/packages/<name>/` then has, for the platform that you are on:
+
+- `<name>-<version>.crate`, the crate, which it has built from what is in it.
+- `<name>-<version>-<platform>.tar.gz`, on Windows `.zip`: the shared library, the headers and a CMake package, for `find_package(<name>)` and the target `<name>::<name>`, which brings Nativane's along.
+- the wheel, with the library in it, which needs the wheel `nativane` of the minor version that you built with.
+- `go-proxy/`, your module as a proxy of Go serves it, to try it with `GOPROXY=file://...` before you tag it. Its library is the one in the archive, as with Nativane: whoever uses it names that directory in `CGO_LDFLAGS`.
+
+You need what Nativane's own release needs: CMake, uv, and on Linux GTK 4.14 or later with `patchelf`, so that the packages are those of one platform: build on each that you support. The version is that of `Cargo.toml`; `python/pyproject.toml` has to have the same and `nativane~=<version of Nativane>`, and `go/go.mod` has to require that version of Nativane, as a `replace` does not count for those who use your module. The files `LICENSE*` in your directory go into the packages; the crate has what the `include` of your `Cargo.toml` names.
+
+Then try them: build those of Nativane with `../nativane/scripts/release/library.sh build`, and run `../nativane/scripts/release/extension.sh test`. It builds your programs in an empty directory from the packages alone, starts each, and runs `examples/operate.sh` on it, a script of commands of `nativane`. It needs a display and Go.
+
+## On Windows
+
+Run the command of step 1 in Git Bash, which has the `perl` that it needs, and those of steps 2, 4 and 5 as they are. The libraries are `nativane_sample.dll` and `nativane_ffi.dll`. What differs in PowerShell:
+
+{{snippet scripts/windows/extension-setup.ps1 windows}}

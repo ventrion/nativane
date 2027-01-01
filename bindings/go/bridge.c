@@ -33,6 +33,11 @@ extern void nativaneGoForeignString(uintptr_t handle, char *value, size_t size);
 extern void nativaneGoForeignPart(uintptr_t handle, char *name, size_t name_size, char *text,
         size_t text_size, double x, double y, double width, double height);
 
+uintptr_t nativane_go_thread(void) {
+    static _Thread_local char of_thread;
+    return (uintptr_t)&of_thread;
+}
+
 /* Whether the library has told of an error that the call which is under way
    returns. It does so on the thread of the application only. */
 static _Thread_local int32_t is_told;
@@ -219,6 +224,60 @@ nativane_go_result nativane_go_app_new(const char *id, size_t size)
     return made(nva_app_new(NVA_ABI_VERSION, id, size));
 }
 
+nativane_go_result nativane_go_app_new_within(const char *id, size_t size)
+{
+    return made(nva_app_new_within(NVA_ABI_VERSION, id, size));
+}
+
+nativane_go_result nativane_go_app_start(nva_app app)
+{
+    return finish(nva_app_start(app));
+}
+
+nativane_go_result nativane_go_app_quit_now(nva_app app)
+{
+    return finish(nva_app_quit_now(app));
+}
+
+#ifdef __APPLE__
+
+extern void *objc_autoreleasePoolPush(void);
+extern void objc_autoreleasePoolPop(void *pool);
+
+void *nativane_go_pool_push(void)
+{
+    return objc_autoreleasePoolPush();
+}
+
+void nativane_go_pool_pop(void *pool)
+{
+    objc_autoreleasePoolPop(pool);
+}
+
+#else
+
+void *nativane_go_pool_push(void)
+{
+    return NULL;
+}
+
+void nativane_go_pool_pop(void *pool)
+{
+    (void)pool;
+}
+
+#endif
+
+nativane_go_result nativane_go_widget(nativane_go_widget_fn function, nva_node window,
+        void **widget)
+{
+    void *const pool = nativane_go_pool_push();
+    *widget = function(window);
+    nativane_go_result result = finish(*widget == NULL ? nva_last_error() : NVA_OK);
+    nativane_go_pool_pop(pool);
+    return result;
+}
+
 nativane_go_result nativane_go_app_on_error(nva_app app, uintptr_t callback)
 {
     return finish(nva_app_on_error(app, on_error, (void *)callback, release));
@@ -321,6 +380,12 @@ nativane_go_result nativane_go_set_string(nativane_go_string_fn function, nva_no
         const char *value, size_t size)
 {
     return finish(function(node, value, size));
+}
+
+nativane_go_result nativane_go_set_node(nativane_go_node_value_fn function, nva_node node,
+        nva_node other)
+{
+    return finish(function(node, other));
 }
 
 nativane_go_result nativane_go_set_bytes(nativane_go_bytes_fn function, nva_node node,

@@ -4,7 +4,7 @@ use std::fmt::Write as _;
 
 use super::files::DO_NOT_EDIT;
 use super::text;
-use super::{Extension, ExtensionKind, Field};
+use super::{DRAW, Extension, ExtensionKind, Field, Shape, ShapeType};
 use crate::Type;
 use crate::cpp::name;
 use crate::rust::snake;
@@ -31,6 +31,9 @@ pub(super) const STATUSES: &[(&str, i32, &str)] = &[
     ("STATE", -12, "It is not possible at this moment."),
 ];
 
+/// What a function that sets a property returns if the widget keeps what it shows.
+pub(super) const KEPT: i32 = 1;
+
 /// Generates `include/<prefix>.h`.
 pub(super) fn generate(extension: &Extension) -> String {
     let prefix = extension.prefix();
@@ -41,9 +44,10 @@ pub(super) fn generate(extension: &Extension) -> String {
         "/* {} */\n/* {DO_NOT_EDIT} */\n\n\
          /*\n * {}\n *\n\
          * What holds for every function: it is called on one thread, which is also where the\n\
-         * library calls its functions. A status is 0 or negative, and a call that fails changes\n\
-         * nothing. Texts are UTF-8 with their length in bytes, and only valid until the call\n\
-         * returns. The whole contract is section 11 of docs/architecture.md of Nativane.\n */\n\
+         * library calls its functions. A status is 0 or negative, or that of a property that\n\
+         * keeps what it shows, and a call that fails changes nothing. Texts are UTF-8 with their\n\
+         * length in bytes, and only valid until the call returns. The whole contract is section\n\
+         * 11 of docs/architecture.md of Nativane.\n */\n\
          #ifndef {upper}_H\n#define {upper}_H\n\n\
          #include <stddef.h>\n#include <stdint.h>\n\n\
          #ifdef __cplusplus\nextern \"C\" {{\n#endif\n\n\
@@ -61,6 +65,12 @@ pub(super) fn generate(extension: &Extension) -> String {
     for (name, code, doc) in STATUSES {
         let _ = writeln!(out, "/* {doc} */\n#define {upper}_ERROR_{name} ({code})");
     }
+    let _ = writeln!(
+        out,
+        "/* No error, but what a function that sets a property may return: the widget has understood\n\
+         \x20* the value and keeps what it shows, the other value that its last event for this\n\
+         \x20* property has told. */\n#define {upper}_KEPT {KEPT}"
+    );
     for one in &extension.enums {
         let ty = format!("{prefix}_{}", snake(&one.name));
         let _ = writeln!(
@@ -80,6 +90,22 @@ pub(super) fn generate(extension: &Extension) -> String {
             );
         }
         let _ = writeln!(out, "}} {ty};");
+    }
+    if !extension.shapes.is_empty() {
+        out.push_str(
+            "\n/* The shapes of a drawing. In its list of numbers each is this number and then its\n\
+             \x20* fields in their order, and the texts follow each other in its text. */\n",
+        );
+    }
+    for shape in &extension.shapes {
+        let _ = writeln!(
+            out,
+            "/* {}{} */\n#define {upper}_SHAPE_{} {}",
+            text::block(&shape.doc),
+            fields(shape),
+            shape.name.to_uppercase(),
+            shape.code
+        );
     }
     let _ = write!(
         out,
@@ -142,12 +168,16 @@ fn functions(out: &mut String, extension: &Extension, kind: &ExtensionKind) {
     );
     for property in extension.kind_properties(kind) {
         let method = format!("set_{}", property.name);
-        function(
-            "int32_t",
-            &method,
-            &parameter(&property.name, &property.ty),
-            &text::block(&property.doc),
-        );
+        let mut doc = text::block(&property.doc);
+        if kind.tells_of(&property.key) {
+            let _ = write!(
+                doc,
+                "\n * Returns {}_KEPT if it keeps what it shows.",
+                prefix.to_uppercase()
+            );
+        }
+        let given = parameter(&property.name, &property.ty);
+        function("int32_t", &method, &given, &doc);
     }
     for event in &kind.events {
         let ty = match event.payload.as_ref().map(|payload| &payload.ty) {
@@ -164,16 +194,26 @@ fn functions(out: &mut String, extension: &Extension, kind: &ExtensionKind) {
         function("int32_t", &method, &to(ty), &doc);
     }
     for call in extension.kind_calls(kind) {
-        let parameters: Vec<_> = call
-            .parameters
-            .iter()
-            .map(|Field { name, ty, .. }| parameter(name, ty))
-            .collect();
+        let given = call.parameters.iter();
+        let given = given.map(|Field { name, ty, .. }| parameter(name, ty));
+        let results = call.returns.iter().map(|one| match one.ty {
+            Type::F64 => format!("double *{}", name(&one.name)),
+            _ => format!("int32_t *{}", name(&one.name)),
+        });
+        let parameters: Vec<_> = given.chain(results).collect();
         let mut doc = text::block(&call.doc);
-        for one in &call.parameters {
-            let _ = write!(doc, "\n * {}: {}", one.name, text::block(&one.doc));
+        for (name, of) in text::fields(call) {
+            let _ = write!(doc, "\n * {name}: {}", text::block(&of));
         }
         function("int32_t", &call.name, &parameters.join(", "), &doc);
+    }
+    if kind.draws() {
+        function(
+            "int32_t",
+            DRAW,
+            "const double *numbers, size_t count, const char *text, size_t text_len",
+            "Shows this drawing instead of the one before.",
+        );
     }
     if kind.value.is_some() {
         let doc = "Does what the user does to choose this value.";
@@ -206,4 +246,22 @@ fn parameter(of: &str, ty: &Type) -> String {
         Type::String => format!("const char *{own}, size_t {of}_len"),
         _ => format!("int32_t {own}"),
     }
+}
+
+/// The fields of a shape, each with its numbers.
+fn fields(shape: &Shape) -> String {
+    let one = |field: &super::ShapeField| {
+        let numbers = match &field.ty {
+            ShapeType::Value(Type::Bool) => ", 0 or 1",
+            ShapeType::Value(Type::Enum(_)) => ", a value of its enum",
+            ShapeType::Value(_) => "",
+            ShapeType::Text => ", how many bytes of the text",
+            ShapeType::Point => ", x and y",
+            ShapeType::Rect => ", x, y, width and height",
+            ShapeType::Points => ", how many, and x and y of each",
+            ShapeType::Color => ", for a light and a dark look, each 0xRRGGBBAA or a role below 0",
+        };
+        format!("\n * {}{numbers}: {}", field.name, text::block(&field.doc))
+    };
+    shape.fields.iter().map(one).collect()
 }

@@ -64,6 +64,14 @@ What is said here was tried on macOS 27, with a small program of AppKit first an
 
 **`terminate` ends the application before the process.** Most programs of macOS end like this, in the middle of an event, and no turn would come after it.
 
+## C and C++
+
+**The application is made for it.** Rust makes the application and starts it in one call, but in C the interface is built between the two, and `nva_app_new` has done by then what a program with windows cannot use: on Windows it has changed the awareness of the scale of the thread, which every window has that is made meanwhile, and with GTK4 it has made the default `GtkApplication`. To take that back in `nva_app_start` would come too late for the windows. So there is `nva_app_new_within`, and each of the two is for its own loop on all platforms, or the mistake would be found on Windows alone.
+
+**The widget keeps itself until it has a place.** In Rust the caller gets a reference. A pointer in C has none, and the backend holds none. A floating reference, as `gtk_button_new` returns, would be the custom of GTK, but the library uses the widget in the first turn, and whoever takes a reference of a floating object and gives it back destroys it. With AppKit an autoreleased view would live until the pool of `main` is emptied, so after the loop, and the page would not end with its window. So the widget holds itself until it has a parent for the first time. In Objective-C++ with ARC, a function that returns a view puts it into the pool all the same, so `app::start` builds the interface in a pool of its own, as Rust does.
+
+**Two ways to end it at once.** `nva_app_quit_now` is `quit` of the handle in Rust. `nva_app_destroy` stays what it was, an end without a handler, for a program that cannot run any code of its own any more. A single function would have to refuse in a handler, or not to release everything when it returns.
+
 ## Consequences
 
 - An application that ends its loop itself and wants its `closed` handlers to run calls `quit` before that. If the last window ends the loop, GTK still runs what is waiting.

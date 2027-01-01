@@ -1,0 +1,29 @@
+# The sample of docs/extensions.md. `cargo xtask gen` makes the files from it.
+[extension]
+name = "nativane-sample"
+doc = "A number with two buttons."
+version = { major = 0, minor = 1 }
+go = "github.com/ventrion/nativane/extensions/sample/go"
+
+[[property]]
+name = "amount"
+type = "f64"
+default = 0
+doc = "The number."
+
+[[event]]
+name = "change"
+doc = "The number is another one now, by the user or by `reset`."
+
+[[call]]
+name = "reset"
+doc = "Goes back to the number that it began with."
+
+[[kind]]
+name = "Stepper"
+doc = "A number that the user changes with two buttons."
+properties = ["amount"]
+events = [{ name = "change", property = "amount" }]
+calls = ["reset"]
+value = "amount"
+parts = true

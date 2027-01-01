@@ -157,10 +157,9 @@ A function makes the two text fields, so the code for them is written once.
 **Rust**
 
 ```rust
-fn text_field(ui: Ui, id: &str, label: &str, value: State<String>) -> TextInput {
+fn text_field(ui: Ui, id: &str, value: State<String>) -> TextInput {
     ui.text_input()
         .id(id)
-        .accessible_label(label)
         .grow(1)
         .value(value)
         .on_change(move |text| value.set(text))
@@ -170,12 +169,10 @@ fn text_field(ui: Ui, id: &str, label: &str, value: State<String>) -> TextInput 
 **C++**
 
 ```cpp
-nativane::text_input text_field(
-    nativane::ui ui, const char* id, const char* label, text_state value)
+nativane::text_input text_field(nativane::ui ui, const char* id, text_state value)
 {
     return ui.text_input()
         .id(id)
-        .accessible_label(label)
         .grow(1)
         .value(value)
         .on_change([=](const std::string& text) { value.set(text); });
@@ -185,24 +182,16 @@ nativane::text_input text_field(
 **Python**
 
 ```python
-def text_field(ui: Ui, id: str, label: str, value: State[str]) -> TextInput:
-    return (
-        ui.text_input()
-        .id(id)
-        .accessible_label(label)
-        .grow(1)
-        .value(value)
-        .on_change(value.set)
-    )
+def text_field(ui: Ui, id: str, value: State[str]) -> TextInput:
+    return ui.text_input().id(id).grow(1).value(value).on_change(value.set)
 ```
 
 **Go**
 
 ```go
-func textField(ui nativane.UI, id, label string, value *nativane.State[string]) nativane.TextInput {
+func textField(ui nativane.UI, id string, value *nativane.State[string]) nativane.TextInput {
 	return ui.TextInput().
 		ID(id).
-		AccessibleLabel(label).
 		Grow(1).
 		BindValue(value).
 		OnChange(value.Set)
@@ -211,7 +200,7 @@ func textField(ui nativane.UI, id, label string, value *nativane.State[string]) 
 
 <!-- end code -->
 
-A text input has no text of its own that names it. A screen reader and a test need a name, so give it an accessible label. The `Label` in the grid is what people see; it does not name the field.
+A text input has no text of its own that names it. A screen reader and a test need a name. The `Label` beside it in the grid gives it one, as the rows below show.
 
 The course is a `Select`. It shows one of its options. With the value `""` none is chosen, which is right for a new form.
 
@@ -220,12 +209,11 @@ The course is a `Select`. It shows one of its options. With the value `""` none 
 **Rust**
 
 ```rust
-let name_field = text_field(ui, "name", "Name", name).focus();
-let email_field = text_field(ui, "email", "Email", email);
+let name_field = text_field(ui, "name", name).focus();
+let email_field = text_field(ui, "email", email);
 let course_field = ui
     .select()
     .id("course")
-    .accessible_label("Course")
     .options(["Cooking", "Drawing", "Gardening"])
     .grow(1)
     .value(course)
@@ -235,11 +223,10 @@ let course_field = ui
 **C++**
 
 ```cpp
-auto name_field = text_field(ui, "name", "Name", name).focus();
-auto email_field = text_field(ui, "email", "Email", email);
+auto name_field = text_field(ui, "name", name).focus();
+auto email_field = text_field(ui, "email", email);
 auto course_field = ui.select()
                         .id("course")
-                        .accessible_label("Course")
                         .options({"Cooking", "Drawing", "Gardening"})
                         .grow(1)
                         .value(course)
@@ -249,12 +236,11 @@ auto course_field = ui.select()
 **Python**
 
 ```python
-name_field = text_field(ui, "name", "Name", name).focus()
-email_field = text_field(ui, "email", "Email", email)
+name_field = text_field(ui, "name", name).focus()
+email_field = text_field(ui, "email", email)
 course_field = (
     ui.select()
     .id("course")
-    .accessible_label("Course")
     .options(["Cooking", "Drawing", "Gardening"])
     .grow(1)
     .value(course)
@@ -265,11 +251,10 @@ course_field = (
 **Go**
 
 ```go
-nameField := textField(ui, "name", "Name", name).Focus()
-emailField := textField(ui, "email", "Email", email)
+nameField := textField(ui, "name", name).Focus()
+emailField := textField(ui, "email", email)
 courseField := ui.Select().
 	ID("course").
-	AccessibleLabel("Course").
 	Options("Cooking", "Drawing", "Gardening").
 	Grow(1).
 	BindValue(course).
@@ -382,16 +367,16 @@ courseField.BindAccessibleDescription(
 
 <!-- end code -->
 
-A row of the grid is a label and a field. The line with the problem comes below them and takes both columns. On the screen this puts it under its field. A screen reader does not see that, so the field gets the same line as its `accessible_description`, for as long as the line is shown.
+A row of the grid is a label and a field. With `names` the text of the label is the name of the field, also for a screen reader, so it is written once. The line with the problem comes below them and takes both columns. On the screen this puts it under its field. A screen reader does not see that, so the field gets the same line as its `accessible_description`, for as long as the line is shown.
 
 <!-- code: rows -->
 
 **Rust**
 
 ```rust
-/// A label and its field: one row of the grid.
-fn add_row(ui: Ui, form: Grid, label: &str, field: impl nativane::Child) {
-    form.child(ui.label().text(label)).child(field);
+/// A label and the field that it names: one row of the grid.
+fn add_row(ui: Ui, form: Grid, label: &str, field: impl nativane::Child + Copy) {
+    form.child(ui.label().text(label).names(field)).child(field);
 }
 
 /// A row below a field that says what is missing there. Returns what a screen
@@ -412,10 +397,10 @@ fn add_hint(
 **C++**
 
 ```cpp
-// A label and its field: one row of the grid.
+// A label and the field that it names: one row of the grid.
 void add_row(nativane::ui ui, nativane::grid form, const char* label, nativane::child field)
 {
-    form.child(ui.label().text(label)).child(field);
+    form.child(ui.label().text(label).names(field)).child(field);
 }
 
 // A row below a field that says what is missing there.
@@ -434,8 +419,8 @@ nativane::signal<std::string> add_hint(nativane::ui ui, nativane::grid form, con
 
 ```python
 def add_row(ui: Ui, form: Grid, label: str, field: Child) -> None:
-    """A label and its field: one row of the grid."""
-    form.child(ui.label().text(label)).child(field)
+    """A label and the field that it names: one row of the grid."""
+    form.child(ui.label().text(label).names(field)).child(field)
 
 
 def add_hint(
@@ -454,9 +439,9 @@ def add_hint(
 **Go**
 
 ```go
-// addRow adds a label and its field: one row of the grid.
+// addRow adds a label and the field that it names: one row of the grid.
 func addRow(ui nativane.UI, form nativane.Grid, label string, field nativane.Child) {
-	form.Child(ui.Label().Text(label)).Child(field)
+	form.Child(ui.Label().Text(label).Names(field)).Child(field)
 }
 
 // addHint adds a row below a field that says what is missing there. It returns
@@ -627,12 +612,11 @@ fn build(ui: Ui) {
     let window = ui.window().id("main").title("Sign up").width(360);
     window.child(column.child(form));
 
-    let name_field = text_field(ui, "name", "Name", name).focus();
-    let email_field = text_field(ui, "email", "Email", email);
+    let name_field = text_field(ui, "name", name).focus();
+    let email_field = text_field(ui, "email", email);
     let course_field = ui
         .select()
         .id("course")
-        .accessible_label("Course")
         .options(["Cooking", "Drawing", "Gardening"])
         .grow(1)
         .value(course)
@@ -690,9 +674,9 @@ fn build(ui: Ui) {
         .child(ui.label().id("result").text(result));
 }
 
-/// A label and its field: one row of the grid.
-fn add_row(ui: Ui, form: Grid, label: &str, field: impl nativane::Child) {
-    form.child(ui.label().text(label)).child(field);
+/// A label and the field that it names: one row of the grid.
+fn add_row(ui: Ui, form: Grid, label: &str, field: impl nativane::Child + Copy) {
+    form.child(ui.label().text(label).names(field)).child(field);
 }
 
 /// A row below a field that says what is missing there. Returns what a screen
@@ -709,10 +693,9 @@ fn add_hint(
     is_missing.map(move |missing| String::from(if *missing { text } else { "" }))
 }
 
-fn text_field(ui: Ui, id: &str, label: &str, value: State<String>) -> TextInput {
+fn text_field(ui: Ui, id: &str, value: State<String>) -> TextInput {
     ui.text_input()
         .id(id)
-        .accessible_label(label)
         .grow(1)
         .value(value)
         .on_change(move |text| value.set(text))
@@ -745,10 +728,10 @@ std::string trimmed(const std::string& text)
     return text.substr(start, text.find_last_not_of(" \t") - start + 1);
 }
 
-// A label and its field: one row of the grid.
+// A label and the field that it names: one row of the grid.
 void add_row(nativane::ui ui, nativane::grid form, const char* label, nativane::child field)
 {
-    form.child(ui.label().text(label)).child(field);
+    form.child(ui.label().text(label).names(field)).child(field);
 }
 
 // A row below a field that says what is missing there.
@@ -762,12 +745,10 @@ nativane::signal<std::string> add_hint(nativane::ui ui, nativane::grid form, con
     return is_missing.map([text](bool missing) { return std::string(missing ? text : ""); });
 }
 
-nativane::text_input text_field(
-    nativane::ui ui, const char* id, const char* label, text_state value)
+nativane::text_input text_field(nativane::ui ui, const char* id, text_state value)
 {
     return ui.text_input()
         .id(id)
-        .accessible_label(label)
         .grow(1)
         .value(value)
         .on_change([=](const std::string& text) { value.set(text); });
@@ -787,11 +768,10 @@ void build(nativane::ui ui)
     auto window = ui.window().id("main").title("Sign up").width(360);
     window.child(column.child(form));
 
-    auto name_field = text_field(ui, "name", "Name", name).focus();
-    auto email_field = text_field(ui, "email", "Email", email);
+    auto name_field = text_field(ui, "name", name).focus();
+    auto email_field = text_field(ui, "email", email);
     auto course_field = ui.select()
                             .id("course")
-                            .accessible_label("Course")
                             .options({"Cooking", "Drawing", "Gardening"})
                             .grow(1)
                             .value(course)
@@ -866,12 +846,11 @@ def build(ui: Ui) -> None:
     window = ui.window().id("main").title("Sign up").width(360)
     window.child(column.child(form))
 
-    name_field = text_field(ui, "name", "Name", name).focus()
-    email_field = text_field(ui, "email", "Email", email)
+    name_field = text_field(ui, "name", name).focus()
+    email_field = text_field(ui, "email", email)
     course_field = (
         ui.select()
         .id("course")
-        .accessible_label("Course")
         .options(["Cooking", "Drawing", "Gardening"])
         .grow(1)
         .value(course)
@@ -919,8 +898,8 @@ def build(ui: Ui) -> None:
 
 
 def add_row(ui: Ui, form: Grid, label: str, field: Child) -> None:
-    """A label and its field: one row of the grid."""
-    form.child(ui.label().text(label)).child(field)
+    """A label and the field that it names: one row of the grid."""
+    form.child(ui.label().text(label).names(field)).child(field)
 
 
 def add_hint(
@@ -936,15 +915,8 @@ def add_hint(
     return is_missing.map(lambda missing: text if missing else "")
 
 
-def text_field(ui: Ui, id: str, label: str, value: State[str]) -> TextInput:
-    return (
-        ui.text_input()
-        .id(id)
-        .accessible_label(label)
-        .grow(1)
-        .value(value)
-        .on_change(value.set)
-    )
+def text_field(ui: Ui, id: str, value: State[str]) -> TextInput:
+    return ui.text_input().id(id).grow(1).value(value).on_change(value.set)
 
 
 if __name__ == "__main__":
@@ -984,11 +956,10 @@ func build(ui nativane.UI) error {
 	window := ui.Window().ID("main").Title("Sign up").Width(360)
 	window.Child(column.Child(form))
 
-	nameField := textField(ui, "name", "Name", name).Focus()
-	emailField := textField(ui, "email", "Email", email)
+	nameField := textField(ui, "name", name).Focus()
+	emailField := textField(ui, "email", email)
 	courseField := ui.Select().
 		ID("course").
-		AccessibleLabel("Course").
 		Options("Cooking", "Drawing", "Gardening").
 		Grow(1).
 		BindValue(course).
@@ -1040,9 +1011,9 @@ func build(ui nativane.UI) error {
 }
 
 
-// addRow adds a label and its field: one row of the grid.
+// addRow adds a label and the field that it names: one row of the grid.
 func addRow(ui nativane.UI, form nativane.Grid, label string, field nativane.Child) {
-	form.Child(ui.Label().Text(label)).Child(field)
+	form.Child(ui.Label().Text(label).Names(field)).Child(field)
 }
 
 // addHint adds a row below a field that says what is missing there. It returns
@@ -1061,10 +1032,9 @@ func addHint(ui nativane.UI, form nativane.Grid, id, text string,
 }
 
 
-func textField(ui nativane.UI, id, label string, value *nativane.State[string]) nativane.TextInput {
+func textField(ui nativane.UI, id string, value *nativane.State[string]) nativane.TextInput {
 	return ui.TextInput().
 		ID(id).
-		AccessibleLabel(label).
 		Grow(1).
 		BindValue(value).
 		OnChange(value.Set)

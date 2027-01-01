@@ -147,6 +147,7 @@ static void error_not_called(void *user_data, nva_status status, nva_bool is_ret
 static const char *const some_texts[] = {"changed"};
 #define STRINGS(kind, property) SET(kind, property, some_texts, NULL, 1)
 #define BYTES(kind, property) SET(kind, property, "changed", 7)
+#define NODE(kind, property, other) SET(kind, property, of->nodes[KIND_##other])
 #define ENUM(kind, property, Of) SET(kind, property, first_code(#Of))
 static int32_t first_code(const char *name)
 {
@@ -155,7 +156,7 @@ static int32_t first_code(const char *name)
             return codes[i].code;
     return 0;
 }
-EVERY_PROPERTY(BOOL, F64, STRING, LENGTH, INSETS, STRINGS, BYTES, ENUM)
+EVERY_PROPERTY(BOOL, F64, STRING, LENGTH, INSETS, STRINGS, BYTES, NODE, ENUM)
 #undef BOOL
 #undef F64
 #undef STRING
@@ -163,6 +164,7 @@ EVERY_PROPERTY(BOOL, F64, STRING, LENGTH, INSETS, STRINGS, BYTES, ENUM)
 #undef INSETS
 #undef STRINGS
 #undef BYTES
+#undef NODE
 #undef ENUM
 #undef SET
 
@@ -177,7 +179,8 @@ EVERY_PROPERTY(BOOL, F64, STRING, LENGTH, INSETS, STRINGS, BYTES, ENUM)
                                             value_not_called, data, data_release);    \
     }
 #define BIND_3(kind, property, third) BIND(kind, property)
-EVERY_PROPERTY(BIND, BIND_3, BIND, BIND, BIND_3, BIND, BIND, BIND_3)
+#define NO_BIND(kind, property, other)
+EVERY_PROPERTY(BIND, BIND_3, BIND, BIND, BIND_3, BIND, BIND, NO_BIND, BIND_3)
 #undef BIND
 #undef BIND_3
 
@@ -272,7 +275,7 @@ static const struct {
 } binds[] = {
 #define BIND(kind, property) {KIND_##kind, nva_##kind##_bind_##property},
 #define BIND_3(kind, property, third) BIND(kind, property)
-    EVERY_PROPERTY(BIND, BIND_3, BIND, BIND, BIND_3, BIND, BIND, BIND_3)
+    EVERY_PROPERTY(BIND, BIND_3, BIND, BIND, BIND_3, BIND, BIND, NO_BIND, BIND_3)
 #undef BIND
 #undef BIND_3
 };
@@ -286,6 +289,8 @@ static const struct {
 ONLY_HANDLE(nva_app_run)
 ONLY_HANDLE(nva_app_destroy)
 ONLY_HANDLE(nva_app_quit)
+ONLY_HANDLE(nva_app_start)
+ONLY_HANDLE(nva_app_quit_now)
 ONLY_HANDLE(nva_source_changed)
 ONLY_HANDLE(nva_signal_refresh)
 ONLY_HANDLE(nva_signal_release)
@@ -295,6 +300,11 @@ ONLY_HANDLE(nva_node_destroy)
 ONLY_HANDLE(nva_node_clear)
 ONLY_HANDLE(nva_node_focus)
 ONLY_HANDLE(nva_node_scroll_into_view)
+static nva_status call_nva_node_computed_size(uint64_t handle, struct data *data)
+{
+    (void)data;
+    return nva_node_computed_size(handle, NULL, NULL);
+}
 ONLY_HANDLE(nva_node_remove_context_menu)
 ONLY_HANDLE(nva_node_close)
 
@@ -355,7 +365,7 @@ static const struct target targets[] = {
 #define SET(kind, property) \
     {"nva_" #kind "_set_" #property, OF_NODE, KIND_##kind, 0, call_nva_##kind##_set_##property},
 #define SET_3(kind, property, third) SET(kind, property)
-    EVERY_PROPERTY(SET, SET_3, SET, SET, SET_3, SET, SET, SET_3)
+    EVERY_PROPERTY(SET, SET_3, SET, SET, SET_3, SET, SET, SET_3, SET_3)
 #undef SET
 #undef SET_3
 #define BIND(kind, property)                                                             \
@@ -364,7 +374,7 @@ static const struct target targets[] = {
         {"nva_" #kind "_bind_" #property, OF_LISTED, KINDS, 1,                           \
          list_nva_##kind##_bind_##property},
 #define BIND_3(kind, property, third) BIND(kind, property)
-    EVERY_PROPERTY(BIND, BIND_3, BIND, BIND, BIND_3, BIND, BIND, BIND_3)
+    EVERY_PROPERTY(BIND, BIND_3, BIND, BIND, BIND_3, BIND, BIND, NO_BIND, BIND_3)
 #undef BIND
 #undef BIND_3
 #define ON(kind, event, property) \
@@ -379,6 +389,8 @@ static const struct target targets[] = {
     {"nva_app_on_error", OF_APP, KINDS, 1, call_nva_app_on_error},
     {"nva_app_has", OF_APP, KINDS, 0, call_nva_app_has},
     {"nva_app_quit", OF_APP, KINDS, 0, call_nva_app_quit},
+    {"nva_app_start", OF_APP, KINDS, 0, call_nva_app_start},
+    {"nva_app_quit_now", OF_APP, KINDS, 0, call_nva_app_quit_now},
     {"nva_source_new", OF_APP, KINDS, 0, call_nva_source_new},
     {"nva_source_changed", OF_SIGNAL, KINDS, 0, call_nva_source_changed},
     {"nva_derived_new", OF_APP, KINDS, 1, call_nva_derived_new},
@@ -408,6 +420,7 @@ static const struct target targets[] = {
     {"nva_node_destroy", OF_NODE, KINDS, 0, call_nva_node_destroy},
     {"nva_node_clear", OF_NODE, KINDS, 0, call_nva_node_clear},
     {"nva_node_focus", OF_NODE, KINDS, 0, call_nva_node_focus},
+    {"nva_node_computed_size", OF_NODE, KINDS, 0, call_nva_node_computed_size},
     {"nva_node_scroll_into_view", OF_NODE, KINDS, 0, call_nva_node_scroll_into_view},
     {"nva_node_close", OF_NODE, KIND_window, 0, call_nva_node_close},
     {"nva_table_set_records", OF_NODE, KIND_table, 1, call_nva_table_set_records},
@@ -420,10 +433,11 @@ static const struct target targets[] = {
 };
 
 /* Those without a handle. nva_app_new and nva_callback_fail have tests of their
-   own below. */
+   own below, and nva_app_new_within in embedded.h. */
 static const char *const without_handle[] = {
     "nva_last_error",  "nva_last_error_message", "nva_last_error_function",
     "nva_abi_version", "nva_app_new",            "nva_callback_fail",
+    "nva_app_new_within",
 };
 
 static void no_function_is_left_out(void)
@@ -626,9 +640,10 @@ static void every_wrong_handle_is_refused(void)
         enum of expected = target->of == OF_CHILD ? OF_NODE
                            : target->of == OF_LISTED ? OF_SIGNAL
                                                      : target->of;
-        /* What nva_app_run returns is for its caller alone. */
-        enum tells tells =
-            strcmp(target->name, "nva_app_run") == 0 ? TELLS_NOBODY : TELLS_THE_HANDLER;
+        /* What nva_app_run and nva_app_start return is for their caller alone. */
+        int is_start = strcmp(target->name, "nva_app_run") == 0 ||
+                       strcmp(target->name, "nva_app_start") == 0;
+        enum tells tells = is_start ? TELLS_NOBODY : TELLS_THE_HANDLER;
         for (size_t j = 0; j < COUNT(wrong_ones); j++)
             /* The last ones are wrong for every function. */
             if (j >= 4 || wrong_ones[j].is != expected)
@@ -865,6 +880,35 @@ static void refuse_enum(nva_node node, const char *name, const char *enumeration
             REFUSE_VALUE(node, name, set(node, codes[i].code));
 }
 
+/* The value is another node: one that is there, of this application and of a kind that the
+   property takes, which a Window is not of any so far. No second node can have the same. */
+static void refuse_node(nva_node node, const char *name, nva_status (*set)(nva_node, nva_node),
+                        nva_node other, nva_node (*make)(nva_app))
+{
+    CHECK(set(node, other) == NVA_OK);
+    char before[128];
+    snprintf(before, sizeof before, "%s", nva_test_property(node, name));
+    nva_node gone = nva_button_new(of->app);
+    CHECK(gone != 0 && nva_node_destroy(gone) == NVA_OK);
+    /* What could not be made was an error before. */
+    CHECK(set(node, 0) == NVA_ERROR_HANDLE);
+    CHECK_REFUSED(set(node, gone), NVA_ERROR_HANDLE);
+    CHECK_REFUSED(set(node, of->app), NVA_ERROR_HANDLE);
+    CHECK_REFUSED(set(node, node), NVA_ERROR_KIND);
+    CHECK_REFUSED(set(node, of->nodes[KIND_window]), NVA_ERROR_KIND);
+    struct scene foreign = scene_new();
+    CHECK_REFUSED(set(node, foreign.nodes[KIND_button]), NVA_ERROR_OTHER_APPLICATION);
+    CHECK(nva_app_destroy(foreign.app) == NVA_OK);
+    nva_node second = make(of->app);
+    CHECK(second != 0);
+    char without[128];
+    snprintf(without, sizeof without, "%s", nva_test_property(second, name));
+    CHECK_REFUSED(set(second, other), NVA_ERROR_TREE);
+    CHECK_TEXT(nva_test_property(second, name), without);
+    CHECK(nva_node_destroy(second) == NVA_OK);
+    CHECK_TEXT(nva_test_property(node, name), before);
+}
+
 /* The same for each function that takes signals and a callback. */
 #define REFUSE_LIST(call_with)                                                             \
     do {                                                                                   \
@@ -925,9 +969,12 @@ static void every_wrong_value_is_refused(void)
 #define BYTES(kind, property) refuse_bytes(TO(kind, property), nva_##kind##_set_##property);
 #define INSETS(kind, property, min) \
     refuse_insets(TO(kind, property), nva_##kind##_set_##property, min);
+#define NODE(kind, property, other) \
+    refuse_node(TO(kind, property), nva_##kind##_set_##property, of->nodes[KIND_##other], \
+                nva_##kind##_new);
 #define ENUM(kind, property, Of) \
     refuse_enum(TO(kind, property), #Of, nva_##kind##_set_##property);
-    EVERY_PROPERTY(BOOL, F64, STRING, LENGTH, INSETS, STRINGS, BYTES, ENUM)
+    EVERY_PROPERTY(BOOL, F64, STRING, LENGTH, INSETS, STRINGS, BYTES, NODE, ENUM)
     for (size_t i = 0; i < COUNT(no_codes); i++)
         CHECK_REFUSED(nva_app_has(scene.app, no_codes[i]), NVA_ERROR_VALUE);
     for (size_t i = 0; i < COUNT(codes); i++)

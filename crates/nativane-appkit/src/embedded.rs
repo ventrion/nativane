@@ -82,6 +82,18 @@ pub(crate) fn widget(app: &Application, window: NodeId) -> Result<Retained<NSVie
     Ok(shell.into_super())
 }
 
+/// See [`widget_to_place`](crate::widget_to_place).
+pub(crate) fn widget_to_place(
+    app: &Application,
+    window: NodeId,
+) -> Result<Retained<NSView>, UsageError> {
+    let view = widget(app, window)?;
+    if let Some(shell) = view.downcast_ref::<Shell>() {
+        shell.keep_until_placed();
+    }
+    Ok(view)
+}
+
 /// No backend has an embedded Window any more, so nothing is to be seen of the events.
 pub(crate) fn leave_events() {
     let is_used = |shared: &std::rc::Rc<Shared>| !shared.embedded.borrow().is_empty();
@@ -468,6 +480,7 @@ impl Embedded {
         if sys::around(&shell).is_none() {
             shell.setFrame(NSRect::new(NSPoint::ZERO, NSSize::ZERO));
         }
+        shell.let_go();
     }
 }
 

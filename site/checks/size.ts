@@ -11,7 +11,7 @@ const LIMITS = {
   page: 40,
   // A whole document on one page, to search with the browser, and a guide with
   // code for each platform.
-  document: 100,
+  document: 120,
   scripts: 15,
   fonts: 60,
   // What is there before the reader scrolls: the earthquakes, and one window.

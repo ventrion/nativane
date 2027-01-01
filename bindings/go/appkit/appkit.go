@@ -19,6 +19,7 @@ package appkit
 // From nativane_appkit.h, with an address for an NSView.
 extern int32_t nva_appkit_native_host_set_content(uint64_t node, void *view);
 extern int32_t nva_appkit_native_host_remove_content(uint64_t node);
+extern void *nva_appkit_window_widget(uint64_t window);
 */
 import "C"
 
@@ -52,4 +53,23 @@ func Content[P unsafe.Pointer | ~uintptr](host nativane.NativeHost, view P) nati
 // own.
 func RemoveContent(host nativane.NativeHost) {
 	platform.Call(host, "appkit", "RemoveContent", C.nva_appkit_native_host_remove_content)
+}
+
+// Widget returns the view that shows the content of a Window, in place of a window
+// that Nativane makes, for a program of AppKit that has started the application with
+// [nativane.App.Start]. It is the address of an NSView, and every call returns the
+// same one. The program puts it into a view of its own, with a frame or with
+// constraints.
+//
+// Call it while the interface is built, or in the handler that makes the Window:
+// before the turn that would show it. It is an error later, and for a Window that has
+// closed, and the result is nil then.
+//
+// The caller owns no reference: Nativane keeps the view until it is in another one for
+// the first time, and from then on its superview does. So it ends with the window
+// around it, and the Window closes. A view that is only in a tab of an NSTabView that
+// was never selected has no superview yet. Put it into its place in an autorelease
+// pool, if the program has none that is emptied before its end.
+func Widget(window nativane.Window) unsafe.Pointer {
+	return platform.Widget(window, "appkit", "Widget", C.nva_appkit_window_widget)
 }

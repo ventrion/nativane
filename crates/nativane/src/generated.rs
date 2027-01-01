@@ -4,7 +4,7 @@
 //! The widget kinds of the API spec as types.
 
 pub use nativane_core::{
-    Align, AlignSelf, ImageFit, Justify, MenuRole, ScrollAxis, SortOrder, TextAlign,
+    Align, AlignSelf, ImageFit, Justify, MenuRole, ScrollAxis, SortOrder, TextAlign, TextStyle,
 };
 use nativane_core::{EventKind, NodeId, PropertyId, WidgetKind};
 
@@ -14,7 +14,7 @@ use crate::ui::Ui;
 use crate::{Bytes, Insets, Length};
 
 enum_values!(
-    Align, AlignSelf, Justify, ScrollAxis, TextAlign, SortOrder, MenuRole, ImageFit
+    Align, AlignSelf, Justify, ScrollAxis, TextAlign, SortOrder, MenuRole, ImageFit, TextStyle
 );
 
 /// One method for each widget kind.
@@ -2603,6 +2603,22 @@ impl Label {
     #[track_caller]
     pub fn wrap(&self, wrap: impl IntoProperty<bool>) -> Label {
         self.0.set(PropertyId::Wrap, wrap.into_property());
+        *self
+    }
+
+    /// Whether the text is a heading, for the eyes and for screen readers.
+    ///
+    /// Default: [`TextStyle::Body`].
+    #[track_caller]
+    pub fn style(&self, style: impl IntoProperty<TextStyle>) -> Label {
+        self.0.set(PropertyId::Style, style.into_property());
+        *self
+    }
+
+    /// The node that the text of the Label names for assistive technology, as if it were its `accessible_label`, which wins if there is one.
+    #[track_caller]
+    pub fn names(&self, other: impl Child) -> Label {
+        self.0.refer(PropertyId::Names, other.node());
         *self
     }
 

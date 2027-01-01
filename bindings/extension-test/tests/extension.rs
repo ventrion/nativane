@@ -2,17 +2,21 @@
 //! is used like those of Nativane.
 
 #![allow(clippy::unwrap_used)]
+// It looks into the stand-in, which the library with the widget of GTK4 is instead of.
+#![cfg(not(all(target_os = "linux", feature = "gtk")))]
 
 use std::cell::{Cell, RefCell};
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::rc::Rc;
 
+use nativane::extension::Extension;
 use nativane::headless::Headless;
 use nativane::untyped::{Action, Application, PropertyId, Value};
-use nativane::{App, Error, RunError, State, Ui};
+use nativane::{App, Column, Error, RunError, State, Ui};
 
+use nativane_extension_test::library::{ShapeColor, StepperShape};
 use nativane_extension_test::platform::{self, LIMIT, Widget, made};
-use nativane_extension_test::{Stepper, Tone, stepper};
+use nativane_extension_test::{Stepper, StepperDrawing, Tone, stepper};
 
 struct Running {
     app: Application,
@@ -279,6 +283,21 @@ fn a_handler_runs_in_the_turn_after_the_event_and_replaces_the_one_before() {
 }
 
 #[test]
+fn an_event_that_waits_ends_with_a_value_that_is_set() {
+    let log: Rc<RefCell<Vec<f64>>> = Rc::default();
+    let heard = Rc::clone(&log);
+    let (running, ()) = start(|ui| {
+        platform::BEGINS_WITH.set(Some(7.0));
+        let new = stepper(ui).amount(5);
+        new.on_change(move |now| heard.borrow_mut().push(now));
+        ui.window().child(new);
+    });
+    made().remove(0).idle();
+    running.turn();
+    assert_eq!(log.take(), [0.0; 0]);
+}
+
+#[test]
 fn an_event_takes_its_turn_among_what_is_posted() {
     let log: Rc<RefCell<Vec<&str>>> = Rc::default();
     let (heard, posted) = (Rc::clone(&log), Rc::clone(&log));
@@ -374,6 +393,65 @@ fn what_the_user_does_is_not_overwritten_by_what_the_application_has_heard_befor
     assert_eq!(widget.amount.get(), 6.0);
     assert_eq!(running.value(stepper), "6");
     assert_eq!(running.errors(), [""; 0]);
+}
+
+#[test]
+fn an_agent_reads_what_the_widget_keeps_and_not_what_it_was_given() {
+    // The signal says 1, and the widget has gone from there to 8.
+    let (running, number, state, widget) = following(1.0);
+    widget.lead(8.0);
+    running.turn();
+    assert_eq!((widget.kept.get(), widget.amount.get()), (1, 8.0));
+    assert_eq!((state.get(), running.value(number)), (1.0, "8".into()));
+    state.set(2.0);
+    running.turn();
+    assert_eq!(widget.amount.get(), 2.0, "it still follows the state");
+    assert_eq!(running.value(number), "2");
+    // What it was led to is no longer what it has, so it is given that as any other number.
+    state.set(8.0);
+    running.turn();
+    assert_eq!(widget.given.take(), [2.0, 8.0]);
+
+    // A value, at once and after an event that waits. It takes the place of the signal.
+    widget.lead(9.0);
+    running.turn();
+    number.amount(8);
+    assert_eq!((widget.kept.get(), widget.amount.get()), (3, 9.0));
+    assert_eq!(running.value(number), "9");
+    state.set(3.0);
+    running.turn();
+    assert_eq!(widget.amount.get(), 9.0);
+    widget.lead(10.0);
+    number.amount(9);
+    running.turn();
+    assert_eq!((widget.kept.get(), widget.amount.get()), (4, 10.0));
+    assert_eq!(running.value(number), "10");
+    number.amount(4);
+    assert_eq!(running.value(number), "4");
+    assert_eq!(running.errors(), [""; 0]);
+}
+
+#[test]
+fn a_handler_that_takes_over_what_the_widget_keeps_gives_nothing_back() {
+    let (running, number, state, widget) = following(1.0);
+    number.on_change(move |now| state.set(now));
+    widget.lead(8.0);
+    running.turn();
+    assert_eq!((state.get(), running.value(number)), (8.0, "8".into()));
+    // Also after the widget has kept it: it is known to have it still.
+    state.set(1.0);
+    running.turn();
+    assert_eq!((widget.kept.get(), running.value(number)), (1, "8".into()));
+    // Refused, it changes nothing of that.
+    number.amount(-1);
+    assert_eq!(running.errors().len(), 1);
+    assert_eq!(running.value(number), "8");
+    state.set(8.0);
+    running.turn();
+    assert_eq!((widget.kept.get(), widget.amount.get()), (1, 8.0));
+    assert_eq!(widget.given.take(), [0.0; 0]);
+    assert_eq!(widget.calls.get(), 3, "1 twice, and -1");
+    assert_eq!(running.value(number), "8");
 }
 
 #[test]
@@ -495,4 +573,179 @@ fn an_agent_enters_a_value_and_clicks_a_part() {
     act(Action::SetValue("many".into()));
     assert_eq!(state.get(), 13.0);
     assert!(running.errors()[0].ends_with("Stepper.enter: \"many\" is no number"));
+}
+
+#[test]
+fn a_drawing_goes_to_the_library_with_all_that_is_in_it() {
+    let (running, stepper, _, widget) = following(3.0);
+    let mut drawing = StepperDrawing::default();
+    drawing
+        .dot([1.5, -2.0], 3.0, [f64::from(0xff00_00ff_u32), -2.0])
+        .panel([1.0, 2.0, 3.0, 4.0], true, Tone::Strong)
+        .sign(
+            "n\u{e9}",
+            &[[5.0, 6.0]],
+            "\u{20ac} b",
+            &[[7.0, 8.0], [9.0, 10.0]],
+            0.5,
+        )
+        .clear();
+    assert_eq!(stepper.draw(&drawing), stepper);
+    let shapes = widget.shapes.borrow().clone();
+    assert_eq!(
+        shapes,
+        [
+            StepperShape::Dot {
+                at: [1.5, -2.0],
+                size: 3.0,
+                color: [ShapeColor::Rgba(0xff00_00ff), ShapeColor::Role(2)],
+            },
+            StepperShape::Panel {
+                frame: [1.0, 2.0, 3.0, 4.0],
+                is_round: true,
+                tone: Tone::Strong,
+            },
+            StepperShape::Sign {
+                name: "n\u{e9}".into(),
+                line: vec![[5.0, 6.0]],
+                text: "\u{20ac} b".into(),
+                other: vec![[7.0, 8.0], [9.0, 10.0]],
+                width: 0.5,
+            },
+            StepperShape::Clear,
+        ]
+    );
+    assert_eq!(stepper.count(), 4.0);
+    assert_eq!(stepper.find("\u{20ac}"), (3.0, false));
+    assert_eq!(stepper.find(" b"), (6.0, true));
+    assert_eq!(running.errors(), [""; 0]);
+
+    // What is refused leaves the drawing as it was, and a result that is none is zero.
+    drawing.dot([f64::NAN, 0.0], 1.0, [0.0, 0.0]);
+    stepper.draw(&drawing);
+    assert_eq!(stepper.find(""), (0.0, false));
+    assert_eq!(*widget.shapes.borrow(), shapes);
+    let errors = running.errors();
+    assert!(
+        errors[0]
+            .ends_with("Stepper.draw: shape 5 of the drawing (`dot`): `at` has the number NaN"),
+        "{errors:?}"
+    );
+    assert!(
+        errors[1].ends_with("Stepper.find: nothing is everywhere"),
+        "{errors:?}"
+    );
+}
+
+type Tell = Box<dyn Fn(())>;
+
+/// A library that asks code of the package for something, as that of the canvas asks for a
+/// drawing.
+#[derive(Default)]
+struct Asking {
+    ask: RefCell<Option<Tell>>,
+    is_asking: Cell<bool>,
+    /// Whether `free` came within that, once it has come.
+    freed_within: Cell<Option<bool>>,
+}
+
+struct Asks(Rc<Asking>);
+
+impl Asking {
+    fn ask(&self) {
+        self.is_asking.set(true);
+        if let Some(ask) = &*self.ask.borrow() {
+            ask(());
+        }
+        self.is_asking.set(false);
+        assert_eq!(self.freed_within.get(), None, "it is still in its call");
+    }
+}
+
+impl Drop for Asks {
+    fn drop(&mut self) {
+        self.0.freed_within.set(Some(self.0.is_asking.get()));
+        // As a library does, which calls nobody any more.
+        if !self.0.is_asking.get() {
+            self.0.ask.take();
+        }
+    }
+}
+
+/// A node of this library in a Column, which does this with both when it is asked.
+fn asking(
+    ui: Ui,
+    answer: impl Fn(Extension<Asks>, Column) + 'static,
+) -> (Rc<Asking>, Extension<Asks>) {
+    let library = Rc::new(Asking::default());
+    let own = Asks(Rc::clone(&library));
+    let node = Extension::new(ui, "Asks", || Ok::<_, String>(own), |_| ());
+    let around = ui.column().child(node);
+    node.hear(
+        "on_ask",
+        move |()| answer(node, around),
+        |own, tell| {
+            own.0.ask.replace(Some(tell));
+            Ok::<_, String>(())
+        },
+    );
+    ui.window().child(around);
+    (library, node)
+}
+
+#[test]
+fn an_instance_is_never_freed_within_an_internal_event() {
+    // Its own code has destroyed the node, or what is around it.
+    for with_parent in [false, true] {
+        let (running, (library, node)) = start(|ui| {
+            asking(ui, move |node, around| match with_parent {
+                true => around.destroy(),
+                false => node.host().destroy(),
+            })
+        });
+        library.ask();
+        assert!(running.app.kind(node.host().node_id().unwrap()).is_err());
+        running.turn();
+        assert_eq!(library.freed_within.get(), Some(false), "freed soon after");
+        assert_eq!(running.errors(), [""; 0]);
+    }
+
+    // Also after a panic, which the platform may survive.
+    let (running, (library, _)) = start(|ui| {
+        asking(ui, |node, _| {
+            node.host().destroy();
+            panic!("a fault");
+        })
+    });
+    library.ask();
+    assert_eq!(library.freed_within.get(), None);
+    // It goes on as one in a posted callback does, so with a turn.
+    assert!(catch_unwind(AssertUnwindSafe(|| running.turn())).is_err());
+    running.turn();
+    assert_eq!(library.freed_within.get(), Some(false));
+
+    // Nobody runs a turn any more, so that the end of the application frees it.
+    let (running, (library, _)) = start(|ui| asking(ui, |node, _| node.host().destroy()));
+    library.ask();
+    drop(running);
+    assert_eq!(library.freed_within.get(), Some(false));
+
+    // The application has ended within it. The next one on this thread frees it.
+    let own: Rc<RefCell<Option<Running>>> = Rc::default();
+    let last = Rc::clone(&own);
+    let (running, (library, _)) = start(|ui| asking(ui, move |_, _| drop(last.take())));
+    own.replace(Some(running));
+    library.ask();
+    assert!(own.borrow().is_none());
+    let (_running, ()) = start(|ui| _ = ui.window().child(stepper(ui)));
+    assert_eq!(library.freed_within.get(), Some(false));
+
+    // In a call of the application the library is not done before that has returned.
+    let (running, (library, node)) = start(|ui| asking(ui, |node, _| node.host().destroy()));
+    node.call("ask", |own| {
+        own.0.ask();
+        Ok::<_, String>(())
+    });
+    assert_eq!(library.freed_within.get(), Some(false));
+    assert_eq!(running.errors(), [""; 0]);
 }

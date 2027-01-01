@@ -285,7 +285,7 @@ fn row(row: &Row) -> String {
     )
 }
 
-/// Target, kind, content of a NativeHost, text or value, frame as `x,y widthxheight`, and states; with
+/// Target, kind, content of a NativeHost, the name that a Label gives, text or value, frame as `x,y widthxheight`, and states; with
 /// `all_properties` also the other properties that differ from the default.
 pub(crate) fn line(node: &Node, targets: &Targets, all_properties: bool) -> String {
     let given = |name| match node.properties.get(name) {
@@ -311,6 +311,8 @@ pub(crate) fn line(node: &Node, targets: &Targets, all_properties: bool) -> Stri
     }
     let owner = node.owner.as_ref();
     parts.extend(owner.map(|owner| format!("owner={}", targets.of("", owner))));
+    let name = node.name.as_deref().map(quoted);
+    parts.extend(name.map(|name| format!("name={name}")));
     let with_title = ["Window", "Dialog", "Message", "OpenDialog", "SaveDialog"];
     let text = if with_title.contains(&node.kind.as_str()) {
         "title"

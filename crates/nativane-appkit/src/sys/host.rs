@@ -22,6 +22,13 @@ define_class!(
             true
         }
 
+        /// For what is in it and draws itself, as a view of AppKit does not know this. So
+        /// `NSControl` calls it.
+        #[unsafe(method(isEnabled))]
+        fn enabled(&self) -> bool {
+            self.is_enabled()
+        }
+
         /// The view under the mouse: nothing in a host that is disabled.
         #[unsafe(method_id(hitTest:))]
         fn hit_test(&self, place: NSPoint) -> Option<Retained<NSView>> {
@@ -66,7 +73,17 @@ impl HostView {
 
     /// Whether the user reaches what is in it. AppKit has no disabled views.
     pub fn set_enabled(&self, is_enabled: bool) {
-        self.ivars().set(is_enabled);
+        if self.ivars().replace(is_enabled) != is_enabled {
+            redraw_in(self);
+        }
+    }
+}
+
+/// Has all that is in a view drawn anew, as each may draw itself.
+fn redraw_in(view: &NSView) {
+    for inner in view.subviews() {
+        inner.setNeedsDisplay(true);
+        redraw_in(&inner);
     }
 }
 

@@ -61,6 +61,7 @@ pub extern service Lib {
     fn node_destroy(p0: u64) -> i32 = "nva_node_destroy"
     fn node_clear(p0: u64) -> i32 = "nva_node_clear"
     fn node_focus(p0: u64) -> i32 = "nva_node_focus"
+    fn node_computed_size(p0: u64, p1: u64, p2: u64) -> i32 = "nva_node_computed_size"
     fn node_scroll_into_view(p0: u64) -> i32 = "nva_node_scroll_into_view"
     fn node_set_context_menu(p0: u64, p1: u64) -> i32 = "nva_node_set_context_menu"
     fn node_remove_context_menu(p0: u64) -> i32 = "nva_node_remove_context_menu"
@@ -407,6 +408,9 @@ pub extern service Lib {
     fn label_bind_text(p0: u64, p1: [u64], p2: std.ffi.CFn<fn(u64, u64)>, p3: u64, p4: std.ffi.CFn<fn(u64)>) -> i32 = "nva_label_bind_text"
     fn label_set_wrap(p0: u64, p1: i32) -> i32 = "nva_label_set_wrap"
     fn label_bind_wrap(p0: u64, p1: [u64], p2: std.ffi.CFn<fn(u64, u64)>, p3: u64, p4: std.ffi.CFn<fn(u64)>) -> i32 = "nva_label_bind_wrap"
+    fn label_set_style(p0: u64, p1: i32) -> i32 = "nva_label_set_style"
+    fn label_bind_style(p0: u64, p1: [u64], p2: std.ffi.CFn<fn(u64, u64)>, p3: u64, p4: std.ffi.CFn<fn(u64)>) -> i32 = "nva_label_bind_style"
+    fn label_set_names(p0: u64, p1: u64) -> i32 = "nva_label_set_names"
     fn button_new(p0: u64) -> u64 = "nva_button_new"
     fn button_set_id(p0: u64, p1: [u8]) -> i32 = "nva_button_set_id"
     fn button_bind_id(p0: u64, p1: [u64], p2: std.ffi.CFn<fn(u64, u64)>, p3: u64, p4: std.ffi.CFn<fn(u64)>) -> i32 = "nva_button_bind_id"
@@ -1139,6 +1143,24 @@ priv fn ImageFit.code(value: ImageFit) -> i32 {
     }
 }
 
+/// What the text of a Label is: how it looks, and what screen readers say of it.
+@derive(Copy, Eq, Show) pub enum TextStyle {
+    /// A text like any other.
+    Body
+    /// The heading of a section, of level 2.
+    Heading
+    /// The title of a page, a heading of level 1.
+    Title
+}
+
+priv fn TextStyle.code(value: TextStyle) -> i32 {
+    match value {
+        .Body => 901
+        .Heading => 902
+        .Title => 903
+    }
+}
+
 /// A function that computes the value of a property from the state.
 priv enum Value<S> {
     Bool { of: fn(S) -> bool }
@@ -1156,6 +1178,7 @@ priv enum Value<S> {
     SortOrder { of: fn(S) -> SortOrder }
     MenuRole { of: fn(S) -> MenuRole }
     ImageFit { of: fn(S) -> ImageFit }
+    TextStyle { of: fn(S) -> TextStyle }
 }
 
 priv fn pass<S>(function: Value<S>, state: S, out: u64) -> i32 needs { Lib } {
@@ -1220,6 +1243,10 @@ priv fn pass<S>(function: Value<S>, state: S, out: u64) -> i32 needs { Lib } {
             let value = of(state)
             Lib.value_set_enum(out, value.code())
         }
+        .TextStyle { of } => {
+            let value = of(state)
+            Lib.value_set_enum(out, value.code())
+        }
     }
 }
 
@@ -1240,6 +1267,7 @@ priv enum ValueFor<S> {
     SortOrder { of: fn(S, str) -> SortOrder }
     MenuRole { of: fn(S, str) -> MenuRole }
     ImageFit { of: fn(S, str) -> ImageFit }
+    TextStyle { of: fn(S, str) -> TextStyle }
 }
 
 priv fn pass_for<S>(function: ValueFor<S>, state: S, key: str, out: u64) -> i32 needs { Lib } {
@@ -1301,6 +1329,10 @@ priv fn pass_for<S>(function: ValueFor<S>, state: S, key: str, out: u64) -> i32 
             Lib.value_set_enum(out, value.code())
         }
         .ImageFit { of } => {
+            let value = of(state, key)
+            Lib.value_set_enum(out, value.code())
+        }
+        .TextStyle { of } => {
             let value = of(state, key)
             Lib.value_set_enum(out, value.code())
         }
@@ -6791,6 +6823,44 @@ pub fn Label.bind_wrap_for<S, Msg>(node: Label, mut ui: Ui<S, Msg>, key: str, of
         let token = keep(mut ui, .ValueFor { method, key: key.clone(), of: .Bool { of } })
         done(Lib.label_bind_wrap(node.id, [ui.follows], Lib.on_value(), token, Lib.on_release()), "Label.bind_wrap_for")
     }
+    node
+}
+
+/// Whether the text is a heading, for the eyes and for screen readers.
+///
+/// Default: .Body.
+pub fn Label.style(node: Label, value: TextStyle) -> Label needs { Lib } {
+    done(Lib.label_set_style(node.id, value.code()), "Label.style")
+    node
+}
+
+/// Has `style` follow the state, until it is set or bound again. The function is called
+/// after each message.
+pub fn Label.bind_style<S, Msg>(node: Label, mut ui: Ui<S, Msg>, of: fn(S) -> TextStyle) -> Label needs { Lib } {
+    let method = "Label.style"
+    let value = of(ui.state)
+    if can_follow(Lib.label_set_style(node.id, value.code()), method) {
+        let token = keep(mut ui, .Value { method, of: .TextStyle { of } })
+        done(Lib.label_bind_style(node.id, [ui.follows], Lib.on_value(), token, Lib.on_release()), "Label.bind_style")
+    }
+    node
+}
+
+/// The same for one of many nodes: the function gets this `key`, as a function that
+/// is kept cannot remember one.
+pub fn Label.bind_style_for<S, Msg>(node: Label, mut ui: Ui<S, Msg>, key: str, of: fn(S, str) -> TextStyle) -> Label needs { Lib } {
+    let method = "Label.style"
+    let value = of(ui.state, key)
+    if can_follow(Lib.label_set_style(node.id, value.code()), method) {
+        let token = keep(mut ui, .ValueFor { method, key: key.clone(), of: .TextStyle { of } })
+        done(Lib.label_bind_style(node.id, [ui.follows], Lib.on_value(), token, Lib.on_release()), "Label.bind_style_for")
+    }
+    node
+}
+
+/// The node that the text of the Label names for assistive technology, as if it were its `accessible_label`, which wins if there is one.
+pub fn Label.names<C: Item>(node: Label, other: C) -> Label needs { Lib } {
+    done(Lib.label_set_names(node.id, other.as_child().id), "Label.names")
     node
 }
 

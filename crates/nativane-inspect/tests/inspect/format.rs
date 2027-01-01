@@ -111,6 +111,25 @@ fn a_native_host_names_its_content() {
 }
 
 #[test]
+fn a_label_tells_what_it_names_and_the_node_its_name() {
+    let ui = Ui::new();
+    let (_, column) = ui.window("main");
+    let input = ui.add(column, WidgetKind::TextInput, "", "");
+    let label = ui.add(column, WidgetKind::Label, "of", "City");
+    ui.set(label, PropertyId::Names, input);
+    let params = r#"{"target":"main/column[0]"}"#;
+    insta::assert_snapshot!("named", json(&ui, "node", params));
+    // The name that the application gives it is among its properties.
+    ui.set(input, PropertyId::AccessibleLabel, "Town");
+    let own = json(&ui, "node", r#"{"target":"main/column[0]/text_input[0]"}"#);
+    assert!(own.contains("\"accessible_label\": \"Town\"") && !own.contains("\"name\""));
+    // One that is in no window has no path, and no node has none.
+    ui.app.detach(input).unwrap();
+    let label = r#"{"target":"of"}"#;
+    assert!(!json(&ui, "node", label).contains("\"names\""));
+}
+
+#[test]
 fn an_ambiguous_target() {
     let ui = Ui::new();
     let (_, column) = ui.window("main");

@@ -4,6 +4,7 @@
 import '../styles/front.css';
 import Code from '../components/Code.astro';
 import Mark from '../components/Mark.astro';
+import Shared from '../components/Shared.astro';
 import Shot from '../components/Shot.astro';
 import groups from '../data/groups.json';
 import languages from '../data/languages.json';
@@ -104,8 +105,7 @@ const about = {
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <meta name="color-scheme" content="light dark" />
     <meta name="theme-color" content="#090e15" />
-    <title>{title}</title>
-    <meta name="description" content={description} />
+    <Shared title={title} description={description} />
     <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
     <link rel="canonical" href={Astro.site} />
     <link rel="preload" href="/fonts/schibsted-grotesk.woff2" as="font" type="font/woff2" crossorigin />
@@ -366,7 +366,9 @@ const about = {
         </ul>
         <p class="host">
           And with <a href={kindUrl('NativeHost')}>Native Host</a>, any other widget of the system gets a
-          place in your window.
+          place in your window. <a href="/docs/canvas/">The canvas</a> draws your charts and diagrams, an{' '}
+          <a href="/docs/extensions/">extension</a> makes your widget one for all four languages, and a page of
+          Nativane <a href="/docs/guides/embedding/">fits into a program you already have</a>.
         </p>
       </section>
 

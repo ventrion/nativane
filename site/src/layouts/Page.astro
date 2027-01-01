@@ -5,16 +5,23 @@ import Side from '../components/Side.astro';
 import Foot from '../components/Foot.astro';
 import languages from '../data/languages.json';
 import platforms from '../data/platforms.json';
+import Shared from '../components/Shared.astro';
+import { bare, clip } from '../lib/words.ts';
 
 interface Props {
+  /** What the page is called outside of it: in a tab and in the results of a search. */
   title: string;
-  description?: string;
+  /** One or two sentences, for the results of a search. */
+  description: string;
   /** How much the search makes of a match in the page. */
   weight?: number;
   /** Whether the search looks into the page. */
   indexed?: boolean;
 }
-const { title, description = 'A code-first toolkit for native user interfaces.', weight, indexed = true } = Astro.props;
+const { weight, indexed = true } = Astro.props;
+const name = bare(Astro.props.title);
+const title = name.length <= 59 ? `${name} - Nativane` : clip(name, 70);
+const description = clip(bare(Astro.props.description), 165);
 // One rule for each language and platform: a choice hides the blocks of the others.
 const rules = languages
   .map((l) => `[data-language="${l.id}"] .in-language:not([data-lang~="${l.id}"]){display:none}`)
@@ -29,8 +36,7 @@ const rules = languages
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <meta name="color-scheme" content="light dark" />
     <meta name="theme-color" content="#090e15" />
-    <title>{title === 'Nativane' ? title : `${title} - Nativane`}</title>
-    <meta name="description" content={description} />
+    <Shared title={title} description={description} />
     <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
     {!Astro.url.pathname.startsWith('/404') && <link rel="canonical" href={new URL(Astro.url.pathname, Astro.site)} />}
     <style is:inline set:html={rules}></style>

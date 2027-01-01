@@ -22,10 +22,10 @@ std::string trimmed(const std::string& text)
 }
 
 // snippet: rows
-// A label and its field: one row of the grid.
+// A label and the field that it names: one row of the grid.
 void add_row(nativane::ui ui, nativane::grid form, const char* label, nativane::child field)
 {
-    form.child(ui.label().text(label)).child(field);
+    form.child(ui.label().text(label).names(field)).child(field);
 }
 
 // A row below a field that says what is missing there.
@@ -41,12 +41,10 @@ nativane::signal<std::string> add_hint(nativane::ui ui, nativane::grid form, con
 // end: rows
 
 // snippet: text-field
-nativane::text_input text_field(
-    nativane::ui ui, const char* id, const char* label, text_state value)
+nativane::text_input text_field(nativane::ui ui, const char* id, text_state value)
 {
     return ui.text_input()
         .id(id)
-        .accessible_label(label)
         .grow(1)
         .value(value)
         .on_change([=](const std::string& text) { value.set(text); });
@@ -72,11 +70,10 @@ void build(nativane::ui ui)
     // end: window
 
     // snippet: fields
-    auto name_field = text_field(ui, "name", "Name", name).focus();
-    auto email_field = text_field(ui, "email", "Email", email);
+    auto name_field = text_field(ui, "name", name).focus();
+    auto email_field = text_field(ui, "email", email);
     auto course_field = ui.select()
                             .id("course")
-                            .accessible_label("Course")
                             .options({"Cooking", "Drawing", "Gardening"})
                             .grow(1)
                             .value(course)
