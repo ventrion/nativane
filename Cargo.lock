@@ -1158,10 +1158,17 @@ dependencies = [
 name = "nativane-canvas"
 version = "0.1.0"
 dependencies = [
+ "block2",
  "gtk4",
  "js-sys",
+ "libtest-mimic",
  "nativane",
  "nativane-inspect",
+ "objc2",
+ "objc2-app-kit",
+ "objc2-core-graphics",
+ "objc2-foundation",
+ "objc2-quartz-core",
  "tempfile",
  "wasm-bindgen",
  "web-sys",

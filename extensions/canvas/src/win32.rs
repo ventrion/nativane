@@ -174,6 +174,12 @@ fn is_enabled(window: HWND) -> bool {
     all.all(|window| unsafe { IsWindowEnabled(window) }.as_bool())
 }
 
+/// Whether the window that it is in is enabled, which it is not while a Dialog is over it.
+fn is_in_reach(window: HWND) -> bool {
+    // SAFETY: take handles, valid or not.
+    unsafe { IsWindowEnabled(wm::GetAncestor(window, wm::GA_ROOT)) }.as_bool()
+}
+
 fn is_modified() -> bool {
     let keys = [VK_SHIFT, VK_CONTROL, VK_MENU, VK_LWIN, VK_RWIN];
     // SAFETY: takes a number.
@@ -294,7 +300,10 @@ impl View {
         self.own.wants_tick.set(true);
         if !self.own.is_ticking.replace(true) {
             // SAFETY: takes a handle that may be gone, and numbers.
-            unsafe { wm::SetTimer(Some(self.window), TICK, wm::USER_TIMER_MINIMUM, None) };
+            let timer =
+                unsafe { wm::SetTimer(Some(self.window), TICK, wm::USER_TIMER_MINIMUM, None) };
+            // Without one the next drawing asks again.
+            self.own.is_ticking.set(timer != 0);
         }
     }
 
@@ -444,13 +453,14 @@ impl Own {
         }
     }
 
+    fn place_of(&self, name: &str) -> Option<usize> {
+        let parts = self.parts.borrow();
+        parts.iter().position(|part| part.name == name)
+    }
+
     /// The place of the chosen part.
     fn chosen(&self) -> Option<usize> {
-        let value = self.value.borrow();
-        self.parts
-            .borrow()
-            .iter()
-            .position(|part| part.name == *value)
+        self.place_of(&self.value.borrow())
     }
 
     fn has_focus(&self) -> bool {
@@ -504,8 +514,9 @@ impl Own {
         let pressed = self.pressed.take();
         // SAFETY: takes nothing.
         let _ = unsafe { ReleaseCapture() };
-        // It keeps the mouse also if it was disabled or hidden meanwhile.
-        if !is_enabled(self.window.get()) || !self.is_in_view() {
+        // It keeps the mouse also if it was disabled or hidden meanwhile, or a Dialog came up.
+        let window = self.window.get();
+        if !is_enabled(window) || !is_in_reach(window) || !self.is_in_view() {
             return;
         }
         // As a button: with the mouse still on it. The parts may have moved meanwhile, and the
@@ -515,8 +526,13 @@ impl Own {
             .filter(|name| pressed.as_ref() == Some(name))
         {
             // SAFETY: takes a handle, valid or not.
-            let _ = unsafe { SetFocus(Some(self.window.get())) };
+            let _ = unsafe { SetFocus(Some(window)) };
+            // Also to the chosen part, if a screen reader has moved it away from there.
+            if let Some(place) = self.place_of(&name) {
+                self.focus.set(place);
+            }
             self.choose(&name);
+            self.focus_changed();
         }
     }
 
@@ -562,12 +578,7 @@ impl Own {
         let Some(name) = self.reader.name_of(id) else {
             return false;
         };
-        let place = self
-            .parts
-            .borrow()
-            .iter()
-            .position(|part| part.name == name);
-        let Some(place) = place else {
+        let Some(place) = self.place_of(&name) else {
             return false;
         };
         if message == CHOOSE {

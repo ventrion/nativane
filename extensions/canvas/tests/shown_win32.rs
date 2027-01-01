@@ -11,12 +11,12 @@ use nativane::{App, Column, Running, Ui};
 use nativane_canvas::{Color, Pen, Rect, canvas};
 use windows::Win32::Foundation::{HWND, RECT};
 use windows::Win32::Graphics::Gdi::{
-    CreateCompatibleBitmap, CreateCompatibleDC, DeleteDC, DeleteObject, GetDC, GetPixel, ReleaseDC,
-    SelectObject,
+    CreateCompatibleBitmap, CreateCompatibleDC, DeleteDC, DeleteObject, GetDC, GetPixel,
+    GetUpdateRect, ReleaseDC, SelectObject,
 };
 use windows::Win32::UI::Input::KeyboardAndMouse::GetFocus;
 use windows::Win32::UI::WindowsAndMessaging as wm;
-use windows::core::HSTRING;
+use windows::core::{HSTRING, PCWSTR, w};
 
 fn turn() {
     let mut message = wm::MSG::default();
@@ -149,12 +149,9 @@ fn it_takes_the_focus_as_other_controls_do() {
         work.replace(Some(Box::new(move || {
             dialog(ui, title, draw, is_question).open(main);
         })));
-        // SAFETY: the calls take handles, texts that live until they return, and numbers.
-        unsafe {
-            let open = HSTRING::from("Open");
-            let button = find(behind, &open).unwrap();
-            wm::SendMessageW(button, wm::BM_CLICK, None, None);
-        }
+        let button = find(behind, PCWSTR::null(), w!("Open")).unwrap();
+        // SAFETY: takes a handle and numbers.
+        unsafe { wm::SendMessageW(button, wm::BM_CLICK, None, None) };
         expect(title, expected, "made in a handler");
     }
     end(running, title);
@@ -176,16 +173,16 @@ fn it_takes_the_focus_as_other_controls_do() {
     }
 }
 
-/// The control with this text in a window.
-fn find(within: HWND, text: &HSTRING) -> Option<HWND> {
-    // SAFETY: the calls take handles, valid or not, and a text that lives until they return.
+/// The control of this class and with this text in a window. Neither has to be there.
+fn find(within: HWND, class: PCWSTR, text: PCWSTR) -> Option<HWND> {
+    // SAFETY: the calls take handles, valid or not, and constants.
     unsafe {
-        let own = wm::FindWindowExW(Some(within), None, None, text).ok();
+        let own = wm::FindWindowExW(Some(within), None, class, text).ok();
         own.or_else(|| {
             let step = |from, way| wm::GetWindow(from, way).ok();
             let mut next = step(within, wm::GW_CHILD);
             while let Some(child) = next {
-                if let Some(found) = find(child, text) {
+                if let Some(found) = find(child, class, text) {
                     return Some(found);
                 }
                 next = step(child, wm::GW_HWNDNEXT);
@@ -216,6 +213,37 @@ fn seen(window: HWND, places: impl FnOnce(i32) -> Vec<(i32, i32)>) -> (i32, Vec<
         ReleaseDC(None, screen);
         (area.right, colors)
     }
+}
+
+#[test]
+fn a_node_that_is_disabled_has_its_canvas_painted_anew() {
+    let title = "Disabled";
+    let (running, is_enabled, window) = start(title, |ui| {
+        let is_enabled = ui.state(true);
+        let new = canvas(ui, ui.state(()), two).enabled(is_enabled);
+        ui.window().title(title).child(new.width(120).height(50));
+        is_enabled
+    });
+    let canvas = find(window, w!("NativaneCanvas"), PCWSTR::null()).unwrap();
+    // SAFETY: takes a handle.
+    let is_asked = || unsafe { GetUpdateRect(canvas, None, false) }.as_bool();
+    for now in [false, true] {
+        wait_until("the picture before", || !is_asked());
+        is_enabled.set(now);
+        // One message after the other, as Windows asks for the picture after all of them.
+        let deadline = Instant::now() + Duration::from_secs(10);
+        let mut message = wm::MSG::default();
+        while !is_asked() {
+            assert!(Instant::now() < deadline, "nobody asks for a picture");
+            // SAFETY: writes into `message`, and passes it on.
+            unsafe {
+                if wm::PeekMessageW(&mut message, None, 0, 0, wm::PM_REMOVE).as_bool() {
+                    wm::DispatchMessageW(&message);
+                }
+            }
+        }
+    }
+    end(running, title);
 }
 
 #[test]

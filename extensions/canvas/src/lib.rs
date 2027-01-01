@@ -21,6 +21,7 @@ mod platform;
 #[cfg_attr(all(feature = "widget", target_os = "linux"), path = "gtk.rs")]
 #[cfg_attr(all(feature = "widget", windows), path = "win32.rs")]
 #[cfg_attr(all(feature = "widget", target_arch = "wasm32"), path = "web.rs")]
+#[cfg_attr(all(feature = "widget", target_os = "macos"), path = "appkit.rs")]
 mod view;
 
 /// What an application draws with.

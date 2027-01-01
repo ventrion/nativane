@@ -230,15 +230,21 @@ impl Painter {
             let error = done.as_ref().err();
             error.is_some_and(|error| error.code() == D2DERR_RECREATE_TARGET)
         };
-        // Once more on a new device, if that is gone.
-        for _ in 0..2 {
+        let draw = || {
             let done = self.draw(&sheet, area, dpi, shapes, &palette);
             if done.is_err() {
                 self.target.take();
             }
-            if !is_lost(&done) {
-                break;
-            }
+            done
+        };
+        let mut done = draw();
+        if is_lost(&done) {
+            // Once more on a new device.
+            done = draw();
+        }
+        if done.is_err() {
+            // The picture before stays, instead of an empty sheet, which is black.
+            return;
         }
         // SAFETY: the calls take contexts, of which Windows refuses one that is none.
         unsafe {
@@ -308,9 +314,10 @@ impl Painter {
                 // What cannot be drawn is no reason to leave out the rest.
                 let _ = self.draw_shape(&target, shape, palette, dpi, origin);
             }
-            if let Some(veil) = palette.veil() {
+            let veil = palette.veil();
+            let veil = veil.and_then(|veil| target.CreateSolidColorBrush(&veil, None).ok());
+            if let Some(brush) = veil {
                 target.SetTransform(&moved([0.0; 2]));
-                let brush = target.CreateSolidColorBrush(&veil, None)?;
                 let [width, height] =
                     [whole.right, whole.bottom].map(|end| f64::from(end) / scale_of(dpi));
                 target.FillRectangle(&rect([0.0, 0.0, width, height]), &brush);

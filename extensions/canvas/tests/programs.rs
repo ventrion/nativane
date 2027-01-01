@@ -155,8 +155,11 @@ fn alone() -> std::sync::MutexGuard<'static, ()> {
     USER.lock().unwrap_or_else(|failed| failed.into_inner())
 }
 
-/// Whether a user can be at the program here.
-const HAS_USER: bool = cfg!(all(any(target_os = "linux", windows), feature = "widget"));
+/// Whether there is a canvas here, or the stand-in, which has a size of its own.
+const HAS_WIDGET: bool = cfg!(all(
+    any(target_os = "linux", target_os = "macos", windows),
+    feature = "widget"
+));
 
 #[test]
 fn an_agent_operates_the_chart() {
@@ -164,7 +167,7 @@ fn an_agent_operates_the_chart() {
     chart.shows("sales", "Mar", "Mar: 82");
     assert_eq!(chart.text("sales", "kind_name"), "Canvas");
     let bar = |place: f64, sold: f64, wide: f64| [place * (wide + 8.0), 90.0 - sold, wide, sold];
-    let width = if HAS_USER { 268.0 } else { 300.0 };
+    let width = if HAS_WIDGET { 268.0 } else { 300.0 };
     let wide = width / 4.0 - 8.0;
     // The first drawing comes with the size.
     let parts = soon("a drawing", || {

@@ -26,6 +26,11 @@ widget = [
     "dep:js-sys",
     "dep:wasm-bindgen",
     "dep:web-sys",
+    "dep:objc2",
+    "dep:objc2-app-kit",
+    "dep:objc2-core-graphics",
+    "dep:objc2-foundation",
+    "dep:objc2-quartz-core",
     "dep:windows",
     "dep:windows-core",
     "dep:windows-numerics",
@@ -105,6 +110,56 @@ features = [
     "Window",
 ]
 
+[target.'cfg(target_os = "macos")'.dependencies]
+objc2 = { version = "0.6.5", optional = true }
+objc2-app-kit = { version = "0.3.2", default-features = false, features = [
+    "std",
+    "NSAccessibility",
+    "NSAccessibilityConstants",
+    "NSAccessibilityElement",
+    "NSAppearance",
+    "NSApplication",
+    "NSAttributedString",
+    "NSBezierPath",
+    "NSColor",
+    "NSColorSpace",
+    "NSEvent",
+    "NSFont",
+    "NSGraphics",
+    "NSGraphicsContext",
+    "NSParagraphStyle",
+    "NSResponder",
+    "NSStringDrawing",
+    "NSText",
+    "NSView",
+    "NSWindow",
+    "NSWorkspace",
+    "objc2-core-foundation",
+    "objc2-core-graphics",
+    "objc2-quartz-core",
+], optional = true }
+objc2-core-graphics = { version = "0.3.2", default-features = false, features = [
+    "std",
+    "CGContext",
+], optional = true }
+objc2-foundation = { version = "0.3.2", default-features = false, features = [
+    "std",
+    "NSArray",
+    "NSAttributedString",
+    "NSDictionary",
+    "NSGeometry",
+    "NSObject",
+    "NSRunLoop",
+    "NSString",
+    "NSTimer",
+    "NSValue",
+], optional = true }
+# The clock of the screen.
+objc2-quartz-core = { version = "0.3.2", default-features = false, features = [
+    "std",
+    "CADisplayLink",
+], optional = true }
+
 [dev-dependencies]
 nativane = { workspace = true, features = ["headless", "inspect"] }
 
@@ -131,6 +186,21 @@ windows = { version = "0.101", features = [
     "Win32_UI_WindowsAndMessaging",
 ] }
 windows-core = "0.101"
+
+# AppKit works on the main thread only, so the tests have a harness of their own.
+[target.'cfg(target_os = "macos")'.dev-dependencies]
+block2 = "0.6.2"
+libtest-mimic = "0.8.2"
+objc2-app-kit = { version = "0.3.2", default-features = false, features = [
+    "NSBitmapImageRep",
+    "NSImageRep",
+    "NSPanel",
+    "block2",
+] }
+objc2-foundation = { version = "0.3.2", default-features = false, features = [
+    "NSData",
+    "NSDate",
+] }
 
 [[example]]
 name = "chart"
@@ -172,4 +242,9 @@ required-features = ["nativane"]
 
 [[test]]
 name = "win32_settings"
+required-features = ["nativane"]
+
+[[test]]
+name = "appkit"
+harness = false
 required-features = ["nativane"]

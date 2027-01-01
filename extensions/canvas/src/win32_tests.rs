@@ -6,7 +6,8 @@ use std::time::{Duration, Instant};
 use windows::Win32::Foundation::COLORREF;
 use windows::Win32::Graphics::Gdi::{
     BI_RGB, BITMAPINFO, BITMAPINFOHEADER, CreateCompatibleDC, CreateDIBSection, CreateSolidBrush,
-    DIB_RGB_COLORS, DeleteDC, DeleteObject, GdiFlush, SelectObject, SetBkColor, SetTextColor,
+    DIB_RGB_COLORS, DeleteDC, DeleteObject, GdiFlush, GetUpdateRect, SelectObject, SetBkColor,
+    SetTextColor,
 };
 use windows::Win32::UI::Input::KeyboardAndMouse::{EnableWindow, VIRTUAL_KEY};
 
@@ -736,9 +737,36 @@ fn the_mouse_and_the_keys_choose_as_in_a_radio_group() {
     assert_eq!(shown.choices(), [""; 0]);
     // SAFETY: as above.
     let _ = unsafe { EnableWindow(shown.widget, true) };
+    // Nor behind a Dialog that has come up meanwhile, which disables the window.
+    for (is_reached, expected) in [(false, &[][..]), (true, &["a"])] {
+        shown.mouse(wm::WM_LBUTTONDOWN, 15, 15);
+        // SAFETY: as above.
+        let _ = unsafe { EnableWindow(shown.window, is_reached) };
+        shown.mouse(wm::WM_LBUTTONUP, 15, 15);
+        assert_eq!(shown.choices(), expected);
+    }
+
+    // A click on the chosen part, from which a screen reader has moved the focus.
+    shown.draw(row(&["a", "b"]));
+    let reader = &shown.own().reader;
+    let id = (0..100).find(|id| reader.name_of(*id).as_deref() == Some("b"));
+    send(shown.widget, FOCUS, id.unwrap() as usize, 0);
+    assert_eq!(shown.focus().as_deref(), Some("b"));
     shown.mouse(wm::WM_LBUTTONDOWN, 15, 15);
     shown.mouse(wm::WM_LBUTTONUP, 15, 15);
-    assert_eq!(shown.choices(), ["a"]);
+    assert_eq!(shown.choices(), [""; 0], "it is chosen already");
+    assert_eq!(shown.focus().as_deref(), Some("a"));
+}
+
+#[test]
+fn another_drawing_asks_for_a_picture() {
+    let shown = Shown::new(60, 40);
+    shown.draw(row(&["a"]));
+    // SAFETY: takes a handle.
+    let is_asked = || unsafe { GetUpdateRect(shown.widget, None, false) }.as_bool();
+    assert!(!is_asked());
+    shown.canvas.draw(row(&["a"])).unwrap();
+    assert!(is_asked());
 }
 
 #[test]

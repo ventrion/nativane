@@ -49,6 +49,7 @@ crate::tests![
     a_picture_shows_what_the_graphics_card_draws,
     a_picture_shows_a_page,
     a_host_with_a_name_is_a_group,
+    all_in_a_host_is_drawn_anew_when_it_is_disabled,
 ];
 
 const NONE: NSEventModifierFlags = NSEventModifierFlags::empty();
@@ -1136,4 +1137,45 @@ fn a_host_with_a_name_is_a_group() {
     assert_eq!(help.as_deref(), Some("Click to add one"));
     let inside = view.accessibilityChildren().map_or(0, |all| all.count());
     assert_eq!(inside, 1);
+}
+
+define_class!(
+    /// Counts how often a picture of it is asked for.
+    // SAFETY: `NSView` has no requirements for this method, which calls it.
+    #[unsafe(super = NSView)]
+    #[thread_kind = MainThreadOnly]
+    #[ivars = Cell<usize>]
+    struct Counted;
+
+    impl Counted {
+        #[unsafe(method(setNeedsDisplay:))]
+        fn set_needs_display(&self, is_wanted: bool) {
+            self.ivars().set(self.ivars().get() + usize::from(is_wanted));
+            // SAFETY: with what this method was called with.
+            unsafe { msg_send![super(self), setNeedsDisplay: is_wanted] }
+        }
+    }
+);
+
+fn all_in_a_host_is_drawn_anew_when_it_is_disabled() {
+    let ui = Ui::new();
+    let host = host(&ui);
+    let counted = Counted::alloc(main_thread()).set_ivars(Cell::new(0));
+    // SAFETY: the initializer of `NSView`.
+    let counted: Retained<Counted> =
+        unsafe { msg_send![super(counted), initWithFrame: rect(10.0, 10.0)] };
+    // Not in the host itself, but in a view in it.
+    let stack = NSStackView::new(main_thread());
+    stack.addArrangedSubview(&counted);
+    attach(&ui.app, host, &stack).unwrap();
+    ui.length(host, PropertyId::Width, 60.0);
+    ui.length(host, PropertyId::Height, 30.0);
+    let (_window, _) = ui.window(&[host]);
+    ui.settle();
+    for is_enabled in [false, true] {
+        let before = counted.ivars().get();
+        ui.set(host, PropertyId::Enabled, is_enabled);
+        ui.settle();
+        assert_eq!(counted.ivars().get() - before, 1, "{is_enabled}");
+    }
 }
