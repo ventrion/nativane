@@ -128,6 +128,7 @@ What holds is in [section 7 of the architecture document](../architecture.md#7-i
 - **A page of the browser view** gets five of the six. `drag` is refused, as the engine would drag a link or a picture out of the window with the real pointer.
 - **A `GtkWindowHandle`** gets no press and no drag, and Ctrl with a letter of another script is refused.
 - **An error on the way says how much has arrived,** in the message and as `done`.
+- **The size** is more than the estimate. On Linux with ARM, built for release and stripped, the library for C has 130 kB more with the inspection and 10 kB without it, the example `counter` 99 kB and 22 kB. Without the inspection it is the part of the core, which reads places and keys. A program in a page has 12 kB more, compressed.
 - **`libc`** is a direct dependency of the GTK backend, only with this feature.
 
 Three things can surprise the person at the computer: move the mouse before you click after an agent has used the window; selecting a text replaces the primary selection; and on X11 a layout ends `hover` if the real pointer is over the window.

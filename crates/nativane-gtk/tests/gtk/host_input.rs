@@ -554,6 +554,14 @@ fn nothing_stays_pressed_when_a_drag_cannot_go_on() {
             }
             form.ui.settle();
             let window = form.ui.gtk_window(form.window);
+            let pointer = form.area.display().default_seat().unwrap().pointer();
+            let state = window.surface().unwrap().device_position(&pointer.unwrap());
+            let held = state.map_or(gdk::ModifierType::empty(), |(_, _, state)| state);
+            assert!(!held.contains(gdk::ModifierType::BUTTON1_MASK));
+            if form.area.display().type_().name() != "GdkX11Display" {
+                // Run by hand with Wayland, where the tests have no user.
+                continue;
+            }
             form.user()
                 .click(&window, &form.ui.widget::<gtk4::Widget>(form.after));
             let mut events = Vec::new();

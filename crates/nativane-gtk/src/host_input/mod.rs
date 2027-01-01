@@ -674,6 +674,7 @@ const NOT_TAKEN: &str = "GTK has not passed the event on: the window is not draw
 
 /// Whether the event of this step has reached the widget, which the request then notes.
 fn check_arrived(
+    target: &Target,
     arrived: &[bool],
     request: &InputRequest,
     step: InputStep,
@@ -688,7 +689,12 @@ fn check_arrived(
                 "something else has come to this place, and the widget has not got the event";
             Err(ActionError::Behind(reason.into()))
         }
-        None => Err(failed(NOT_TAKEN)),
+        None => {
+            // A Dialog or a popover that has come first has it.
+            target.check_window()?;
+            target.check_popovers()?;
+            Err(failed(NOT_TAKEN))
+        }
     }
 }
 
@@ -749,7 +755,7 @@ async fn give_pointer(
                         false => there.check_place(to).is_ok(),
                     },
                 );
-                check_arrived(&watch.arrived(request).await, request, *step)?;
+                check_arrived(target, &watch.arrived(request).await, request, *step)?;
             }
             InputStep::Down(button) => {
                 let spot = spot.ok_or(ActionError::NotReady)?;
@@ -777,7 +783,7 @@ async fn give_pointer(
                 watch.expect(gdk::EventType::ButtonPress, time, move |_| {
                     there.check_place(spot).is_ok()
                 });
-                check_arrived(&watch.arrived(request).await, request, *step)?;
+                check_arrived(target, &watch.arrived(request).await, request, *step)?;
             }
             InputStep::Up(_) => {
                 if let Some(time) = held.release() {
@@ -802,7 +808,7 @@ async fn give_pointer(
                     watch.expect(gdk::EventType::Scroll, time, move |_| {
                         there.check_place(spot).is_ok()
                     });
-                    check_arrived(&watch.arrived(request).await, request, *step)?;
+                    check_arrived(target, &watch.arrived(request).await, request, *step)?;
                 }
             }
             InputStep::Key(_) => return Err(ActionError::Unsupported),
