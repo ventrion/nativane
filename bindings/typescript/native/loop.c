@@ -11,7 +11,10 @@
    - While the platform runs a loop of its own, as for a menu that is open, the step
      does not return. Tasks run all the same, so one has libuv do its work from within.
      libuv says that uv_run must not be called from one of its callbacks, and this does
-     it. It is kept to that case, and to one that does not wait and does not nest.
+     it. It happens when a step takes longer than some ms, for whatever reason. It does not
+     wait and is never nested, and no JavaScript is under way then.
+   - What a handler begins in such a loop, a timer for example, is something else to wait
+     for. So the watcher is told after each handler.
 
    Where the watcher cannot know what libuv waits for, a step waits for 16 ms at most.
 
@@ -109,6 +112,8 @@ typedef struct {
     uv_cond_t changed;
     bool is_leaving;
     task task;
+    /* How often it was told what to do. */
+    uint64_t told;
     /* The number of the step, and the application whose step it is, 0 between two. */
     uint64_t step;
     nva_app stepping;
@@ -246,7 +251,7 @@ static void watch(void *argument)
             uv_cond_wait(&all->changed, &all->mutex);
             continue;
         }
-        uint64_t step = all->step;
+        uint64_t step = all->step, told = all->told;
         bool is_to_wait = all->task == WATCH;
         if (is_to_wait && all->is_blind) {
             /* The step ends by itself. */
@@ -261,8 +266,8 @@ static void watch(void *argument)
             wait_for_libuv(all, until);
             uv_mutex_lock(&all->mutex);
             all->waits_until = 0;
-            /* Another step has begun, which may be for something else. */
-            if (all->is_leaving || all->step != step)
+            /* There is something else to wait for. */
+            if (all->is_leaving || all->told != told)
                 continue;
         }
         all->task = SLEEP;
@@ -311,24 +316,42 @@ static void end_watcher(driver *all)
 /* With the mutex. */
 static void tell_watcher(driver *all, task task, int ms)
 {
+    all->told++;
     all->task = task;
     all->due = ms < 0 ? NEVER : uv_hrtime() + (uint64_t)ms * 1000000;
-    /* Node may go round many thousand times a second when it has something to do. */
-    if (task != LOOK || !all->is_looking)
+    if (all->waits_until != 0) {
+        /* It looks again when it wakes up. Only if that is too late it is woken now; the
+           same timer is due at another moment each time, by less than 1 ms. */
+        if (all->due < all->waits_until && all->waits_until - all->due > 1000000)
+            poke(all);
+    } else if (task != LOOK || !all->is_looking) {
+        /* Node may go round many thousand times a second when it has something to do. */
         uv_cond_signal(&all->changed);
-    /* It would sleep for too long. */
-    if (all->waits_until > all->due)
-        poke(all);
+    }
 }
 
 /* ---- The steps ---- */
 
-/* The ms for which libuv would wait now, -1 for any time. 0 also if it has to go round
-   first, as for a connection that was opened since it has last looked. */
-static int time_of_libuv(driver *all)
+/* The ms for which the step may wait now, -1 for any time: as long as libuv would, and not
+   longer than a tick if nobody would notice that it has something to do. 0 also if libuv has
+   to go round first, as for a connection that was opened since it has last looked. */
+static int time_to_wait(driver *all)
 {
     uv_update_time(all->loop);
-    return uv_backend_timeout(all->loop);
+    int ms = uv_backend_timeout(all->loop);
+    return all->is_blind && (ms < 0 || ms > TICK) ? TICK : ms;
+}
+
+void nativane_has_reacted(void)
+{
+    driver *all = here;
+    /* When libuv runs within the step, `serve` does this after it. */
+    if (all == NULL || all->stepping == 0 || all->is_within)
+        return;
+    int ms = time_to_wait(all);
+    uv_mutex_lock(&all->mutex);
+    tell_watcher(all, ms == 0 ? LOOK : WATCH, ms);
+    uv_mutex_unlock(&all->mutex);
 }
 
 /* Whether Node is about to end the environment, as when a worker calls `process.exit`. */
@@ -361,10 +384,7 @@ static void serve(void *user_data)
     /* Node has asked for the end with uv_stop, which this run has taken. */
     if (is_ending(all->env))
         uv_stop(all->loop);
-    int ms = time_of_libuv(all);
-    uv_mutex_lock(&all->mutex);
-    tell_watcher(all, ms == 0 ? LOOK : WATCH, ms);
-    uv_mutex_unlock(&all->mutex);
+    nativane_has_reacted();
 }
 
 /* Tells JavaScript that an application has ended, with the status and what was wrong. */
@@ -448,7 +468,7 @@ static void on_prepare(uv_prepare_t *handle)
     if (all->is_within)
         return;
     uv_idle_stop(&all->idle);
-    if (time_of_libuv(all) == 0 && can_wait(all)) {
+    if (time_to_wait(all) == 0 && can_wait(all)) {
         uv_idle_start(&all->idle, stay_awake);
         return;
     }
@@ -457,9 +477,7 @@ static void on_prepare(uv_prepare_t *handle)
     application *first = all->applications;
     for (application *one = first->next; one != NULL; one = one->next)
         step(all, one, 0);
-    int ms = time_of_libuv(all);
-    if (all->is_blind && (ms < 0 || ms > TICK))
-        ms = TICK;
+    int ms = time_to_wait(all);
     if (first->next != NULL && (ms < 0 || ms > TURN_ABOUT)
             && nva_app_has(first->handle, NVA_CAPABILITY_NATIVE_HOST) != 1)
         ms = TURN_ABOUT;

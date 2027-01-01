@@ -448,6 +448,7 @@ static void react(running *now, size_t count, const napi_value *arguments)
             && napi_make_callback(now->env, NULL, global, now->function, count, arguments, &result)
                     == napi_pending_exception)
         report(now->env);
+    nativane_has_reacted();
 }
 
 /* The same for a handler that gets one value, which is NULL if Node cannot make it. */
@@ -943,6 +944,7 @@ static napi_value call_to_react(napi_env env, napi_callback_info info)
         return NULL;
     /* An exception goes on to the caller. */
     napi_make_callback(env, NULL, global, function, 0, NULL, &result);
+    nativane_has_reacted();
     return result;
 }
 

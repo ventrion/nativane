@@ -12,18 +12,17 @@ interface End {
   signal: string | null;
 }
 
-/** `act` is called once the application runs. */
-function end(how: string, act?: (kill: (signal: NodeJS.Signals) => void) => void): Promise<End> {
+/** `act` is called with each line that the program prints. */
+function end(how: string, act?: (line: string, kill: (signal: NodeJS.Signals) => void) => void): Promise<End> {
   const program = fileURLToPath(new URL("./ends.ts", import.meta.url));
   const child = spawn(process.execPath, [program, how], { stdio: ["ignore", "pipe", "pipe"] });
   let output = "", errors = "";
-  let hasActed = false;
+  let seen = 0;
   child.stdout.setEncoding("utf8").on("data", (text: string) => {
     output += text;
-    if (!hasActed && output.includes("runs\n")) {
-      hasActed = true;
-      act?.((signal) => void child.kill(signal));
-    }
+    const lines = output.split("\n").slice(0, -1);
+    for (const line of lines.slice(seen)) act?.(line, (signal) => void child.kill(signal));
+    seen = lines.length;
   });
   child.stderr.setEncoding("utf8").on("data", (text: string) => (errors += text));
   return new Promise((done, fail) => {
@@ -58,14 +57,24 @@ test("ends", all, async (t) => {
   check("a rejection", { lines: ["runs", "exit 1"], code: 1, signal: null }, /nobody catches this/);
 });
 
+const interrupt = (line: string, kill: (signal: NodeJS.Signals) => void): void => {
+  if (line === "runs") kill("SIGINT");
+};
+
 // Windows cannot send Ctrl-C to one process.
 test("Ctrl-C", { ...all, skip: process.platform === "win32" }, async (t) => {
   void t.test("quits, and the program goes on to its end", async () => {
-    const seen = await end("interrupted", (kill) => kill("SIGINT"));
+    const seen = await end("interrupted", interrupt);
     assert.deepEqual(seen, { lines: ["runs", "closed", "over", "exit 130"], errors: "", code: 130, signal: null });
   });
   void t.test("is left to an application that listens itself", async () => {
-    const seen = await end("interrupted with a listener", (kill) => kill("SIGINT"));
+    const seen = await end("interrupted with a listener", interrupt);
     assert.deepEqual(seen.lines, ["runs", "the listener", "closed", "over", "exit 0"]);
+  });
+  void t.test("ends the process at the second time", async () => {
+    const seen = await end("interrupted twice", (line, kill) => {
+      if (line === "runs" || line === "closed") kill("SIGINT");
+    });
+    assert.deepEqual(seen, { lines: ["runs", "closed"], errors: "", code: null, signal: "SIGINT" });
   });
 });

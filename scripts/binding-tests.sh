@@ -731,8 +731,6 @@ END
     go -C "$module" build "$@" -o "$program" .
 }
 
-# The addon is compiled with the headers of Node-API from npm. It has the functions by which
-# a test acts as the user, so it only loads with a library that has `test-support`.
 # node_files: prints where the headers of this version of Node are, and on Windows its import
 # library. Only there they do not come with Node, which says where they are.
 node_files() {
@@ -751,6 +749,8 @@ node_files() {
     echo "$directory"
 }
 
+# The addon is compiled with the headers of Node-API from npm. It has the functions by which
+# a test acts as the user, so it only loads with a library that has `test-support`.
 test_typescript() {
     local files=$root/bindings/typescript addon=$out/nativane.node headers
     local flags=() tests=() beside=()
@@ -797,7 +797,7 @@ test_typescript() {
     fi
     run 60 npm run check
     # What needs no screen is tested without one.
-    tests=(tests/run.test.ts tests/ends.test.ts tests/platform.test.ts)
+    tests=(tests/run.test.ts tests/ends.test.ts tests/platform.test.ts tests/platform-blind.test.ts)
     [[ $backend != headless ]] || tests=(tests/*.test.ts)
     NATIVANE_TEST_BACKEND=$backend NATIVANE_ADDON=$addon \
         run 240 ${beside[@]+"${beside[@]}"} node --test "${tests[@]}"

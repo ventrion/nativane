@@ -22,12 +22,12 @@ const running = run("org.example.Ends", (ui) => {
   button = ui.button().onClick(() => {
     if (how === "exit in a handler") process.exit(4);
     if (how === "quit") native.appQuit(appOf(window));
-    // For ever, as far as the application is concerned.
-    if (how === "interrupted twice") native.appPost(appOf(window), function again() {
-      native.appPost(appOf(window), again);
-    });
   });
-  window = ui.window().onClosed(() => console.log("closed")).child(button);
+  window = ui.window().child(button).onClosed(() => {
+    console.log("closed");
+    // It keeps the application from ending.
+    while (how === "interrupted twice");
+  });
 });
 await after(5);
 console.log("runs");

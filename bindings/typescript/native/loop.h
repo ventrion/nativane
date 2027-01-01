@@ -9,6 +9,10 @@
    ask the loop. Returns false if Node could not. */
 bool nativane_add_loop(napi_env env, napi_value exports);
 
+/* A function of the application has run, which may have begun something that Node now waits
+   for. Does nothing outside of a step. */
+void nativane_has_reacted(void);
+
 #ifdef NATIVANE_TEST_SUPPORT
 /* See nested.c. */
 napi_value nativane_test_nested(napi_env env, napi_callback_info info);
