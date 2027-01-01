@@ -104,7 +104,7 @@ Without GTK4 on the machine, `scripts/run-example.sh gtk form` runs it in a cont
 
 ## Read on
 
-- [skills/nativane/](skills/nativane/SKILL.md): a skill for coding agents, with an API reference for [Rust](skills/nativane/reference/rust.md), [C++](skills/nativane/reference/cpp.md), [Python](skills/nativane/reference/python.md) and [Go](skills/nativane/reference/go.md). People can read it as it is. With the command installed (`cargo install --locked nativane-cli`), `nativane skill install` puts it into the project of your application, where coding agents look for it ([ADR 0032](docs/adr/0032-the-command-installs-the-skill.md)). Claude Code can also take it from this repository as a plugin: `/plugin marketplace add ventrion/nativane`, then `/plugin install nativane@nativane`.
+- [skills/nativane/](skills/nativane/SKILL.md): a skill for coding agents, with an API reference for [Rust](skills/nativane/reference/rust.md), [C++](skills/nativane/reference/cpp.md), [Python](skills/nativane/reference/python.md), [Go](skills/nativane/reference/go.md) and [TypeScript](skills/nativane/reference/typescript.md). People can read it as it is. With the command installed (`cargo install --locked nativane-cli`), `nativane skill install` puts it into the project of your application, where coding agents look for it ([ADR 0032](docs/adr/0032-the-command-installs-the-skill.md)). Claude Code can also take it from this repository as a plugin: `/plugin marketplace add ventrion/nativane`, then `/plugin install nativane@nativane`.
 - [CONTEXT.md](CONTEXT.md): the terms
 - [docs/architecture.md](docs/architecture.md): how it works, and what each part promises
 - [docs/adr/](docs/adr/): why it is built like this

@@ -38,14 +38,18 @@ pub(crate) enum Language {
     Go,
     Python,
     Rust,
+    // Without these, its name would be `type-script`.
+    #[value(name = "typescript")]
+    TypeScript,
 }
 
 impl Language {
-    const ALL: [Language; 4] = [
+    const ALL: [Language; 5] = [
         Language::Cpp,
         Language::Go,
         Language::Python,
         Language::Rust,
+        Language::TypeScript,
     ];
 
     fn name(self) -> &'static str {
@@ -54,45 +58,49 @@ impl Language {
             Language::Go => "go",
             Language::Python => "python",
             Language::Rust => "rust",
+            Language::TypeScript => "typescript",
         }
     }
 
-    /// The file by which a project shows that it uses the language.
-    fn sign(self) -> &'static str {
+    /// The files by which a project shows that it uses the language.
+    fn signs(self) -> &'static [&'static str] {
         match self {
-            Language::Cpp => "CMakeLists.txt",
-            Language::Go => "go.mod",
-            Language::Python => "pyproject.toml",
-            Language::Rust => "Cargo.toml",
+            Language::Cpp => &["CMakeLists.txt"],
+            Language::Go => &["go.mod"],
+            Language::Python => &["pyproject.toml"],
+            Language::Rust => &["Cargo.toml"],
+            Language::TypeScript => &["tsconfig.json", "package.json"],
         }
     }
 
-    /// The reference of the language, and the guide on controls of one's own
-    /// with its code.
-    fn references(self) -> [(String, &'static str); 2] {
+    /// The reference of the language, and then the guide on controls of one's
+    /// own with its code, which there is none of for TypeScript yet.
+    fn references(self) -> Vec<(String, &'static str)> {
         let (own, reference) = match self {
             Language::Cpp => (
-                include_str!("../skill/reference/own-control-cpp.md"),
+                Some(include_str!("../skill/reference/own-control-cpp.md")),
                 include_str!("../skill/reference/cpp.md"),
             ),
             Language::Go => (
-                include_str!("../skill/reference/own-control-go.md"),
+                Some(include_str!("../skill/reference/own-control-go.md")),
                 include_str!("../skill/reference/go.md"),
             ),
             Language::Python => (
-                include_str!("../skill/reference/own-control-python.md"),
+                Some(include_str!("../skill/reference/own-control-python.md")),
                 include_str!("../skill/reference/python.md"),
             ),
             Language::Rust => (
-                include_str!("../skill/reference/own-control-rust.md"),
+                Some(include_str!("../skill/reference/own-control-rust.md")),
                 include_str!("../skill/reference/rust.md"),
             ),
+            // It has no function for a widget of the platform yet.
+            Language::TypeScript => (None, include_str!("../skill/reference/typescript.md")),
         };
         let name = self.name();
-        [
-            (format!("{REFERENCES}/{name}.md"), reference),
-            (format!("{REFERENCES}/own-control-{name}.md"), own),
-        ]
+        let own = own.map(|own| (format!("{REFERENCES}/own-control-{name}.md"), own));
+        std::iter::once((format!("{REFERENCES}/{name}.md"), reference))
+            .chain(own)
+            .collect()
     }
 }
 
@@ -659,17 +667,24 @@ fn link(
     Ok("copy")
 }
 
-/// The languages that the project shows it uses, with the files that show it.
-fn detected(project: &Project) -> Vec<Language> {
-    Language::ALL
+/// The languages that the project shows it uses, each with the file that shows it.
+fn detected(project: &Project) -> Vec<(Language, &'static str)> {
+    let has = |sign: &str| {
+        let mut folders = project.above.iter();
+        folders.any(|folder| folder.join(sign).is_file())
+    };
+    let mut found: Vec<_> = Language::ALL
         .into_iter()
-        .filter(|language| {
-            project
-                .above
-                .iter()
-                .any(|folder| folder.join(language.sign()).is_file())
+        .filter_map(|language| {
+            let sign = language.signs().iter().find(|sign| has(sign))?;
+            Some((language, *sign))
         })
-        .collect()
+        .collect();
+    // Projects in other languages have a package.json for their tools.
+    if found.len() > 1 {
+        found.retain(|(_, sign)| *sign != "package.json");
+    }
+    found
 }
 
 fn names(languages: &[Language]) -> String {
@@ -697,8 +712,8 @@ fn install(
             let why = "all, as no file of the project shows one";
             (Language::ALL.to_vec(), false, why.to_owned())
         } else {
-            let signs: Vec<&str> = found.iter().map(|language| language.sign()).collect();
-            (found, false, signs.join(", "))
+            let (languages, signs): (Vec<_>, Vec<_>) = found.into_iter().unzip();
+            (languages, false, signs.join(", "))
         }
     };
     languages.sort();

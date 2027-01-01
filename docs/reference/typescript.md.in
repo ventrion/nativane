@@ -1,0 +1,173 @@
+# Nativane in TypeScript
+
+The API of Nativane for applications in TypeScript on Node, on Linux with GTK4, and on Windows and macOS with their own controls. [SKILL.md](../SKILL.md) has what holds for every language: the layout rules, and how to look at and operate a running application. `nativane skill install` puts this skill into your project; `cargo install --locked nativane-cli` installs the command.
+
+Contents: [Install it](#install-it), [A whole application](#a-whole-application), [How it works](#how-it-works), [States and signals](#states-and-signals), [Rows that come and go](#rows-that-come-and-go), [Many records](#many-records), [Menus and shortcuts](#menus-and-shortcuts), [The clipboard](#the-clipboard), [Other threads](#other-threads), [Errors](#errors), [Quitting](#quitting), [Widgets of the platform](#widgets-of-the-platform), [In an application that you have](#in-an-application-that-you-have), [Node kinds](#node-kinds), [Shared properties](#shared-properties), [Other methods](#other-methods), [Enums](#enums).
+
+## Install it
+
+```sh
+npm init --yes
+npm pkg set type=module
+npm install --save-exact nativane@{{version}}
+```
+
+The package brings the library and the addon for the platform along, so no compiler is needed. It needs Node 24 or later; on Linux also GTK 4.14 or later and glibc 2.39 or later, as in Ubuntu 24.04, Debian 13 and Fedora 40. This is an alpha: a new version may break an application, so keep the exact version, as `--save-exact` does.
+
+Node runs TypeScript as it is. Start the application, here with the inspection switched on, which the library has by default:
+
+{{snippet scripts/reference-setup.sh typescript-run}}
+
+{{snippet scripts/windows/reference-setup.ps1 typescript-run}}
+
+Node leaves the types out and checks none of them. To check them, install the compiler with `npm install --save-dev typescript @types/node`, put this `tsconfig.json` next to the application and run `npx tsc`:
+
+{{file docs/reference/apps/tsconfig.json}}
+
+`erasableSyntaxOnly` and `verbatimModuleSyntax` make the compiler refuse what Node cannot run, such as an `enum`, or an import of a type without the word `type`. Imports of your own files name them with `.ts`.
+
+For what is not released yet, use a checkout of the repository, here in `../nativane`, and build the library with Rust 1.92 or later. That needs on Linux the development files of GTK (`libgtk-4-dev` on Debian), on Windows the build tools of Visual Studio, and on macOS the command line tools of Xcode (`xcode-select --install`). The addon, with which Node calls the library, is compiled from C, on Linux and macOS with the headers that an installation of Node from nodejs.org has in `include/node`; `NODE_HEADERS` names another folder with them. `npm install` of a folder makes a link to it, which is what Node needs: it runs no TypeScript from below `node_modules`, and through the link the files of the package are not there.
+
+{{snippet scripts/reference-setup.sh typescript-build}}
+
+On macOS:
+
+{{snippet scripts/reference-setup.sh typescript-build-macos}}
+
+On Windows, in the Developer PowerShell of Visual Studio for x64 (`Launch-VsDevShell.ps1 -Arch amd64 -HostArch amd64`). The headers and `node.lib` come from nodejs.org:
+
+{{snippet scripts/windows/reference-setup.ps1 typescript-build}}
+
+`NATIVANE_ADDON` has to be set wherever the application starts.
+
+On macOS only the main thread of Node can have an application, not a worker. Command and Q asks every window to close, as the user does with its button. `NATIVANE_BACKGROUND=1` keeps its windows behind those of others and gives the application a clipboard of its own, so that it neither reads nor changes that of the user, for tests.
+
+## A whole application
+
+A list of tasks: Enter or the button adds one, a check box ticks it off, a button removes it, a label counts the open ones, and a filter hides those that are done.
+
+{{snippet bindings/typescript/examples/tasks.ts tasks}}
+
+## How it works
+
+- `run(id, build)` takes an id with at least two parts, such as `org.example.Notes`. It calls `build` with a `Ui`, shows what that has made, and gives a promise, which is fulfilled when the last window has closed. Node goes on meanwhile: timers, files and connections work. `build` cannot be `async`.
+- `ui` makes everything: a method for each kind of node, `state`, `records` for a table, `post` and `quit`.
+- A node is a handle with a method for each property and event. Each returns the node, so calls can be chained, and the same call changes the node later: `label.text("Done")`.
+- A window takes one child, usually a column. A node is shown only once it is in a window.
+- A number is a length in logical pixels, and equal insets on all sides. `[top, right, bottom, left]` sets each side, and `"auto"` is no fixed size.
+- A handler is a function, and may be `async`. It replaces the handler set before. `Handler<T>` in the tables below is `(value: T) => unknown`, and `Handler` gets nothing.
+- **A method given by itself loses its object:** `onChange(name.set)` fails when it runs. Write `onChange((text) => name.set(text))`.
+- A number is not a text: `` `${n}` ``.
+- Everything has types. An import that is only a type says so, as in `import { run, type State, type Ui } from "nativane"`.
+
+## States and signals
+
+`ui.state(value)` makes a `State`, which `set` and `update` change and `get` reads. The function of `update` returns the new value. `map` and `combine` derive a `Signal`, which is read only. A derived signal is computed again only when one of its inputs changes. So it is an error if its function reads another state, signal or records with `get`: name each with `combine`, as in `a.combine(b, f).combine(c, g)`. A function that computes cannot be `async`. A `State` is a `Signal` too, and every signal has `get`. A signal as a condition is always true, and in a text shows as `<State 1>`: call `get`. A property that is given a state or a signal follows it; a property that is given a value stops following.
+
+State goes one way. A control that the user changes, such as a text input, check box, select or slider, and that follows a state needs `onChange` to set it, or what the user enters is undone. The values of a node cannot be read back from it: what the program needs later is in a state.
+
+{{snippet bindings/typescript/tests/reference.test.ts states}}
+
+## Rows that come and go
+
+A few entries are a column that gets a row for each, made in a handler and removed with `destroy`; for many there are [records](#many-records). Keep the data of all rows in one state, with an id for each, as `Tasks` above; what removes a row changes the state and destroys the row.
+
+{{snippet bindings/typescript/tests/reference.test.ts children}}
+
+## Many records
+
+A [Table](#table) shows texts of 100,000 items as easily as of ten: it asks only for those in view. The items are `Records`, made by `ui.records(items, key)`; `key` returns a string that belongs to one item alone, such as a path. Everything about one of them uses this key, never a position. A change looks only at the item that it is about, so do not keep such a list in a state.
+
+The function of `records(files, ...)` returns the texts of one record, in an array with one for each column. It only computes: it changes nothing. If it uses something else, such as a unit that the user chooses, call `records` again when that changes; selection and position stay.
+
+{{snippet bindings/typescript/tests/reference.test.ts records}}
+
+| Method | What it does |
+|---|---|
+| `get(key)` | The record, or `undefined`. |
+| `put(record)` | Replaces the one with the same key, or adds it at the end. |
+| `insert(index, record)` | Adds it at this place. |
+| `update(key, function)` | Replaces one by what the function makes of it, and returns whether there was one. The key stays the same. |
+| `remove(key)` | Takes it out, and returns whether there was one. |
+| `sort(compare)` | Sorts them by a comparison, as that of `Array.sort`. Records that come later are not sorted in. |
+| `keepSorted(column, compare)` | A click on the header of the column sorts them by this comparison, and they stay sorted, see below. |
+| `set(records)` | Replaces all. |
+| `all()` | A new array of all of them, in their order, as to save them. |
+| `map(function)` | A signal of all of them, in an array that is read only, for example for their number. |
+| `selected(keys)` | A signal of the records with the keys of another signal, an array in their order. What is gone is not in it. |
+
+A record is the object itself, not a copy: one that is changed in place has to go through `put` or `update`, or no Table learns of it. Read-only fields and `{ ...record, size: 13 }` avoid that.
+
+Two records with the same key, or an empty key, are an error, which changes nothing, and so is an `update` of a record that was replaced while its function ran. `get`, `update` and `remove` of a key that is gone do nothing. If the function for the texts throws, or returns another number of them, the rows stay empty and `onError` learns of it. `insert` and `remove` move every record after theirs, so take many out with one `set` of those that stay.
+
+**Kept sorted.** Call `keepSorted` once for each column. The first one named sorts at the start; a click on another sorts by that, a second click on the same one reverses, and the arrow shows it. Equal records keep their order, also reversed, the selection stays with its records, and the column's own click handler runs after the sort. A new, changed or replaced record goes to its place, so `sort` and `insert` are errors from then on. Do not sort by hand.
+
+A [List](#list) shows the same records as rows of nodes:
+
+{{snippet bindings/typescript/tests/reference.test.ts list-records}}
+
+## Menus and shortcuts
+
+The menu bar and its items are described under [Menu](#menu) and [MenuItem](#menuitem).
+
+`contextMenu` gives any node that is in a container a Menu of its own, which opens with the right button; the [Table](#table) has an example. It is no child of the node, goes with it, and needs no `text`. Its items are those of the bar, but a shortcut there is only shown.
+
+A shortcut is a text such as `"Ctrl+Shift+S"`: `Ctrl` (Command on macOS), `Alt` and `Shift`, then a letter, a digit, `Plus`, `Minus`, `F1` to `F12`, `Delete`, `Enter`, an arrow (`Up`, `Down`, `Left`, `Right`), `Home`, `End`, `PageUp` or `PageDown`. A letter, a digit, `Plus` and `Minus` need `Ctrl`. Those of text fields, such as `Ctrl+C`, and `Ctrl+Q` belong to the roles and are an error here. The control with the focus comes first, so `Delete` deletes a character while the user types in a TextInput.
+
+## The clipboard
+
+`ui.copyText("…")` puts a text on the clipboard, for a button "Copy link", and `ui.pasteText(function)` reads the one that is there. Text fields copy and paste by themselves. The function runs once and never inside the call: many platforms answer later, and some ask the user before a program may read. It gets an empty text if there is none or the platform refuses. `onError` is told why, if the platform says it. Each line break is `\n`. On Linux a text that was copied is gone when the application ends, unless the desktop has a clipboard manager, as the large ones do.
+
+{{snippet bindings/typescript/tests/reference.test.ts clipboard}}
+
+## Other threads
+
+No other thread of Node can call the application. A worker sends a message instead, with `parentPort.postMessage` of `node:worker_threads`, which arrives on the thread of the application by itself. A handler that computes for long stops the whole interface, as it stops everything in Node, so give that to a worker. One that only waits, for a file or a server, is `async` and stops nothing. `post` runs a function without arguments in the next turn of the application, and is rarely needed; it returns `false` once the application has ended. The process goes on while a worker runs, also after the application: to stop one, `terminate` it in `onClosed` of the window.
+
+{{snippet bindings/typescript/tests/reference.test.ts threads}}
+
+What the handler does after an `await` is a call like any other. The user may have closed the window by then: calls after the end do nothing and throw nothing.
+
+{{snippet bindings/typescript/tests/reference.test.ts async}}
+
+## Errors
+
+A wrong call of a method of nodes and states throws nothing, also if an argument has the wrong type. The promise of `run` is rejected with an `InterfaceError`, which has all wrong calls of the build function in `errors`, and nothing is shown. Later ones, what handlers throw and what their promises are rejected with go to `onError` of the third argument of `run`, or to stderr, and the application goes on. An error is a `NativaneError` with `method`, `reason`, `file` and `line`; it reads `Column.gap: property "gap" takes numbers >= 0, not -1 (notes.ts:14)`. What does throw: `get` of a signal that has no value, and `map`, `combine`, `update` of a state and sorting when their function throws.
+
+{{snippet bindings/typescript/tests/reference.test.ts errors}}
+
+## Quitting
+
+The application ends when its last window closes. `ui.quit()` closes all windows without asking `onCloseRequested`. It does not wait for posted functions, which then do not run; `ui.post(() => ui.quit())` ends after them:
+
+{{snippet bindings/typescript/tests/reference.test.ts quit}}
+
+Ctrl-C calls `quit`, and the exit code is 130; a program that listens for `SIGINT` itself decides itself. `process.exit`, and an exception or a rejected promise outside of all handlers, end the process without `onClosed`.
+
+`window.close()` closes one window, without asking. To ask before the user closes a window, give it `onCloseRequested`, as in the example of [Window](#window). A MenuItem with the role "quit" asks each window in the same way.
+
+## Widgets of the platform
+
+TypeScript has no function yet that puts a widget of the platform into a `NativeHost`, so a control of your own, a video or a 3D view cannot be in an application in TypeScript. No extension has a package for TypeScript yet either, the canvas among them.
+
+## In an application that you have
+
+TypeScript has no `start` yet, only `run`, so a program that has windows and a loop of its own cannot show a page of Nativane from TypeScript.
+
+## Node kinds
+
+The kinds are {{kind_names}}. A method that takes `Property<T>` takes a value, or a signal that the property then follows. Each method for a property or an event returns the node.
+
+{{kinds bindings/typescript/tests/reference.test.ts}}
+
+## Shared properties
+
+{{groups}}
+
+## Other methods
+
+{{methods}}
+
+## Enums
+
+{{enums}}

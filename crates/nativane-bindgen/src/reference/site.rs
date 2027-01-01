@@ -301,7 +301,8 @@ const RECORDS: [&str; 11] = [
     "selected",
 ];
 
-/// The languages, in the order of [`FILES`] after the skill.
+/// The languages that the site shows, in the order of [`FILES`] after the skill. It has
+/// no TypeScript yet, which comes last there.
 const SPELLINGS: [&dyn Spelling; 4] = [&Rust, &Cpp, &Python, &Go];
 
 /// Puts the data together. `read` gets the content of a file by its path from
@@ -499,10 +500,13 @@ fn kind(
                 spelled.insert(language.id(), text);
             }
         }
-        notes.push(Note {
-            only: part.only,
-            languages: spelled,
-        });
+        // One for a language that the site does not show is left out.
+        if !spelled.is_empty() {
+            notes.push(Note {
+                only: part.only,
+                languages: spelled,
+            });
+        }
     }
     let events = kind
         .events
