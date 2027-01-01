@@ -24,6 +24,10 @@ const isAny = packages.some((entry) => entry.published);
         <td>
           {entry.published && entry.install ? (
             <code>{entry.install}</code>
+          ) : 'recipes' in entry ? (
+            <>
+              Not in these registries: <a href={entry.recipes}>recipes in the repository</a>
+            </>
           ) : (
             <span class="planned">Not published yet</span>
           )}

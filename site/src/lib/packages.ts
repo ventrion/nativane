@@ -8,6 +8,8 @@ export type Package = {
   name: string;
   install: string | null;
   published: boolean;
+  /** The page on the recipes in the repository, for a registry that has no package. */
+  recipes?: string;
 };
 
 /** Whether this is the command for a package that is not there yet. */
