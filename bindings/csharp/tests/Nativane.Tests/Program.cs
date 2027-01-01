@@ -6,6 +6,7 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
+using System.Text;
 using System.Threading.Tasks;
 using Nativane;
 
@@ -19,6 +20,11 @@ NativeLibrary.SetDllImportResolver(typeof(App).Assembly, resolve);
 NativeLibrary.SetDllImportResolver(typeof(Test).Assembly, resolve);
 
 var failures = 0;
+
+// A length says what it is, and not how the library is told.
+Check(Length.Auto.ToString() == "Auto", Length.Auto.ToString());
+Check($"{(Length)2.5}" == "2.5", $"{(Length)2.5}");
+Check((Length)3 == new Length(3) && (Length)3 != Length.Auto, "lengths compare wrongly");
 
 void Check(bool isRight, string what, [CallerLineNumber] int line = 0)
 {
@@ -48,6 +54,8 @@ var finished = false;
 var wrongLine = 0;
 var throwingLine = 0;
 var asyncLine = 0;
+var unreadableLine = 0;
+var unreadableAsyncLine = 0;
 new App("dev.nativane.Tests").OnError(errors.Add).Run(ui =>
 {
     var count = ui.State(0);
@@ -77,8 +85,17 @@ new App("dev.nativane.Tests").OnError(errors.Add).Run(ui =>
         await Task.CompletedTask;
         throw new TimeoutException("too late");
     });
+    // An application can override `Message` with what throws.
+    unreadableLine = Line() + 1;
+    var unreadable = ui.Button().OnClick(() => throw new Unreadable());
+    unreadableAsyncLine = Line() + 1;
+    var unreadableLater = ui.Button().OnClick(async () =>
+    {
+        await Task.CompletedTask;
+        throw new Unreadable();
+    });
     var column = ui.Column().Gap(12).Padding(new Insets(Top: 4, Left: 2)).Align(Align.Stretch)
-        .Children(label, add, input, terms, slider, select, later, wrong, throwing, failing);
+        .Children(label, add, input, terms, slider, select, later, wrong, throwing, failing, unreadable, unreadableLater);
     ui.Window().Title("Tests").Width(320).Child(column);
 
     // Each step runs in a turn of its own, so that what the one before did has arrived.
@@ -115,16 +132,21 @@ new App("dev.nativane.Tests").OnError(errors.Add).Run(ui =>
         Test.Perform(wrong, "click");
         Test.Perform(throwing, "click");
         Test.Perform(failing, "click");
+        Test.Perform(unreadable, "click");
+        Test.Perform(unreadableLater, "click");
     });
     // The error of the `async` handler arrives by a task of its own.
     steps.Enqueue(() => { });
     steps.Enqueue(() =>
     {
         var said = string.Join("; ", errors.Select(e => e.Message));
-        Check(errors.Count == 3, said);
+        Check(errors.Count == 5, said);
         Is(errors.ElementAtOrDefault(0), "Label.Width", "-1", wrongLine);
         Is(errors.ElementAtOrDefault(1), "Button.OnClick", "InvalidOperationException: no luck", throwingLine);
-        Is(errors.ElementAtOrDefault(2), "Button.OnClick", "TimeoutException: too late", asyncLine);
+        // Those of `async` handlers arrive a turn later, and so after those of the others.
+        Is(errors.ElementAtOrDefault(2), "Button.OnClick", "Unreadable", unreadableLine);
+        Is(errors.ElementAtOrDefault(3), "Button.OnClick", "TimeoutException: too late", asyncLine);
+        Is(errors.ElementAtOrDefault(4), "Button.OnClick", "Unreadable", unreadableAsyncLine);
         finished = true;
         ui.Quit();
     });
@@ -149,8 +171,26 @@ new App("dev.nativane.Tests").OnError(errors.Add).Run(ui =>
 });
 Check(finished, "the application ended before the last step");
 
+// A handler of errors that throws ends nothing, whatever it throws.
+var told = 0;
+new App("dev.nativane.Tests").OnError(_ =>
+{
+    told++;
+    throw new Unreadable();
+}).Run(ui =>
+{
+    var button = ui.Button().OnClick(() => throw new Unreadable());
+    ui.Window().Child(button);
+    ui.Post(() => ui.Post(() =>
+    {
+        Test.Perform(button, "click");
+        ui.Post(ui.Quit);
+    }));
+});
+Check(told == 1, $"the handler of errors ran {told} times");
+
 // Wrong calls while the interface is built: nothing is shown, and all are named.
-var lines = new int[5];
+var lines = new int[9];
 try
 {
     new App("dev.nativane.Tests").Run(ui =>
@@ -167,6 +207,16 @@ try
         var window = ui.Window().Child(column.Children(label, button));
         lines[4] = Line() + 1;
         window.Child(ui.Button());
+        // A handler that is null is an error, and not none.
+        var count = ui.State(0);
+        lines[5] = Line() + 1;
+        ui.Button().OnClick((Action)null!);
+        lines[6] = Line() + 1;
+        ui.TextInput().OnChange((Action<string>)null!);
+        lines[7] = Line() + 1;
+        count.Map<int>(null!);
+        lines[8] = Line() + 1;
+        ui.Post(null!);
         ui.Post(() => Check(false, "a task of an application that does not run"));
     });
     Check(false, "an interface with errors was run");
@@ -174,12 +224,16 @@ try
 catch (InterfaceException e)
 {
     var all = e.InnerExceptions;
-    Check(all.Count == 5, string.Join("; ", all.Select(one => one.Message)));
+    Check(all.Count == 9, string.Join("; ", all.Select(one => one.Message)));
     Is(all.ElementAtOrDefault(0), "Column.Gap", "-1", lines[0]);
     Is(all.ElementAtOrDefault(1), "Label.Text", "not null", lines[1]);
-    Is(all.ElementAtOrDefault(2), "Button.Text", "", lines[2]);
+    Is(all.ElementAtOrDefault(2), "Button.Text", "half of a surrogate pair", lines[2]);
     Is(all.ElementAtOrDefault(3), "Select.Options", "the same", lines[3]);
     Is(all.ElementAtOrDefault(4), "Window.Child", "", lines[4]);
+    Is(all.ElementAtOrDefault(5), "Button.OnClick", "not null", lines[5]);
+    Is(all.ElementAtOrDefault(6), "TextInput.OnChange", "not null", lines[6]);
+    Is(all.ElementAtOrDefault(7), "Signal.Map", "not null", lines[7]);
+    Is(all.ElementAtOrDefault(8), "Ui.Post", "not null", lines[8]);
 }
 
 Console.WriteLine(failures == 0 ? "all checks passed" : $"{failures} checks failed");
@@ -197,26 +251,39 @@ internal static unsafe partial class Test
     [LibraryImport("nativane_ffi")]
     private static partial byte* nva_test_describe(ulong node);
 
+    [LibraryImport("nativane_ffi")]
+    private static partial byte* nva_last_error_message();
+
+    // The number of a node, which is internal: this reads it without making the assembly
+    // of the binding open to this one, also when compiled ahead of time.
+    [UnsafeAccessor(UnsafeAccessorKind.Field, Name = "Handle")]
+    private static extern ref readonly ulong HandleOf(Node node);
+
     internal static void Perform(Node node, string action)
     {
-        fixed (byte* text = Utf8.Encode(action + "\0"))
+        fixed (byte* text = Encoding.UTF8.GetBytes(action + "\0"))
         {
-            if (nva_test_perform(node.Handle, text) != 0)
+            if (nva_test_perform(HandleOf(node), text) != 0)
             {
-                throw new InvalidOperationException($"{action}: {Utf8.LastError()}");
+                throw new InvalidOperationException($"{action}: {Text(nva_last_error_message())}");
             }
         }
     }
 
     internal static string Property(Node node, string name)
     {
-        fixed (byte* text = Utf8.Encode(name + "\0"))
+        fixed (byte* text = Encoding.UTF8.GetBytes(name + "\0"))
         {
-            return Text(nva_test_property(node.Handle, text));
+            return Text(nva_test_property(HandleOf(node), text));
         }
     }
 
-    internal static string Describe(Node node) => Text(nva_test_describe(node.Handle));
+    internal static string Describe(Node node) => Text(nva_test_describe(HandleOf(node)));
 
     private static string Text(byte* text) => Marshal.PtrToStringUTF8((nint)text) ?? "";
+}
+
+internal sealed class Unreadable : Exception
+{
+    public override string Message => throw new InvalidOperationException("not to be read");
 }

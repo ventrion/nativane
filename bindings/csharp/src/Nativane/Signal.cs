@@ -107,8 +107,16 @@ public class Signal<T>
         [CallerFilePath] string file = "",
         [CallerLineNumber] int line = 0)
     {
-        var from = Cell;
         var cell = new Cell<TResult>();
+        if (compute is null)
+        {
+            if (Handle != 0)
+            {
+                Ui.Wrong("Signal.Map", "takes a function, not null", file, line);
+            }
+            return new Signal<TResult>(Ui, 0, cell);
+        }
+        var from = Cell;
         var computed = new Computed<TResult>(Ui, () => compute(from.Value), cell, "Signal.Map", file, line);
         cell.Source = computed;
         ulong handle = 0;

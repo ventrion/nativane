@@ -1,15 +1,50 @@
+using System;
+using System.Globalization;
+
 namespace Nativane;
 
 /// <summary>A width or height: a number of logical pixels, or <see cref="Auto"/>.</summary>
-/// <param name="Pixels">The number of logical pixels.</param>
-public readonly record struct Length(double Pixels)
+public readonly struct Length : IEquatable<Length>
 {
     /// <summary>The layout decides.</summary>
     public static readonly Length Auto = new(-1e300);
 
     /// <summary>A number of logical pixels.</summary>
     /// <param name="pixels">The number.</param>
+    public Length(double pixels) => Number = pixels;
+
+    // As the library takes it, which has one number for `Auto`.
+    internal double Number { get; }
+
+    /// <summary>A number of logical pixels.</summary>
+    /// <param name="pixels">The number.</param>
     public static implicit operator Length(double pixels) => new(pixels);
+
+    /// <summary>Whether two are the same length.</summary>
+    /// <param name="left">One.</param>
+    /// <param name="right">The other.</param>
+    /// <returns>Whether they are.</returns>
+    public static bool operator ==(Length left, Length right) => left.Equals(right);
+
+    /// <summary>Whether two are different lengths.</summary>
+    /// <param name="left">One.</param>
+    /// <param name="right">The other.</param>
+    /// <returns>Whether they are.</returns>
+    public static bool operator !=(Length left, Length right) => !left.Equals(right);
+
+    /// <inheritdoc/>
+    public bool Equals(Length other) => Number.Equals(other.Number);
+
+    /// <inheritdoc/>
+    public override bool Equals(object? obj) => obj is Length other && Equals(other);
+
+    /// <inheritdoc/>
+    public override int GetHashCode() => Number.GetHashCode();
+
+    /// <summary>The number of pixels, or <c>Auto</c>.</summary>
+    /// <returns>The text.</returns>
+    public override string ToString() =>
+        Equals(Auto) ? "Auto" : Number.ToString(CultureInfo.InvariantCulture);
 }
 
 /// <summary>A distance for each of the four sides.</summary>

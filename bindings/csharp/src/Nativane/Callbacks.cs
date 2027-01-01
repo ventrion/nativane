@@ -208,7 +208,7 @@ internal sealed class Held(Ui ui, Delegate function, string method, string file,
             // Back to the thread of the application, which may have ended.
             if (!ui.Post(() => ui.Failed(method, e, file, line), method, file, line))
             {
-                Console.Error.WriteLine($"nativane: {method}: {e.Message}");
+                Ui.Print($"{method}: {Ui.Said(e)}");
             }
         }
     }

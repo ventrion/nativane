@@ -9,7 +9,4 @@
     <!-- With it, a public member without documentation is the warning CS1591. -->
     <GenerateDocumentationFile>true</GenerateDocumentationFile>
   </PropertyGroup>
-  <ItemGroup>
-    <InternalsVisibleTo Include="Nativane.Tests" />
-  </ItemGroup>
 </Project>

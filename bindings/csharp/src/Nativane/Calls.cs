@@ -36,7 +36,7 @@ internal static unsafe class Calls
 
     internal static void Set(
         Node node, delegate*<ulong, double, int> set, Length value, string method, string file, int line) =>
-        Check(node, set(node.Handle, value.Pixels), method, file, line);
+        Check(node, set(node.Handle, value.Number), method, file, line);
 
     internal static void Set(
         Node node, delegate*<ulong, double, double, double, double, int> set, Insets value,
@@ -132,6 +132,11 @@ internal static unsafe class Calls
             delegate* unmanaged<void*, void>, int> on,
         Delegate handler, string method, string file, int line)
     {
+        if (handler is null)
+        {
+            Wrong(node, method, "takes a handler, not null", file, line);
+            return;
+        }
         var status = on(
             node.Handle, &Callbacks.Event, Hold(node, handler, method, file, line), &Callbacks.Release);
         Check(node, status, method, file, line);
@@ -143,6 +148,11 @@ internal static unsafe class Calls
             delegate* unmanaged<void*, void>, int> on,
         Delegate handler, string method, string file, int line)
     {
+        if (handler is null)
+        {
+            Wrong(node, method, "takes a handler, not null", file, line);
+            return;
+        }
         var status = on(
             node.Handle, &Callbacks.BoolEvent, Hold(node, handler, method, file, line), &Callbacks.Release);
         Check(node, status, method, file, line);
@@ -154,6 +164,11 @@ internal static unsafe class Calls
             delegate* unmanaged<void*, void>, int> on,
         Delegate handler, string method, string file, int line)
     {
+        if (handler is null)
+        {
+            Wrong(node, method, "takes a handler, not null", file, line);
+            return;
+        }
         var status = on(
             node.Handle, &Callbacks.NumberEvent, Hold(node, handler, method, file, line), &Callbacks.Release);
         Check(node, status, method, file, line);
@@ -165,6 +180,11 @@ internal static unsafe class Calls
             delegate* unmanaged<void*, void>, int> on,
         Delegate handler, string method, string file, int line)
     {
+        if (handler is null)
+        {
+            Wrong(node, method, "takes a handler, not null", file, line);
+            return;
+        }
         var status = on(
             node.Handle, &Callbacks.TextEvent, Hold(node, handler, method, file, line), &Callbacks.Release);
         Check(node, status, method, file, line);
@@ -176,6 +196,11 @@ internal static unsafe class Calls
             delegate* unmanaged<void*, void>, int> on,
         Delegate handler, string method, string file, int line)
     {
+        if (handler is null)
+        {
+            Wrong(node, method, "takes a handler, not null", file, line);
+            return;
+        }
         var status = on(
             node.Handle, &Callbacks.TextsEvent, Hold(node, handler, method, file, line), &Callbacks.Release);
         Check(node, status, method, file, line);
@@ -280,7 +305,7 @@ internal static unsafe class Pass
     internal static int Number(ulong to, double value) => Native.nva_value_set_f64(to, value);
 
     internal static int Length(ulong to, Length value) =>
-        Native.nva_value_set_length(to, value.Pixels);
+        Native.nva_value_set_length(to, value.Number);
 
     internal static int Pixels(ulong to, double value) => Native.nva_value_set_length(to, value);
 
@@ -317,7 +342,20 @@ internal static unsafe class Utf8
     private static readonly UTF8Encoding Strict = new(false, true);
 
     internal static byte[] Encode(string value) =>
-        value is null ? throw new ArgumentException("takes a text, not null") : Strict.GetBytes(value);
+        value is null ? throw new ArgumentException("takes a text, not null") : Bytes(value);
+
+    private static byte[] Bytes(string value)
+    {
+        try
+        {
+            return Strict.GetBytes(value);
+        }
+        catch (EncoderFallbackException)
+        {
+            // .NET speaks of a code page.
+            throw new ArgumentException("takes a text, not one with half of a surrogate pair");
+        }
+    }
 
     internal static string Decode(byte* text, nuint length) => Encoding.UTF8.GetString(text, checked((int)length));
 

@@ -48,8 +48,15 @@ public sealed unsafe partial class Ui
     /// <param name="task">The function.</param>
     /// <param name="file">Filled in by the compiler.</param>
     /// <param name="line">Filled in by the compiler.</param>
-    public void Post(Action task, [CallerFilePath] string file = "", [CallerLineNumber] int line = 0) =>
+    public void Post(Action task, [CallerFilePath] string file = "", [CallerLineNumber] int line = 0)
+    {
+        if (task is null)
+        {
+            Wrong("Ui.Post", "takes a function, not null", file, line);
+            return;
+        }
         Post(task, "Ui.Post", file, line);
+    }
 
     /// <summary>Ends the application.</summary>
     public void Quit() => _ = Native.nva_app_quit(App);
@@ -113,14 +120,41 @@ public sealed unsafe partial class Ui
 
     // A function of the application has thrown.
     internal void Failed(string method, Exception e, string file, int line) =>
-        Report(new NativaneException(method, $"{e.GetType().Name}: {e.Message}", file, line, e));
+        Report(new NativaneException(method, $"{e.GetType().Name}: {Said(e)}", file, line, e));
+
+    // The message of an exception of the application, which may override it with what
+    // throws: then the name of its type.
+    internal static string Said(Exception e)
+    {
+        try
+        {
+            return e.Message;
+        }
+        catch (Exception)
+        {
+            return e.GetType().Name;
+        }
+    }
+
+    // For what there is nobody else to tell. A program may have put a writer in place of
+    // stderr that throws.
+    internal static void Print(string text)
+    {
+        try
+        {
+            Console.Error.WriteLine($"nativane: {text}");
+        }
+        catch (Exception)
+        {
+        }
+    }
 
     // Never throws: it is called where C is on the stack.
     private void Report(NativaneException error)
     {
         if (IsElsewhere || Ended)
         {
-            Console.Error.WriteLine($"nativane: {error.Message}");
+            Print(error.Message);
         }
         else if (Errors is { } errors)
         {
@@ -129,7 +163,7 @@ public sealed unsafe partial class Ui
         else if (onError is null || isReporting)
         {
             // Also what the handler of errors does wrong, so that it does not call itself.
-            Console.Error.WriteLine($"nativane: {error.Message}");
+            Print(error.Message);
         }
         else
         {
@@ -140,7 +174,8 @@ public sealed unsafe partial class Ui
             }
             catch (Exception e)
             {
-                Console.Error.WriteLine($"nativane: {error.Message}\nnativane: App.OnError: {e.Message}");
+                Print(error.Message);
+                Print($"App.OnError: {Said(e)}");
             }
             finally
             {
