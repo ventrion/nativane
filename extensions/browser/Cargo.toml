@@ -114,6 +114,16 @@ objc2-app-kit = { version = "0.3.2", default-features = false, features = [
     "NSDragging",
     "NSPasteboard",
 ] }
+# Looks at the window of a test.
+objc2-core-graphics = { version = "0.3.2", default-features = false, features = [
+    "std",
+    "CGBitmapContext",
+    "CGColorSpace",
+    "CGContext",
+    "CGGeometry",
+    "CGImage",
+    "CGWindow",
+] }
 
 [target.'cfg(target_os = "linux")'.dev-dependencies]
 # Types and clicks like a user, as the tests of `nativane-gtk` do.

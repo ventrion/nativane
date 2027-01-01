@@ -16,6 +16,10 @@ use objc2_app_kit::{
     NSEvent, NSEventMask, NSEventModifierFlags, NSEventType, NSPasteboard, NSView, NSWindow,
     NSWindowOcclusionState, NSWindowStyleMask,
 };
+use objc2_core_graphics::{
+    CGBitmapContextCreate, CGColorSpace, CGContext, CGImage, CGImageAlphaInfo, CGRectNull,
+    CGWindowImageOption, CGWindowListOption,
+};
 use objc2_foundation::{
     NSDate, NSDefaultRunLoopMode, NSInteger, NSPoint, NSProcessInfo, NSRect, NSSize, NSString,
     ns_string,
@@ -279,6 +283,52 @@ define_class!(
     }
 );
 
+/// A place in a window, of which the window server has the picture.
+#[derive(Clone, Copy)]
+pub struct Screen {
+    window: u32,
+    /// From the left and from below, as parts of the window.
+    x: f64,
+    y: f64,
+}
+
+impl Screen {
+    pub fn color(self) -> Option<[u8; 3]> {
+        // What replaces it does not look at a window that is behind others, and answers later.
+        #[allow(deprecated)]
+        let picture = objc2_core_graphics::CGWindowListCreateImage(
+            // SAFETY: a constant of Core Graphics: as large as the window.
+            unsafe { CGRectNull },
+            CGWindowListOption::OptionIncludingWindow,
+            self.window,
+            CGWindowImageOption::BoundsIgnoreFraming,
+        )?;
+        let width = CGImage::width(Some(&picture)) as f64;
+        let height = CGImage::height(Some(&picture)) as f64;
+        let mut pixel = [0_u8; 4];
+        {
+            let space = CGColorSpace::new_device_rgb();
+            // SAFETY: room for one pixel, which nobody else uses until the context ends.
+            let context = unsafe {
+                CGBitmapContextCreate(
+                    pixel.as_mut_ptr().cast(),
+                    1,
+                    1,
+                    8,
+                    4,
+                    space.as_deref(),
+                    CGImageAlphaInfo::PremultipliedLast.0,
+                )
+            };
+            let corner = NSPoint::new(-(width * self.x).floor(), -(height * self.y).floor());
+            let all = NSRect::new(corner, NSSize::new(width, height));
+            CGContext::draw_image(context.as_deref(), all, Some(&picture));
+        }
+        let [red, green, blue, _] = pixel;
+        Some([red, green, blue])
+    }
+}
+
 pub struct Desk {
     pub window: Retained<NSWindow>,
     presses: Cell<Option<Retained<Presses>>>,
@@ -352,9 +402,24 @@ impl Desk {
         count
     }
 
-    /// To look at the screen needs a permission of macOS.
-    pub fn color(&self, _: &Widget) -> Option<[u8; 3]> {
-        None
+    /// The color in the middle of a view, as the window server shows it.
+    pub fn color(&self, view: &Widget) -> Option<[u8; 3]> {
+        self.screen(view)?.color()
+    }
+
+    /// The place of a view on the screen, of which another thread can see the color. To look at
+    /// the screen needs a permission of macOS, which only the machines of CI have.
+    pub fn screen(&self, view: &Widget) -> Option<Screen> {
+        std::env::var_os("CI")?;
+        let bounds = view.bounds();
+        let middle = NSPoint::new(bounds.size.width / 2.0, bounds.size.height / 2.0);
+        let middle = view.convertPoint_toView(middle, None);
+        let size = self.window.frame().size;
+        Some(Screen {
+            window: self.window.windowNumber() as u32,
+            x: middle.x / size.width,
+            y: middle.y / size.height,
+        })
     }
 
     /// Drags an address from elsewhere into the middle of a view. The answer is whether that
