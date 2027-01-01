@@ -103,6 +103,7 @@ const NAMES: &[&str] = &[
     "Rect",
     "Refused",
     "RunError",
+    "RunOptions",
     "Signal",
     "State",
     "TableNode",

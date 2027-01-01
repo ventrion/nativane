@@ -5,7 +5,7 @@
 #   scripts/binding-tests.sh cpp headless|gtk|win32|appkit [address]
 #   scripts/binding-tests.sh python headless|gtk|win32|appkit
 #   scripts/binding-tests.sh go headless|gtk|win32|appkit [race]
-#   scripts/binding-tests.sh typescript headless|gtk|win32|appkit
+#   scripts/binding-tests.sh typescript headless|gtk|win32|appkit [address]
 #   scripts/binding-tests.sh blood headless|gtk|appkit [address]
 #
 # With `address` everything runs with AddressSanitizer, which on Linux also finds
@@ -47,7 +47,7 @@ usage() {
     echo "usage: scripts/binding-tests.sh cpp headless|gtk|win32|appkit [address]" >&2
     echo "       scripts/binding-tests.sh python headless|gtk|win32|appkit" >&2
     echo "       scripts/binding-tests.sh go headless|gtk|win32|appkit [race]" >&2
-    echo "       scripts/binding-tests.sh typescript headless|gtk|win32|appkit" >&2
+    echo "       scripts/binding-tests.sh typescript headless|gtk|win32|appkit [address]" >&2
     echo "       scripts/binding-tests.sh blood headless|gtk|appkit [address]" >&2
     exit 2
 }
@@ -752,7 +752,8 @@ node_files() {
 }
 
 test_typescript() {
-    local files=$root/bindings/typescript addon=$out/nativane.node flags=() tests=() headers
+    local files=$root/bindings/typescript addon=$out/nativane.node headers
+    local flags=() tests=() beside=()
     headers=$(node_files) || return 1
     cd "$files"
     npm ci --no-audit --no-fund
@@ -785,6 +786,13 @@ test_typescript() {
             read -ra of_glib <<< "$of_glib"
             flags+=("${of_glib[@]}")
         fi
+        if [[ $sanitizer ]]; then
+            flags+=("-fsanitize=$sanitizer" -fno-omit-frame-pointer)
+            # Node was built without it, so it has to be there first. What Node keeps to its
+            # end is no leak of ours; `callbacks` tells the tests of those.
+            beside=(env "LD_PRELOAD=$("${CC:-cc}" -print-file-name=libasan.so)"
+                ASAN_OPTIONS=detect_leaks=0)
+        fi
         "${CC:-cc}" "${sources[@]}" "${flags[@]}" -o "$addon" -L "$out" -lnativane_ffi -lm \
             "-Wl,-rpath,$out"
     fi
@@ -792,7 +800,8 @@ test_typescript() {
     # What needs no screen is tested without one.
     tests=(tests/run.test.ts tests/ends.test.ts tests/platform.test.ts)
     [[ $backend != headless ]] || tests=(tests/*.test.ts)
-    NATIVANE_TEST_BACKEND=$backend NATIVANE_ADDON=$addon run 120 node --test "${tests[@]}"
+    NATIVANE_TEST_BACKEND=$backend NATIVANE_ADDON=$addon \
+        run 240 ${beside[@]+"${beside[@]}"} node --test "${tests[@]}"
     cd "$root"
 }
 
