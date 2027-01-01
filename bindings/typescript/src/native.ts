@@ -31,6 +31,8 @@ export interface ForTests {
   testLoop: () => { steps: number; roundsWithin: number; watches: boolean };
   /** Has this thread do without that, if it has not run an application yet. */
   testBlind: () => void;
+  /** Has the platform run a loop of its own for so many ms. False if there is none. */
+  testNested: (ms: number) => boolean;
 }
 
 const path = process.env["NATIVANE_ADDON"] ??

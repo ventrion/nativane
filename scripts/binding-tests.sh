@@ -5,7 +5,7 @@
 #   scripts/binding-tests.sh cpp headless|gtk|win32|appkit [address]
 #   scripts/binding-tests.sh python headless|gtk|win32|appkit
 #   scripts/binding-tests.sh go headless|gtk|win32|appkit [race]
-#   scripts/binding-tests.sh typescript headless
+#   scripts/binding-tests.sh typescript headless|gtk|win32|appkit
 #   scripts/binding-tests.sh blood headless|gtk|appkit [address]
 #
 # With `address` everything runs with AddressSanitizer, which on Linux also finds
@@ -47,13 +47,12 @@ usage() {
     echo "usage: scripts/binding-tests.sh cpp headless|gtk|win32|appkit [address]" >&2
     echo "       scripts/binding-tests.sh python headless|gtk|win32|appkit" >&2
     echo "       scripts/binding-tests.sh go headless|gtk|win32|appkit [race]" >&2
-    echo "       scripts/binding-tests.sh typescript headless" >&2
+    echo "       scripts/binding-tests.sh typescript headless|gtk|win32|appkit" >&2
     echo "       scripts/binding-tests.sh blood headless|gtk|appkit [address]" >&2
     exit 2
 }
 [[ $language-$backend != blood-win32 ]] || usage
 # The binding for TypeScript is not whole yet: it has no examples and no program for the suite.
-[[ $language != typescript || $backend == headless ]] || usage
 case $language-$sanitizer in
     *- | cpp-address | go-race | blood-address) ;;
     *) usage ;;
@@ -734,20 +733,65 @@ END
 
 # The addon is compiled with the headers of Node-API from npm. It has the functions by which
 # a test acts as the user, so it only loads with a library that has `test-support`.
+# node_files: prints where the headers of this version of Node are, and on Windows its import
+# library. Only there they do not come with Node, which says where they are.
+node_files() {
+    local beside directory
+    beside=$(node -p 'path.resolve(process.execPath, "../../include/node")')
+    [[ ! -f $beside/uv.h ]] || { echo "$beside"; return; }
+    directory=$target/node-files/$(node -p process.version)
+    if [[ ! -f $directory/uv.h ]]; then
+        rm -rf "$directory" "$directory.new"
+        mkdir -p "$directory.new"
+        node scripts/windows/node-files.mjs "$directory.new" >&2
+        tar -xzf "$directory.new/headers.tar.gz" -C "$directory.new" --strip-components=3
+        mv "$directory.new" "$directory"
+    fi
+    echo "$directory"
+}
+
 test_typescript() {
-    local files=$root/bindings/typescript addon=$out/nativane.node flags=()
-    # Where the tools of Windows and macOS differ is for when the binding has run there.
-    [[ ! $is_windows && ! $is_macos ]] || { echo "typescript runs on Linux only so far" >&2; return 1; }
+    local files=$root/bindings/typescript addon=$out/nativane.node flags=() tests=() headers
+    headers=$(node_files)
     cd "$files"
     npm ci --no-audit --no-fund
-    # Its headers of libuv are those of the version that runs the tests.
-    flags=(-std=c11 -Wall -Wextra -Werror -O2 -fPIC -shared -DNATIVANE_TEST_SUPPORT
-        -I "$files/node_modules/node-api-headers/include" -I "$root/crates/nativane-ffi/include"
-        -isystem "$(node -p 'path.resolve(process.execPath, "../../include/node")')")
-    "${CC:-cc}" "${flags[@]}" native/calls.c native/loop.c native/generated.c -o "$addon" \
-        -L "$out" -lnativane_ffi -lm "-Wl,-rpath,$out"
+    local sources=(native/calls.c native/loop.c native/nested.c native/generated.c)
+    flags=(-DNATIVANE_TEST_SUPPORT -I "$files/node_modules/node-api-headers/include"
+        -I "$root/crates/nativane-ffi/include")
+    [[ $backend == headless ]] || flags+=("-DNATIVANE_TEST_$(tr 'a-z' 'A-Z' <<< "$backend")")
+    if [[ $is_windows ]]; then
+        (
+            # shellcheck source=scripts/windows/msvc.sh
+            source "$root/scripts/windows/msvc.sh"
+            use_msvc
+            mkdir -p "$out/objects"
+            cl -nologo -std:c11 -utf-8 -W3 -WX -O2 -LD "${flags[@]}" -external:W0 \
+                -external:I "$headers" "${sources[@]}" -Fo:"$out/objects/" -Fe:"$addon" \
+                "$library.lib" "$headers/node.lib" user32.lib
+        )
+    else
+        flags+=(-std=c11 -Wall -Wextra -Werror -O2 -fPIC -isystem "$headers")
+        # Node has the functions of Node-API and libuv itself.
+        if [[ $is_macos ]]; then
+            flags+=(-bundle -undefined dynamic_lookup -framework CoreFoundation)
+        else
+            flags+=(-shared -pthread)
+        fi
+        if [[ $backend == gtk ]]; then
+            local of_glib
+            of_glib=$(pkg-config --cflags --libs glib-2.0)
+            # They are many words.
+            read -ra of_glib <<< "$of_glib"
+            flags+=("${of_glib[@]}")
+        fi
+        "${CC:-cc}" "${sources[@]}" "${flags[@]}" -o "$addon" -L "$out" -lnativane_ffi -lm \
+            "-Wl,-rpath,$out"
+    fi
     run 60 npm run check
-    NATIVANE_ADDON=$addon run 60 npm test
+    # What needs no screen is tested without one.
+    tests=(tests/run.test.ts tests/ends.test.ts tests/platform.test.ts)
+    [[ $backend != headless ]] || tests=(tests/*.test.ts)
+    NATIVANE_TEST_BACKEND=$backend NATIVANE_ADDON=$addon run 120 node --test "${tests[@]}"
     cd "$root"
 }
 

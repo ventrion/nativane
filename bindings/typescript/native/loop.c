@@ -688,7 +688,8 @@ bool nativane_add_loop(napi_env env, napi_value exports)
     bool is_good = add(env, exports, "loopRun", loop_run);
 #ifdef NATIVANE_TEST_SUPPORT
     is_good = is_good && add(env, exports, "testLoop", test_loop)
-            && add(env, exports, "testBlind", test_blind);
+            && add(env, exports, "testBlind", test_blind)
+            && add(env, exports, "testNested", nativane_test_nested);
 #endif
     return is_good;
 }

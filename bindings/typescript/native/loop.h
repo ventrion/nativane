@@ -9,4 +9,9 @@
    ask the loop. Returns false if Node could not. */
 bool nativane_add_loop(napi_env env, napi_value exports);
 
+#ifdef NATIVANE_TEST_SUPPORT
+/* See nested.c. */
+napi_value nativane_test_nested(napi_env env, napi_callback_info info);
+#endif
+
 #endif
