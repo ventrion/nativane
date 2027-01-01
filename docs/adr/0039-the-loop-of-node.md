@@ -20,7 +20,7 @@ JavaScript has one thread, and Node has its loop, libuv, on it. The platform has
 
 **The watcher on macOS has a timer that is marked as critical** (`NOTE_CRITICAL`). macOS puts others off by 10 ms and more to save power. In the trial a `fetch` that takes 20 ms came about 35 ms late without it, and 4 ms with it.
 
-**Each thread of Node has a driver of its own.** A worker loads the addon for itself, has a loop, and can have applications where the platform allows that, which macOS does not. When Node takes the environment of a worker down, the driver ends its watcher, destroys its applications and closes its handles. Without that, Node ends the whole process with a failed assertion, "uv_loop_close() while having open handles".
+**Each thread of Node has a driver of its own.** A worker loads the addon for itself, has a loop, and can have applications where the platform allows that: with GTK if no other thread has used it before, and on macOS never. When Node takes the environment of a worker down, the driver ends its watcher, destroys its applications and closes its handles. Without that, Node ends the whole process with a failed assertion, "uv_loop_close() while having open handles".
 
 **Several applications on a thread take turns.** All get a step, and only the first waits, as on a platform a step of one runs the turns of all. Without a screen each has a loop of its own, so there the first waits for 10 ms at most.
 

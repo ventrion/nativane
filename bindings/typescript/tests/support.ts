@@ -9,6 +9,9 @@ import type { Node } from "../src/node.ts";
 /** The functions of the addon with those of a build for the tests. */
 export const acts = native as typeof native & ForTests;
 
+/** Whether the library shows windows, and is not the one without a screen. */
+export const hasPlatform = (process.env["NATIVANE_TEST_BACKEND"] ?? "headless") !== "headless";
+
 /** The application of a node. */
 export const appOf = (node: Node): bigint =>
   (node as unknown as { app_: { handle: bigint } }).app_.handle;

@@ -11,7 +11,7 @@ import { Worker } from "node:worker_threads";
 import type { Button, Ui, Window } from "../src/generated.ts";
 import { native } from "../src/native.ts";
 import { run } from "../src/run.ts";
-import { acts, appOf, perform, stepped } from "./support.ts";
+import { acts, appOf, hasPlatform, perform, stepped } from "./support.ts";
 
 const ID = "org.example.Test";
 
@@ -156,6 +156,10 @@ test("applications run one after the other and at the same time", { timeout: 20_
   assert.equal(native.callbacks(), 0);
 });
 
+// A platform has the interface on one thread: macOS on the first of the process, GTK on that
+// which has used it first.
+const skip = hasPlatform && "the platform has one thread";
+
 /** Runs `tests/workers.ts` in a worker, and gives what it has sent and its exit code. */
 async function work(how: string, act?: (worker: Worker) => void): Promise<[unknown[], number]> {
   const worker = new Worker(new URL("./workers.ts", import.meta.url), { workerData: how });
@@ -168,7 +172,7 @@ async function work(how: string, act?: (worker: Worker) => void): Promise<[unkno
   return [sent, code];
 }
 
-test("workers have applications of their own", { timeout: 30_000 }, async () => {
+test("workers have applications of their own", { skip, timeout: 30_000 }, async () => {
   const results = await Promise.all([work("close"), work("close"), work("blind")]);
   for (const [sent, code] of results) {
     assert.deepEqual(sent, ["runs", "a timer", "closed", "over"]);
@@ -176,7 +180,7 @@ test("workers have applications of their own", { timeout: 30_000 }, async () => 
   }
 });
 
-test("a worker can end in the middle", { timeout: 30_000 }, async () => {
+test("a worker can end in the middle", { skip, timeout: 30_000 }, async () => {
   assert.deepEqual(await work("wait", (worker) => void worker.terminate()), [["runs"], 1]);
   assert.deepEqual(await work("exit in a timer"), [["runs"], 3]);
   assert.deepEqual(await work("exit in a handler"), [["runs"], 3]);

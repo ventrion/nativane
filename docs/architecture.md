@@ -1284,7 +1284,7 @@ In a browser, which has no threads, a future sends in the same way, for example 
 - `run(id, build)` gives a promise. It is fulfilled when the application has ended, and rejected where `run` of another language returns an error. Node goes on meanwhile: what a handler awaits arrives, timers and connections too, also while the platform runs a loop of its own. The interface is shown in the next round of the loop, so what comes right after the call of `run` and before its first `await` still belongs to the building.
 - Ctrl-C calls `quit`. The promise is fulfilled and the exit code is 130, unless the program sets another. If the program listens for `SIGINT` itself, that alone counts.
 - `process.exit`, and an exception or a rejected promise outside of all handlers, end the process as always in Node, without `closed`.
-- Each worker of Node can have applications of its own, except on macOS, whose interface belongs to the first thread. Several on one thread run at the same time.
+- Several applications run on one thread at the same time. Another thread, a worker of Node, can have some only where the platform lets it: on macOS the interface belongs to the first thread, and with GTK to the one that has used it first.
 
 **In Blood** (ADR 0033) the binding is the package in `bindings/blood`; its generators are `nativane_bindgen::blood` and, for the interface `every`, `blood_every`. It is experimental: it works with one version of Blood, not on Windows, and no part of `scripts/check.sh` runs its tests. Blood cannot keep a function with what it has captured, so there are no handlers and no signals:
 

@@ -7,9 +7,9 @@ import { test } from "node:test";
 
 import type { Window } from "../src/generated.ts";
 import { run } from "../src/run.ts";
-import { acts, stepped } from "./support.ts";
+import { acts, hasPlatform, stepped } from "./support.ts";
 
-const skip = (process.env["NATIVANE_TEST_BACKEND"] ?? "headless") === "headless";
+const skip = !hasPlatform;
 
 test("Node goes on while the platform runs a loop of its own", { skip, timeout: 60_000 }, async () => {
   const server = createServer((_, response) => void setTimeout(() => response.end("x"), 10));
