@@ -1,6 +1,6 @@
 //! The engine on macOS: WKWebView. Each thing that the application gives gets one of its own,
-//! see `page.rs`. The one before leaves the window, and nobody holds it any more. All that is `unsafe` in it calls methods of AppKit and
-//! WebKit, as in the backend for AppKit.
+//! see `page.rs`. The one before leaves the window, and nobody holds it any more. All that is
+//! `unsafe` in it calls methods of AppKit and WebKit, as in the backend for AppKit.
 #![allow(unsafe_code)]
 
 use std::cell::{Cell, OnceCell, RefCell};
@@ -348,7 +348,8 @@ define_class!(
             _: &WKFrameInfo,
             answer: Answer<'_, *mut NSArray<NSURL>>,
         ) {
-            let (Some((_, shown)), Some(window)) = (self.current(), web.window()) else {
+            let current = self.current().filter(|(page, _)| page.is_shown());
+            let (Some((_, shown)), Some(window)) = (current, web.window()) else {
                 return answer.call((null_mut(),));
             };
             let panel = NSOpenPanel::openPanel(self.mtm());
@@ -747,7 +748,9 @@ impl View {
     pub fn hide(&self) {
         let has_focus = self.has_focus();
         self.frame.ivars().set(Seen::Hidden);
-        if let Some(shown) = &*self.shown.borrow() {
+        let shown = self.shown.borrow().clone();
+        if let Some(shown) = shown {
+            shown.close_panel();
             shown.web.setHidden(true);
             // SAFETY: the method of `CATransaction` with this name and type.
             let () = unsafe { msg_send![class!(CATransaction), flush] };
@@ -863,13 +866,18 @@ impl Shown {
         }
     }
 
-    /// Takes the page away for good. From here on nobody hears of it, and nothing of it is
-    /// asked.
-    fn end(&self) {
+    /// What the user chooses there is for the page that has asked, which goes.
+    fn close_panel(&self) {
         if let Some(panel) = self.panel.take() {
             // SAFETY: on the main thread. WebKit gets its answer from this.
             unsafe { panel.cancel(None) };
         }
+    }
+
+    /// Takes the page away for good. From here on nobody hears of it, and nothing of it is
+    /// asked.
+    fn end(&self) {
+        self.close_panel();
         self.web.removeFromSuperview();
         // SAFETY: on the main thread, and what `new` has given.
         unsafe {

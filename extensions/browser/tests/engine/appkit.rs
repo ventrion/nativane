@@ -21,8 +21,8 @@ use objc2_core_graphics::{
     CGWindowImageOption, CGWindowListOption,
 };
 use objc2_foundation::{
-    NSDate, NSDefaultRunLoopMode, NSInteger, NSPoint, NSProcessInfo, NSRect, NSSize, NSString,
-    ns_string,
+    NSArray, NSDate, NSDefaultRunLoopMode, NSInteger, NSPoint, NSProcessInfo, NSRect, NSSize,
+    NSString, ns_string,
 };
 
 pub type Widget = Retained<NSView>;
@@ -120,6 +120,25 @@ pub fn is_empty(widget: &Widget) -> bool {
 pub fn is_page_shown(widget: &Widget) -> bool {
     let web = widget.subviews().firstObject().unwrap();
     !web.isHidden() && widget.alphaValue() == 1.0
+}
+
+/// Whether neither the pointer, the keys nor a screen reader reach the page.
+pub fn is_kept_from_input(widget: &Widget) -> bool {
+    let web = widget.subviews().firstObject().unwrap();
+    if web.isHiddenOrHasHiddenAncestor() {
+        return true;
+    }
+    let bounds = widget.bounds();
+    let middle = NSPoint::new(bounds.size.width / 2.0, bounds.size.height / 2.0);
+    // SAFETY: it is in a window.
+    let around = unsafe { widget.superview() }.unwrap();
+    let hit = around.hitTest(widget.convertPoint_toView(middle, Some(&around)));
+    let is_hit = hit.is_some_and(|hit| hit.isDescendantOf(&web));
+    // SAFETY: a method that every view has.
+    let children: Option<Retained<NSArray>> =
+        unsafe { msg_send![&**widget, accessibilityChildren] };
+    let is_read = children.is_some_and(|children| !children.is_empty());
+    !is_hit && !is_read && !web.acceptsFirstResponder()
 }
 
 /// Where the focus of a window is, seen from the view in it.
