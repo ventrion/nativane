@@ -10,7 +10,7 @@ on:
       part:
         description: The job to run; windows is both of its jobs
         type: choice
-        options: [all, core, gtk, web, windows, windows-backend, windows-bindings, macos]
+        options: [all, core, gtk, web, windows, windows-backend, windows-bindings, macos, trial]
         default: all
   pull_request:
     types: [labeled]
@@ -26,6 +26,28 @@ env:
   CARGO_TERM_COLOR: always
 
 jobs:
+  # The trial of a binding for C#, which goes again with the proposal.
+  trial:
+    if: inputs.part == 'trial'
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2025, macos-15, macos-26]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 25
+    env:
+      CARGO_INCREMENTAL: "0"
+      NATIVANE_BACKGROUND: "1"
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: rustup toolchain install 1.98 --profile minimal && rustup default 1.98
+      - run: trials/csharp/run.sh
+
   core:
     if: contains(fromJSON('["all", "core"]'), inputs.part) || github.event.label.name == 'run-ci'
     runs-on: ubuntu-24.04
