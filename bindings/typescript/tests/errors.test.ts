@@ -483,3 +483,22 @@ test("what nobody handles is printed with its cause", async () => {
     /^nativane: Ui\.post: the function has thrown Error: no luck \(errors\.test\.ts:\d+\)\nError: no luck\n    at /,
   );
 });
+
+test("a handler that fails after the end is printed", async () => {
+  const told: NativaneError[] = [];
+  let goOn!: () => void;
+  const text = await printed(async () => {
+    await run(function* (ui) {
+      ui.window();
+      ui.post(async () => {
+        await new Promise<void>((done) => goOn = done);
+        throw new Error("too late");
+      });
+      yield;
+    }, (error) => told.push(error));
+    goOn();
+    await new Promise((done) => setImmediate(done));
+  });
+  assert.equal(told.length, 0);
+  assert.match(text, /^nativane: Ui\.post: the function has thrown Error: too late \(errors\./);
+});

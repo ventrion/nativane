@@ -1014,7 +1014,10 @@ int uv_queue_work(struct uv_loop_s *loop, uv_work_t *request, void (*work)(uv_wo
 
 typedef struct {
     /* More than any request of libuv has, and first, as its address is that of this. */
-    max_align_t request[64];
+    union {
+        void *pointer;
+        double number;
+    } request[128];
     nva_app app;
     callback *done;
 } run_alone;
