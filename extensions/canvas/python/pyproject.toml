@@ -7,8 +7,22 @@ name = "nativane-canvas"
 version = "0.1.0"
 description = "A drawing by the application, for Nativane: charts, ratings and diagrams"
 license = "Apache-2.0"
+readme = "README.md"
 requires-python = ">=3.11"
 dependencies = ["nativane~=0.1.0"]
+classifiers = [
+    "Development Status :: 3 - Alpha",
+    "Operating System :: MacOS :: MacOS X",
+    "Operating System :: Microsoft :: Windows",
+    "Operating System :: POSIX :: Linux",
+    "Programming Language :: Python :: 3",
+    "Topic :: Software Development :: User Interfaces",
+    "Typing :: Typed",
+]
+
+[project.urls]
+Homepage = "https://nativane.dev/docs/canvas/"
+Source = "https://github.com/ventrion/nativane"
 
 # scripts/release/extension.sh puts the library next to the package.
 [tool.hatch.build.targets.wheel]

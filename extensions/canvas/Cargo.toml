@@ -5,10 +5,23 @@ edition.workspace = true
 rust-version.workspace = true
 version.workspace = true
 license.workspace = true
-publish.workspace = true
+repository.workspace = true
+homepage.workspace = true
+readme = "README.md"
+keywords = ["gui", "canvas", "chart", "drawing", "native"]
+categories = ["gui", "graphics"]
 # What goes into the crate: not the other languages, or what has been built here, nor the
 # example that measures and is no program with a window of its own.
-include = ["/src", "/examples/chart.rs", "/examples/stars.rs", "/extension.toml", "/LICENSE*"]
+include = ["/src", "/examples/chart.rs", "/examples/stars.rs", "/extension.toml", "/LICENSE*",
+    "/README.md"]
+
+[package.metadata.docs.rs]
+targets = [
+    "x86_64-unknown-linux-gnu",
+    "x86_64-pc-windows-msvc",
+    "aarch64-apple-darwin",
+    "wasm32-unknown-unknown",
+]
 
 [lints]
 workspace = true
