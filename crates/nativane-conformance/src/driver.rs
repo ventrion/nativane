@@ -257,6 +257,13 @@ impl Driver {
         self.expect_refusal(&format!("click {part} on {target}"), call, reason, &[]);
     }
 
+    /// Expects that the pointer or keys are refused for this reason, and nothing happens.
+    #[track_caller]
+    pub fn refuse_input(&mut self, target: &str, action: ActionKind, value: &str, reason: Refusal) {
+        let call = action_call(target, action, Some(Argument::String(value.into())));
+        self.expect_refusal(&format!("{} on {target}", action.name()), call, reason, &[]);
+    }
+
     /// Expects that the application is asked for a value of a widget and does not take it,
     /// and that the answer tells which one the widget still has.
     #[track_caller]
