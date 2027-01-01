@@ -1,6 +1,6 @@
 # A binding for TypeScript
 
-A proposal to the owner, for a version after 0.2.0. Nothing of it is built. Written on 2027-01-01 against Node 24.24 and the branch `extensions`; the trials ran on Linux, macOS 15 and 26, and Windows Server 2025. Terms are those of [CONTEXT.md](../../CONTEXT.md).
+Accepted by the owner on 2027-01-01: for a version after 0.2.0, with Node 24 and 26 first. Bun and Deno are left out at first, the browser is a decision of its own for later, and the owner takes the names on npm. This stays as the reason, with the trials before it. Written on 2027-01-01 against Node 24.24 and the branch `extensions`; the trials ran on Linux, macOS 15 and 26, and Windows Server 2025. Terms are those of [CONTEXT.md](../../CONTEXT.md).
 
 ## In short
 
