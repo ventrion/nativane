@@ -81,6 +81,10 @@ pub mod library {
         /// Another page is shown, because the user has followed a link for example. The address is empty for HTML of the application.
         fn on_address(&self, tell: Box<dyn Fn(String)>) -> Result<(), Error>;
 
+        /// Called once for each event that `on_address` has told, in their order, when the
+        /// application has handled it.
+        fn address_heard(&self) -> Result<(), Error>;
+
         /// The page has another title.
         ///
         /// `title`: The title, which may be empty.
@@ -159,7 +163,13 @@ mod binding {
             Browser(
                 Extension::new(ui, "Browser", <Control_ as Library_>::new, Library_::widget)
                     .value("address", Library_::enter)
-                    .edits("address", "on_address", Library_::on_address),
+                    .edits("address", "on_address", Library_::on_address)
+                    .heard(
+                        "on_address",
+                        Library_::on_address,
+                        "address_heard",
+                        Library_::address_heard,
+                    ),
             )
         }
 
@@ -454,6 +464,11 @@ mod c_abi {
                 }),
             )
         })
+    }
+
+    #[unsafe(no_mangle)]
+    extern "C" fn nativane_browser_browser_address_heard(of: *mut platform::Browser) -> i32 {
+        call(of, library::Browser::address_heard)
     }
 
     #[unsafe(no_mangle)]

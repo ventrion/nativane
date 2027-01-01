@@ -47,6 +47,9 @@ func New(ui nativane.UI) Browser {
 		return int32(C.nativane_browser_browser_enter(s.of, start_(text), C.size_t(len(text))))
 	})
 	nativane.ExtensionEdits[string](s, "address", "OnAddress", s.tellAddress)
+	nativane.ExtensionHeard[string](s, "OnAddress", s.tellAddress, "AddressHeard", func() int32 {
+		return int32(C.nativane_browser_browser_address_heard(s.of))
+	})
 	return s
 }
 

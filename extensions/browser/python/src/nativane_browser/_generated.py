@@ -29,6 +29,7 @@ class Browser(Extension):
         super().__init__(ui, _LIBRARY, "browser")
         self._value_for_agent("address")
         self._edits("address", "on_address", builtins.str)
+        self._heard("on_address", builtins.str, "address_heard")
 
     def address(self, address: builtins.str | Signal[builtins.str]) -> Self:
         """The page, which begins with http:// or https://. Empty while there is none,

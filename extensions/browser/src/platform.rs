@@ -17,13 +17,6 @@ impl Browser {
     pub fn set_limits(&self, answer: Duration, show: Duration) {
         self.0.set_limits(Limits { answer, show });
     }
-
-    /// The application has handled an event `on_address`.
-    #[doc(hidden)]
-    pub fn address_heard(&self) -> Result<(), Error> {
-        self.0.address_heard();
-        Ok(())
-    }
 }
 
 impl library::Browser for Browser {
@@ -51,6 +44,11 @@ impl library::Browser for Browser {
 
     fn on_address(&self, tell: Box<dyn Fn(String)>) -> Result<(), Error> {
         self.0.hear(|all| &all.address, tell);
+        Ok(())
+    }
+
+    fn address_heard(&self) -> Result<(), Error> {
+        self.0.address_heard();
         Ok(())
     }
 

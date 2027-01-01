@@ -53,6 +53,8 @@ public:
         extension::value("address", &nativane_browser_browser_enter);
         extension::template edits<std::string>(
             "address", "on_address", &nativane_browser_browser_on_address);
+        extension::template heard<std::string>("on_address", &nativane_browser_browser_on_address,
+            "address_heard", &nativane_browser_browser_address_heard);
     }
 
     /// The page, which begins with http:// or https://. Empty while there is none, or HTML of the application.

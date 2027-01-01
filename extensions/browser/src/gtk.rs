@@ -8,6 +8,7 @@ use std::rc::{Rc, Weak};
 use std::time::{Duration, Instant};
 
 use gtk4::prelude::*;
+use gtk4::subclass::prelude::ObjectSubclassIsExt;
 use gtk4::{gio, glib};
 use webkit6::prelude::*;
 use webkit6::{
@@ -18,11 +19,11 @@ use webkit6::{
 };
 
 use crate::library::Error;
-use crate::page::{FromView, History, Now, Page, Place, Show, WHERE, Way};
+use crate::page::{FromView, History, Now, Page, Place, Show, Then, Way};
 
 pub use gtk4::Widget;
 
-/// The world of `where.js` and `bridge.js`. What a page does is in another one.
+/// The world of `bridge.js` and of what a page is asked. What a page does is in another one.
 const WORLD: &str = "nativane";
 
 /// The widget around the view of WebKit, which asks for no room itself.
@@ -31,7 +32,10 @@ mod frame {
     use gtk4::{Orientation, Widget, glib, prelude::*};
 
     #[derive(Default)]
-    pub struct Frame;
+    pub struct Frame {
+        /// What the view draws is thrown away.
+        pub is_veiled: std::cell::Cell<bool>,
+    }
 
     #[glib::object_subclass]
     impl ObjectSubclass for Frame {
@@ -58,8 +62,21 @@ mod frame {
         }
 
         fn size_allocate(&self, width: i32, height: i32, baseline: i32) {
-            if let Some(child) = self.obj().first_child() {
+            let child = self.obj().first_child();
+            if let Some(child) = child.filter(|child| child.should_layout()) {
                 child.allocate(width, height, baseline, None);
+            }
+        }
+
+        /// A view that is veiled has to draw, or its page would not paint. Nobody sees it.
+        fn snapshot(&self, snapshot: &gtk4::Snapshot) {
+            let Some(child) = self.obj().first_child() else {
+                return;
+            };
+            if self.is_veiled.get() {
+                self.obj().snapshot_child(&child, &gtk4::Snapshot::new());
+            } else {
+                self.obj().snapshot_child(&child, snapshot);
             }
         }
     }
@@ -80,6 +97,8 @@ pub struct View {
     page: OnceCell<Weak<Page>>,
     shown: RefCell<Option<Rc<Shown>>>,
     begun: Instant,
+    /// The window has been drawn since somebody has asked for it last.
+    is_drawn: Rc<Cell<bool>>,
 }
 
 /// A view of WebKit with a process of its own, for one thing that the application gives and
@@ -92,8 +111,6 @@ struct Shown {
     inside: gio::ListModel,
     /// It was told to load something.
     is_begun: Cell<bool>,
-    /// A load has just failed, of which WebKit says next that it is finished.
-    has_failed: Cell<bool>,
     /// Where the page may not go, which it is not known yet whether to tell.
     refused: RefCell<Option<String>>,
     /// Closes the dialog in which the user chooses a file for the page.
@@ -136,6 +153,8 @@ impl View {
             // Else a page can take the whole screen.
             .enable_fullscreen(false)
             .enable_developer_extras(false)
+            // No page that was kept comes back: back and forward are made by the library.
+            .enable_page_cache(false)
             .build();
         Ok(View {
             frame: glib::Object::new(),
@@ -146,6 +165,7 @@ impl View {
             page: OnceCell::new(),
             shown: RefCell::default(),
             begun: Instant::now(),
+            is_drawn: Rc::default(),
         })
     }
 
@@ -168,7 +188,7 @@ impl View {
         let all = gtk4::EventControllerLegacy::new();
         all.set_propagation_phase(gtk4::PropagationPhase::Capture);
         let of = page.clone();
-        all.connect_event(move |_, event| {
+        all.connect_event(move |all, event| {
             use gtk4::gdk::EventType::{ButtonPress, DropStart, KeyPress, TouchBegin};
             let kind = event.event_type();
             if matches!(kind, ButtonPress | DropStart | KeyPress | TouchBegin)
@@ -176,6 +196,13 @@ impl View {
                 && let Some((page, _)) = page.view().current()
             {
                 page.used();
+                // The view gets it once it is shown.
+                if kind == ButtonPress
+                    && !page.is_shown()
+                    && let Some(frame) = all.widget()
+                {
+                    frame.grab_focus();
+                }
             }
             glib::Propagation::Proceed
         });
@@ -234,7 +261,7 @@ impl View {
 
     /// A new view of WebKit in place of the one before.
     fn begin(&self) -> Rc<Shown> {
-        let has_focus = self.frame.focus_child().is_some();
+        self.hide();
         if let Some(before) = self.shown.take() {
             before.end();
         }
@@ -245,6 +272,9 @@ impl View {
             .user_content_manager(&contents)
             .settings(&self.settings)
             .build();
+        // Nobody sees it before `reveal`.
+        web.set_visible(false);
+        web.set_is_muted(true);
         web.set_parent(&self.frame);
         let page = self.page.get().cloned().unwrap_or_default();
         let shown = Rc::new(Shown {
@@ -253,15 +283,11 @@ impl View {
             web,
             contents,
             is_begun: Cell::default(),
-            has_failed: Cell::default(),
             refused: RefCell::default(),
             dialog: RefCell::default(),
         });
         self.shown.replace(Some(Rc::clone(&shown)));
         shown.connect();
-        if has_focus {
-            shown.web.grab_focus();
-        }
         shown
     }
 
@@ -296,6 +322,75 @@ impl View {
         }
     }
 
+    /// Asks the page something in the same world: a function of JavaScript, whose result only
+    /// this gets.
+    pub fn ask(&self, script: &str, then: Then) {
+        if let Some(shown) = &*self.shown.borrow() {
+            let from = Rc::clone(&shown.from);
+            let nothing = None::<&gio::Cancellable>;
+            let done = move |answer: Result<webkit6::javascriptcore::Value, glib::Error>| {
+                let answer = answer.ok().filter(|answer| answer.is_string());
+                if let Some(page) = from.now() {
+                    then(&page, answer.map(|answer| answer.to_str().into()));
+                }
+            };
+            let web = &shown.web;
+            web.call_async_javascript_function(script, None, Some(WORLD), None, nothing, done);
+        }
+    }
+
+    /// Hides the view of WebKit at once, and takes all input from it. All that it paints comes
+    /// through this widget, so nothing of it is seen from here on.
+    pub fn hide(&self) {
+        // The focus stays here meanwhile, where nobody takes a key.
+        let has_focus = self.frame.focus_child().is_some() || self.frame.has_focus();
+        self.frame.set_focusable(true);
+        if has_focus {
+            self.frame.grab_focus();
+        }
+        if let Some(shown) = &*self.shown.borrow() {
+            shown.web.set_visible(false);
+            shown.web.set_is_muted(true);
+        }
+        self.frame.imp().is_veiled.set(false);
+    }
+
+    /// Has the view paint, while nobody sees it, and keep away from all input.
+    pub fn veil(&self) {
+        if let Some(shown) = &*self.shown.borrow() {
+            self.frame.imp().is_veiled.set(true);
+            shown.takes_input(false);
+            shown.web.set_visible(true);
+            self.is_drawn();
+        }
+    }
+
+    /// Shows the view. Only `Page::reveal` calls this.
+    pub fn reveal(&self) {
+        let Some(shown) = self.shown.borrow().clone() else {
+            return;
+        };
+        let has_focus = self.frame.has_focus();
+        self.frame.imp().is_veiled.set(false);
+        shown.takes_input(true);
+        shown.web.set_is_muted(false);
+        self.frame.queue_draw();
+        if has_focus {
+            shown.web.grab_focus();
+        }
+        self.frame.set_focusable(false);
+    }
+
+    /// Whether the window was drawn since this was asked last.
+    pub fn is_drawn(&self) -> bool {
+        let is_drawn = Rc::clone(&self.is_drawn);
+        self.frame.add_tick_callback(move |_, _| {
+            is_drawn.set(true);
+            glib::ControlFlow::Break
+        });
+        self.is_drawn.take() && self.frame.is_mapped()
+    }
+
     /// A time that only goes on.
     pub fn now(&self) -> Duration {
         self.begun.elapsed()
@@ -303,7 +398,16 @@ impl View {
 
     pub fn later(&self, after: Duration, run: impl FnOnce() + 'static) {
         match after.is_zero() {
-            true => glib::idle_add_local_once(run),
+            // Before the messages of WebKit, so no page can hold it up.
+            true => {
+                let run = Cell::new(Some(run));
+                glib::idle_add_local_full(glib::Priority::DEFAULT, move || {
+                    if let Some(run) = run.take() {
+                        run();
+                    }
+                    glib::ControlFlow::Break
+                })
+            }
             false => glib::timeout_add_local_once(after, run),
         };
     }
@@ -318,6 +422,14 @@ impl Drop for View {
 }
 
 impl Shown {
+    /// Whether the user, or a screen reader, reaches the view.
+    fn takes_input(&self, may: bool) {
+        self.web.set_can_target(may);
+        self.web.set_can_focus(may);
+        let hidden = gtk4::accessible::State::Hidden(!may);
+        self.web.update_state(&[hidden]);
+    }
+
     fn connect(&self) {
         self.connect_messages();
         self.connect_loading();
@@ -358,34 +470,22 @@ impl Shown {
         // The page has no such function, nor has any frame inside it.
         self.contents
             .register_script_message_handler(WORLD, Some(WORLD));
-        let (frames, start) = (
-            UserContentInjectedFrames::TopFrame,
-            UserScriptInjectionTime::Start,
-        );
-        let first = UserScript::for_world(WHERE, frames, start, WORLD, &[], &[]);
-        self.contents.add_script(&first);
     }
 
     fn connect_loading(&self) {
         let from = Rc::clone(&self.from);
-        self.web.connect_load_changed(move |web, event| {
+        self.web.connect_load_changed(move |_, event| {
             let Some((page, shown)) = current(&from) else {
                 return;
             };
             match event {
                 LoadEvent::Started => {
                     shown.refused.take();
-                    shown.has_failed.set(false);
                     page.goes();
                 }
                 // Only of the server, and only for the page itself.
                 LoadEvent::Redirected => page.redirected(),
-                LoadEvent::Committed => {
-                    // The address of the view may be the next one to which the page wants.
-                    let now = web.main_resource().and_then(|page| page.uri());
-                    page.arrived(&now.or_else(|| web.uri()).unwrap_or_default());
-                }
-                LoadEvent::Finished if !shown.has_failed.take() => page.finished(),
+                LoadEvent::Committed => page.arrived(),
                 _ => {}
             }
         });
@@ -404,7 +504,6 @@ impl Shown {
         let from = Rc::clone(&self.from);
         self.web.connect_load_failed(move |_, _, _, error| {
             if let Some((page, shown)) = current(&from) {
-                shown.has_failed.set(true);
                 page.stays();
                 shown.failed(&page, error);
             }
@@ -465,6 +564,16 @@ impl Shown {
             true
         });
         self.web.connect_enter_fullscreen(|_| true);
+        // Without a name and a password, so the page of the server for that comes, as on
+        // macOS. The dialog of WebKit would lie over the page before.
+        self.web.connect_authenticate(|_, request| {
+            request.authenticate(None);
+            true
+        });
+        // A page that nobody sees shows no dialog, which would hold up its answer.
+        let from = Rc::clone(&self.from);
+        self.web
+            .connect_script_dialog(move |_, _| from.now().is_none_or(|page| !page.is_shown()));
         self.web.connect_print(|_, _| true);
         self.web.connect_context_menu(|_, menu, _| {
             leave_out(menu);
@@ -481,14 +590,23 @@ impl Shown {
         let address = action.request().and_then(|request| request.uri());
         let address = address.unwrap_or_default();
         let kind = action.navigation_type();
+        let place = match kind == NavigationType::BackForward && self.is_of_frame(&address) {
+            true => Place::Frame,
+            false => Place::Unknown,
+        };
         let way = match kind {
             NavigationType::BackForward => Way::History,
             NavigationType::Reload => Way::Again,
             _ => Way::New,
         };
-        let may = page.allows(&address, way, Place::Unknown);
+        let may = page.allows(&address, way, place);
         if !may {
-            if action.is_user_gesture() || kind == NavigationType::LinkClicked {
+            if way == Way::History {
+                page.steps(&address);
+            } else if page.is_coming()
+                || action.is_user_gesture()
+                || kind == NavigationType::LinkClicked
+            {
                 page.refused(&address);
             } else {
                 // If it is the page and no frame, it fails now.
@@ -498,7 +616,16 @@ impl Shown {
         may
     }
 
-    /// Whether an answer is shown.
+    /// Whether a frame goes back or forward, which WebKit does not say. If it is the page,
+    /// this is already the address of the entry at which the list is.
+    fn is_of_frame(&self, address: &str) -> bool {
+        let list = self.web.back_forward_list();
+        let now = list.and_then(|list| list.current_item());
+        now.and_then(|now| now.uri())
+            .is_some_and(|now| now != address)
+    }
+
+    /// Whether an answer is shown. For the page itself this is where it gets its permission.
     fn takes(&self, page: &Now, decision: &PolicyDecision) -> bool {
         let Some(decision) = decision.downcast_ref::<ResponsePolicyDecision>() else {
             return false;
@@ -508,11 +635,7 @@ impl Shown {
         };
         let address = response.uri().unwrap_or_default();
         let is_page = decision.is_main_frame_main_resource();
-        let place = if is_page { Place::Page } else { Place::Frame };
-        if !page.allows(&address, Way::History, place) {
-            if is_page {
-                page.refused(&address);
-            }
+        if !is_page && !page.allows(&address, Way::New, Place::Frame) {
             return false;
         }
         let headers = response.http_headers();
@@ -525,7 +648,7 @@ impl Shown {
         if is_file && is_page {
             page.is_file(&address);
         }
-        !is_file
+        !is_file && (!is_page || page.permits(&address))
     }
 
     /// Has the user choose a file. The dialog of WebKit would stay when the page has gone.

@@ -93,20 +93,26 @@ tests! {
 
 /// A view in a window, and what it has told.
 struct Shown {
-    browser: Browser,
+    browser: Rc<Browser>,
     widget: Widget,
     desk: Desk,
     told: Rc<RefCell<Vec<String>>>,
 }
 
-fn made() -> (Browser, Rc<RefCell<Vec<String>>>) {
-    let browser = Browser::new().unwrap();
+fn made() -> (Rc<Browser>, Rc<RefCell<Vec<String>>>) {
+    let browser = Rc::new(Browser::new().unwrap());
     let told: Rc<RefCell<Vec<String>>> = Rc::default();
     let log = |name: &'static str| {
         let told = Rc::clone(&told);
         Box::new(move |text: String| told.borrow_mut().push(format!("{name} {text}")))
     };
-    browser.on_address(log("address")).unwrap();
+    // As a binding does: the handler, and then that it has handled the event.
+    let (tell, library) = (log("address"), Rc::downgrade(&browser));
+    let hear = move |address| {
+        tell(address);
+        library.upgrade().unwrap().address_heard().unwrap();
+    };
+    browser.on_address(Box::new(hear)).unwrap();
     browser.on_title(log("title")).unwrap();
     browser.on_error(log("error")).unwrap();
     browser.on_new_window(log("window")).unwrap();

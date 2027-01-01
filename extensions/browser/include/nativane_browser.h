@@ -90,6 +90,11 @@ NATIVANE_BROWSER_API int32_t nativane_browser_browser_set_html(
 NATIVANE_BROWSER_API int32_t nativane_browser_browser_on_address(
         nativane_browser_browser *self, nativane_browser_string_fn function, void *user_data);
 
+/* Called once for each event that on_address has told, in their order, when the
+ * application has handled it. */
+NATIVANE_BROWSER_API int32_t nativane_browser_browser_address_heard(
+        nativane_browser_browser *self);
+
 /* The page has another title.
  * title: The title, which may be empty. */
 NATIVANE_BROWSER_API int32_t nativane_browser_browser_on_title(
