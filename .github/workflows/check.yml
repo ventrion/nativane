@@ -42,6 +42,11 @@ jobs:
           rustup default 1.98
       # It installs the versions of Python and the tools for the binding.
       - run: pipx install uv==0.12.9
+      # For the binding for TypeScript. Its headers come with it, except on Windows.
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          package-manager-cache: false
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
@@ -213,6 +218,11 @@ jobs:
           rustup default 1.98
       # It installs the versions of Python. Visual Studio, CMake, Go and MinGW are there.
       - run: pipx install uv==0.12.9
+      # For the binding for TypeScript. Its headers come with it, except on Windows.
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          package-manager-cache: false
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
@@ -255,6 +265,11 @@ jobs:
         run: |
           scripts/binding-tests.sh go headless
           scripts/binding-tests.sh go win32
+      - name: Test the binding for TypeScript
+        if: "!cancelled()"
+        run: |
+          scripts/binding-tests.sh typescript headless
+          scripts/binding-tests.sh typescript win32
       # As scripts/reference-setup.sh does it on Linux.
       - name: Follow the steps of the skill
         if: "!cancelled()"
@@ -301,6 +316,11 @@ jobs:
           cache: false
       # It installs a Python. CMake is there.
       - run: pipx install uv==0.12.9
+      # For the binding for TypeScript. Its headers come with it, except on Windows.
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          package-manager-cache: false
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
