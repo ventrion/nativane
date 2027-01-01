@@ -743,8 +743,9 @@ node_files() {
     if [[ ! -f $directory/uv.h ]]; then
         rm -rf "$directory" "$directory.new"
         mkdir -p "$directory.new"
-        node scripts/windows/node-files.mjs "$directory.new" >&2
-        tar -xzf "$directory.new/headers.tar.gz" -C "$directory.new" --strip-components=3
+        node scripts/windows/node-files.mjs "$directory.new" >&2 || return 1
+        # From within, as `tar` takes the `D:` of a path for a computer.
+        (cd "$directory.new" && tar -xzf headers.tar.gz --strip-components=3) || return 1
         mv "$directory.new" "$directory"
     fi
     echo "$directory"
@@ -752,7 +753,7 @@ node_files() {
 
 test_typescript() {
     local files=$root/bindings/typescript addon=$out/nativane.node flags=() tests=() headers
-    headers=$(node_files)
+    headers=$(node_files) || return 1
     cd "$files"
     npm ci --no-audit --no-fund
     local sources=(native/calls.c native/loop.c native/nested.c native/generated.c)
