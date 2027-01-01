@@ -400,9 +400,6 @@ gtk_lane_gtk() {
     # Here, as these tests wait nearly all of their time and are soon done. With the
     # race detector, which also checks the use of pointers.
     step go-binding-race scripts/binding-tests.sh go gtk race
-    # One after the other, as both install the same packages of npm.
-    step typescript-binding scripts/binding-tests.sh typescript gtk
-    step typescript-binding-address scripts/binding-tests.sh typescript gtk address
 }
 
 gtk_lane_rust() {
@@ -433,6 +430,9 @@ gtk_lane_rust() {
     step bindings timeout --kill-after=10 120 \
         cargo test --locked -p nativane-conformance --test bindings
     step bindings-ran some_tests_ran "$logs/gtk/bindings.log"
+    # Here, as this lane ends first. One after the other, as both install the same packages of npm.
+    step typescript-binding scripts/binding-tests.sh typescript gtk
+    step typescript-binding-address scripts/binding-tests.sh typescript gtk address
 }
 
 # Each binding: its tests, its examples and the suite for bindings.
