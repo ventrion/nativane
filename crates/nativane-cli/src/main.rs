@@ -20,6 +20,7 @@ use std::path::PathBuf;
 use std::process::ExitCode;
 
 use clap::{Parser, Subcommand};
+use nativane_inspect::protocol::Button;
 
 /// `issues` has found some.
 const ISSUES_FOUND: u8 = 1;
@@ -58,6 +59,21 @@ out keeps what there is. In a web page the page decides, so it is refused there.
 Examples:
   nativane resize main 400x600               narrow and tall
   nativane resize main 1200x                 wider, as high as before";
+
+const INPUT_HELP: &str = "\
+The widget gets this as from a user, but only within the application: the real
+pointer does not move, and nothing stays pressed. Keys need the focus in the
+host, which `focus` or a press gives. Not every backend can; `tree --json` has
+`host_input` among its capabilities then.
+
+Examples:
+  nativane press level 92,12                 at this place of the host
+  nativane press stars 4 --double            in the middle of the part `4`
+  nativane drag level 10,12 92,12            more places make a way with corners
+  nativane drag level 10,12 -- -5,12         a place that starts with `-`
+  nativane wheel level 92,12 -3              three notches up
+  nativane key level Right Right Shift+End
+  nativane type level 12.5";
 
 const SCREENSHOT_HELP: &str = "\
 Examples:
@@ -104,7 +120,8 @@ enum Command {
     },
     /// The defects the application finds in itself; exit code 1 if there are any
     Issues,
-    /// Click a control or a part of the widget in a NativeHost, or answer a Message
+    /// Click a control, or answer a Message; for a part of a NativeHost it asks the application,
+    /// and `press` tests the widget itself
     Click {
         target: String,
         /// Of a NativeHost the name of a part; of a Message `confirm`, `reject` or `cancel`
@@ -145,6 +162,59 @@ enum Command {
         #[arg(value_name = "WIDTH>x<HEIGHT", value_parser = size)]
         size: String,
     },
+    /// Move the pointer over the widget in a NativeHost, where it stays
+    #[command(after_help = INPUT_HELP)]
+    Hover {
+        target: String,
+        /// `x,y` from the top left corner of the host, or the name of a part
+        place: String,
+    },
+    /// Press and release a button of the pointer in a NativeHost, as a user does
+    #[command(after_help = INPUT_HELP)]
+    Press {
+        target: String,
+        /// `x,y` from the top left corner of the host, or the name of a part
+        place: String,
+        #[command(flatten)]
+        held: Held,
+        /// A double click
+        #[arg(long)]
+        double: bool,
+    },
+    /// Press a button in a NativeHost, move to the other places and release it
+    #[command(after_help = INPUT_HELP)]
+    Drag {
+        target: String,
+        /// Two or more; only the first one has to be in the host
+        #[arg(required = true, num_args = 2.., value_name = "PLACE")]
+        places: Vec<String>,
+        #[command(flatten)]
+        held: Held,
+    },
+    /// Turn the wheel over the widget in a NativeHost
+    #[command(after_help = INPUT_HELP)]
+    Wheel {
+        target: String,
+        /// `x,y` from the top left corner of the host, or the name of a part
+        place: String,
+        /// How far, down; below 0 up
+        #[arg(allow_hyphen_values = true)]
+        notches: String,
+    },
+    /// Press keys while the focus is in a NativeHost, such as `Right` or `Shift+End`
+    #[command(after_help = INPUT_HELP)]
+    Key {
+        target: String,
+        #[arg(required = true, value_name = "KEY")]
+        keys: Vec<String>,
+    },
+    /// Type a text while the focus is in a NativeHost
+    #[command(after_help = INPUT_HELP)]
+    Type {
+        target: String,
+        #[arg(allow_hyphen_values = true)]
+        text: String,
+    },
     /// A PNG picture of a node, or of the only window
     #[command(after_help = SCREENSHOT_HELP)]
     Screenshot {
@@ -165,6 +235,17 @@ enum Command {
     /// Serve the inspection as tools of the Model Context Protocol, over stdio
     #[command(after_help = MCP_HELP)]
     Mcp,
+}
+
+/// What is held while the pointer does something.
+#[derive(Debug, Default, clap::Args)]
+struct Held {
+    /// Keys to hold meanwhile: `Shift`, `Ctrl` or `Alt`, joined with `+`
+    #[arg(long, value_name = "KEYS")]
+    with: Option<String>,
+    /// The button of the pointer
+    #[arg(long, value_name = "BUTTON", value_parser = button)]
+    button: Option<Button>,
 }
 
 /// Who reads what is said: a person or an agent at a shell, or a model that
@@ -225,6 +306,14 @@ impl Failure {
             code: FAILED,
             message: message.into(),
         }
+    }
+}
+
+fn button(value: &str) -> Result<Button, &'static str> {
+    match value {
+        "left" => Ok(Button::Left),
+        "right" => Ok(Button::Right),
+        _ => Err("a button is `left` or `right`"),
     }
 }
 

@@ -10,7 +10,8 @@ expression: "json(&ui, \"tree\", \"{}\")"
     "capabilities": [
       "multiple_windows",
       "menus",
-      "file_dialogs"
+      "file_dialogs",
+      "host_input"
     ],
     "roots": [
       {

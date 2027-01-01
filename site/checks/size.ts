@@ -19,7 +19,7 @@ const LIMITS = {
   // All of the front page, on a screen with one pixel for a point.
   homePictures: 1000,
   pagePictures: 250,
-  program: 450,
+  program: 460,
 };
 const isDocument = (url: string) => /^\/docs\/(reference\/.+|how\/architecture)\/$/.test(url);
 

@@ -53,6 +53,36 @@
           "description": "Change the size of the content area of a window, like dragging its\nborder.",
           "type": "string",
           "const": "resize"
+        },
+        {
+          "description": "Move the pointer over the widget in a NativeHost, where it stays. This and the\nfollowing ones give the widget what a user would, and call no handler themselves.",
+          "type": "string",
+          "const": "hover"
+        },
+        {
+          "description": "Press and release a button of the pointer in the widget in a NativeHost. `click` with a\npart asks the application instead, and not the widget.",
+          "type": "string",
+          "const": "press"
+        },
+        {
+          "description": "Press a button in the widget in a NativeHost, move and release it.",
+          "type": "string",
+          "const": "drag"
+        },
+        {
+          "description": "Turn the wheel over the widget in a NativeHost.",
+          "type": "string",
+          "const": "wheel"
+        },
+        {
+          "description": "Press keys, one after the other, while the focus is in a NativeHost.",
+          "type": "string",
+          "const": "key"
+        },
+        {
+          "description": "Type a text, while the focus is in a NativeHost.",
+          "type": "string",
+          "const": "type"
         }
       ]
     },
@@ -64,12 +94,30 @@
           "description": "What to do.",
           "$ref": "#/$defs/ActionKind"
         },
+        "button": {
+          "description": "For `press` and `drag`, the button of the pointer. Left out, it is the left one.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Button"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "double": {
+          "description": "For `press`: whether it is a double click.",
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
         "target": {
           "description": "The id or the path of a node.",
           "type": "string"
         },
         "value": {
-          "description": "The new value for `set_value`, the size for `resize`: `400x300`,\n`400x` (keeps the height) or `x300` (keeps the width). `scroll_to` may have\none for a Table or a List: the key of the record to scroll to. For a Message,\n`click` needs the button: `confirm`, `reject` or `cancel`. No other action takes one.\nFor an OpenDialog, `set_value` takes the full path that the user is to have chosen, or\na list of them, and for a SaveDialog one path. Whether it exists is not checked.",
+          "description": "The new value for `set_value`, the size for `resize`: `400x300`,\n`400x` (keeps the height) or `x300` (keeps the width). `scroll_to` may have\none for a Table or a List: the key of the record to scroll to. For a Message,\n`click` needs the button: `confirm`, `reject` or `cancel`. No other action takes one.\nFor an OpenDialog, `set_value` takes the full path that the user is to have chosen, or\na list of them, and for a SaveDialog one path. Whether it exists is not checked.\n\nThe actions for the widget in a NativeHost need one. A place is `x,y` in logical pixels\nfrom the top left corner of the host, or the name of a part, whose middle it is then:\n`hover` and `press` take one place, `drag` a list of two or more, and `wheel` a list of a\nplace and the notches to turn, such as `3`, or `-3` for up. `key` takes a key or a list\nof them, such as `Right` or `Ctrl+Shift+End`, and `type` the text.",
           "anyOf": [
             {
               "$ref": "#/$defs/Argument"
@@ -77,6 +125,13 @@
             {
               "type": "null"
             }
+          ]
+        },
+        "with": {
+          "description": "For `press` and `drag`, the keys that are held: `Shift`, `Ctrl` or `Alt`, joined with\n`+`.",
+          "type": [
+            "string",
+            "null"
           ]
         }
       },
@@ -110,7 +165,13 @@
           "action": {
             "enum": [
               "set_value",
-              "resize"
+              "resize",
+              "hover",
+              "press",
+              "drag",
+              "wheel",
+              "key",
+              "type"
             ]
           }
         },
@@ -194,6 +255,21 @@
         }
       ]
     },
+    "Button": {
+      "description": "A button of the pointer.",
+      "oneOf": [
+        {
+          "description": "The left one.",
+          "type": "string",
+          "const": "left"
+        },
+        {
+          "description": "The right one.",
+          "type": "string",
+          "const": "right"
+        }
+      ]
+    },
     "Error": {
       "description": "Why a request did not succeed.",
       "type": "object",
@@ -228,6 +304,15 @@
       "description": "Details of an error for a program.",
       "type": "object",
       "properties": {
+        "done": {
+          "description": "With input for a NativeHost that was refused on the way: how many of the keys, notches,\nclicks or places the widget has got before. Who asks again should leave them out. 0 if\nthe pointer has only moved there. Left out if it has got nothing.",
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint32",
+          "minimum": 0
+        },
         "paths": {
           "description": "The nodes the target fits, with code -32002.",
           "type": "array",
@@ -1009,7 +1094,7 @@
           "const": "hidden"
         },
         {
-          "description": "A Dialog, a Message or a dialog for files is in front of the window of the node, and\nhas to be closed or answered first.",
+          "description": "A Dialog, a Message or a dialog for files is in front of the window of the node, and\nhas to be closed or answered first. For input to a NativeHost also: something else is on\ntop of it at the place.",
           "type": "string",
           "const": "covered"
         },

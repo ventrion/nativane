@@ -38,6 +38,69 @@ pub(super) fn run(cli: &Cli) -> Result<Done, Failure> {
         Command::ScrollTo { target, key: None } => act(cli, target, ActionKind::ScrollTo),
         Command::Close { target } => act(cli, target, ActionKind::Close),
         Command::Resize { target, size } => resize(cli, target, size),
+        Command::Hover { target, place } => {
+            let value = Argument::String(place.clone());
+            input(
+                cli,
+                ActionParams::new(target, ActionKind::Hover, Some(value)),
+            )
+        }
+        Command::Press {
+            target,
+            place,
+            held,
+            double,
+        } => {
+            let value = Argument::String(place.clone());
+            let press = ActionParams::new(target, ActionKind::Press, Some(value));
+            input(
+                cli,
+                ActionParams {
+                    with: held.with.clone(),
+                    button: held.button,
+                    double: double.then_some(true),
+                    ..press
+                },
+            )
+        }
+        Command::Drag {
+            target,
+            places,
+            held,
+        } => {
+            let value = Argument::Strings(places.clone());
+            let drag = ActionParams::new(target, ActionKind::Drag, Some(value));
+            input(
+                cli,
+                ActionParams {
+                    with: held.with.clone(),
+                    button: held.button,
+                    ..drag
+                },
+            )
+        }
+        Command::Wheel {
+            target,
+            place,
+            notches,
+        } => {
+            let value = Argument::Strings(vec![place.clone(), notches.clone()]);
+            input(
+                cli,
+                ActionParams::new(target, ActionKind::Wheel, Some(value)),
+            )
+        }
+        Command::Key { target, keys } => {
+            let value = Argument::Strings(keys.clone());
+            input(cli, ActionParams::new(target, ActionKind::Key, Some(value)))
+        }
+        Command::Type { target, text } => {
+            let value = Argument::String(text.clone());
+            input(
+                cli,
+                ActionParams::new(target, ActionKind::Type, Some(value)),
+            )
+        }
         Command::Screenshot {
             target,
             output,
@@ -194,6 +257,11 @@ fn act(cli: &Cli, target: &str, action: ActionKind) -> Result<Done, Failure> {
     Ok(done)
 }
 
+/// The pointer or keys for the widget in a NativeHost.
+fn input(cli: &Cli, params: ActionParams) -> Result<Done, Failure> {
+    Ok(send(cli, &mut connect(cli)?, params)?.0)
+}
+
 /// `part` is that of a NativeHost, or a button of a Message.
 fn click(cli: &Cli, target: &str, part: Option<&str>) -> Result<Done, Failure> {
     let value = part.map(|part| Argument::String(part.into()));
@@ -311,12 +379,26 @@ fn perform(
     action: ActionKind,
     value: Option<Argument>,
 ) -> Result<(Done, Option<Node>), Failure> {
-    let params = ActionParams {
-        target: target.into(),
-        action,
-        value,
-    };
-    let reply = call(cli.front, client, Call::Action(params))?;
+    send(cli, client, ActionParams::new(target, action, value))
+}
+
+fn send(
+    cli: &Cli,
+    client: &mut Client,
+    params: ActionParams,
+) -> Result<(Done, Option<Node>), Failure> {
+    let target = &*params.target.clone();
+    let name = params.action.name();
+    let reply = client.call(Call::Action(params)).map_err(|error| {
+        // Which of several commands has ended the application is the first question.
+        let is_lost = matches!(error, ClientError::Connection(_));
+        let mut failure = failure(cli.front, error);
+        if is_lost {
+            let target = text::target_argument(cli.front, target);
+            failure.message = format!("{name} on {target}: {}", failure.message);
+        }
+        failure
+    })?;
     let result: ActionResult = read(cli.front, &reply)?;
     let mut done = match &result.node {
         _ if cli.json => json(&reply),

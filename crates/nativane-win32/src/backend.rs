@@ -18,9 +18,9 @@ use std::thread::JoinHandle;
 
 use nativane_core::{
     Action, ActionError, Answer, Application, Backend, BackendError, BackendInfo, Capability,
-    CaptureError, CopyRequest, EnumValue, Image, ImageFileError, InputEvent, InputSink, Insets,
-    LayoutMode, MeasureRequest, NodeId, Observed, Op, PasteRequest, Pictures, PropertyId, Rect,
-    Size, SliderMove, Strings, TextStyle, TurnError, Value, WidgetKind,
+    CaptureError, CopyRequest, EnumValue, Image, ImageFileError, InputEvent, InputRequest,
+    InputSink, Insets, LayoutMode, MeasureRequest, NodeId, Observed, Op, PasteRequest, Pictures,
+    PropertyId, Rect, Size, SliderMove, Strings, TextStyle, TurnError, Value, WidgetKind,
 };
 use windows::Win32::Foundation::HWND;
 use windows::Win32::UI::WindowsAndMessaging::{
@@ -2665,6 +2665,12 @@ impl Backend for Win32Backend {
         let result = self.0.act(node, action);
         self.0.is_acting.set(false);
         result
+    }
+
+    fn input(&mut self, _: NodeId, request: InputRequest) {
+        let reason = "the backend for Windows has no pointer and no keys for a NativeHost yet; they \
+                      come with a later version";
+        request.answer(Err(ActionError::NotPossible(reason.into())));
     }
 
     fn copy_text(&mut self, request: CopyRequest) {

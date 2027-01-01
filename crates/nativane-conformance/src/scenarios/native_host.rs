@@ -38,6 +38,28 @@ pub const TOLD_HOST: Scenario = Scenario {
     check: check_told,
 };
 
+/// The pointer and keys for a widget: what every backend that has them refuses. That a widget
+/// gets them is in the tests of each backend, as the widgets differ.
+pub const INPUT_FOR_HOST: Scenario = Scenario {
+    name: "input_for_host",
+    needs: &[Capability::HostInput],
+    build: build_told,
+    check: check_input,
+};
+
+fn check_input(ui: &mut Driver) {
+    for (action, value) in [
+        (ActionKind::Hover, "1"),
+        (ActionKind::Press, "5,5"),
+        (ActionKind::Key, "Right"),
+        (ActionKind::Type, "3"),
+    ] {
+        // Nothing is in this host, and the application is not asked instead.
+        ui.refuse_input("rating", action, value, Refusal::Unsupported);
+    }
+    ui.expect("rating", PropertyId::HostedValue, "1");
+}
+
 /// A rating from 1 to 3 without its widget.
 fn build_told(ui: Ui) {
     let log = Log::new(ui);
