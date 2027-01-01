@@ -46,5 +46,8 @@ export const GET: APIRoute = async () => {
   for (const record of data.records) {
     add([record.name], `${record.name}, a method of records`, `/docs/controls/#record-${record.name}`);
   }
+  add(['canvas', 'Canvas', 'chart', 'diagram', 'nativane-canvas'], 'The canvas', '/docs/canvas/');
+  add(['extension', 'extensions'], 'Write an extension', '/docs/extensions/');
+  add(['embed', 'embedding', 'start', 'widget'], 'Put Nativane into an application that you have', '/docs/guides/embedding/');
   return new Response(JSON.stringify(entries));
 };

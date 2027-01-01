@@ -3,6 +3,7 @@ package main
 
 import nativane "github.com/ventrion/nativane/bindings/go"
 
+// snippet: page
 func appearance(ui nativane.UI) nativane.Window {
 	name := nativane.NewState(ui, "Default")
 	saved := nativane.NewState(ui, "Not saved yet")
@@ -21,3 +22,5 @@ func appearance(ui nativane.UI) nativane.Window {
 		),
 	)
 }
+
+// end: page

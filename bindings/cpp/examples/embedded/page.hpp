@@ -5,6 +5,7 @@
 
 #include <string>
 
+// snippet: page
 inline nativane::window appearance(nativane::ui ui)
 {
     using enum nativane::align;
@@ -24,3 +25,4 @@ inline nativane::window appearance(nativane::ui ui)
                     [=] { saved.set("Saved as " + name.get()); }),
                 ui.label().id("saved").text(saved)})}));
 }
+// end: page

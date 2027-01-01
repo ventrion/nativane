@@ -9,7 +9,11 @@
 //! `end: NAME`. Code of these languages is nowhere else in a guide.
 //!
 //! With `<!-- code from first -->` or `<!-- code: NAME from first -->` the code
-//! is that of a second program, `guide_<name>_first`. Between `<!-- file: NAME
+//! is that of a second program, `guide_<name>_first`. With `<!-- code: NAME of
+//! PATH PATH PATH PATH -->` the code is that of four files of the repository,
+//! one for each language in the order above, such as an example that the checks
+//! test already; a guide whose code comes from there has no program of its own.
+//! Between `<!-- file: NAME
 //! -->` and `<!-- end file -->` the generator puts the whole file
 //! `<name>/NAME`, such as a transcript of the command `nativane`, which the
 //! checks compare with what it prints.
@@ -80,12 +84,13 @@ const PLATFORMS: [Platform; 4] = [
 ];
 
 /// The guides in the order in which the contents list them.
-pub const ORDER: [&str; 8] = [
+pub const ORDER: [&str; 9] = [
     "form",
     "records",
     "list",
     "document",
     "thread",
+    "embedding",
     "own-control",
     "3d",
     "check",
@@ -147,8 +152,6 @@ pub fn fill(
             })
             .collect()
     };
-    let whole = programs("")?;
-
     let mut out = String::new();
     let mut lines = text.lines();
     let mut has_program = false;
@@ -198,6 +201,10 @@ pub fn fill(
             .strip_suffix("-->")
             .map(str::trim)
             .ok_or_else(unknown)?;
+        let (mark, of) = match mark.split_once(" of ") {
+            Some((mark, of)) => (mark.trim(), Some(of)),
+            None => (mark, None),
+        };
         let (mark, from) = match mark.split_once("from ") {
             Some((mark, from)) => (mark.trim(), Some(from)),
             None => (mark, None),
@@ -207,21 +214,19 @@ pub fn fill(
             named if named.starts_with(':') => Some(named[1..].trim()),
             _ => return Err(unknown()),
         };
-        has_program |= part.is_none() && from.is_none();
-        let other;
-        let programs = match from {
-            Some(from) => {
-                other = programs(&format!("_{from}"))?;
-                &other
-            }
-            None => &whole,
+        has_program |= of.is_some() || part.is_none() && from.is_none();
+        let programs = match (of, from) {
+            (Some(of), None) => files(path, of, read)?,
+            (None, Some(from)) => programs(&format!("_{from}"))?,
+            (None, None) => programs("")?,
+            (Some(_), Some(_)) => return Err(unknown()),
         };
 
         // What was there is replaced.
         if !lines.by_ref().any(|line| line == END) {
             return Err(error(path, format!("`{line}` has no `{END}`")));
         }
-        for ((language, _, _), (program, code)) in LANGUAGES.iter().zip(programs) {
+        for ((language, _, _), (program, code)) in LANGUAGES.iter().zip(&programs) {
             let code = snippet(code, part).ok_or_else(|| {
                 let part = part.unwrap_or_default();
                 error(
@@ -244,6 +249,36 @@ pub fn fill(
     }
     check_code(path, &out)?;
     Ok(out)
+}
+
+/// The files of a mark with `of`, one for each language.
+fn files(
+    path: &str,
+    of: &str,
+    read: &dyn Fn(&str) -> io::Result<String>,
+) -> Result<Vec<(String, String)>, GuideError> {
+    let files: Vec<&str> = of.split_whitespace().collect();
+    if files.len() != LANGUAGES.len() {
+        let message = format!("`of {of}` does not name one file for each language");
+        return Err(error(path, message));
+    }
+    LANGUAGES
+        .iter()
+        .zip(files)
+        .map(|((language, _, _), file)| {
+            let code =
+                read(file).map_err(|e| error(path, format!("it lacks {language}: {file}: {e}")))?;
+            Ok((file.to_owned(), code))
+        })
+        .collect()
+}
+
+/// The files of the repository that the marks of a guide with `of` name.
+pub fn sources(text: &str) -> impl Iterator<Item = &str> {
+    text.lines()
+        .filter_map(|line| line.strip_prefix(BEGIN)?.strip_suffix("-->"))
+        .filter_map(|mark| mark.split_once(" of "))
+        .flat_map(|(_, of)| of.split_whitespace())
 }
 
 /// The lines `part` of the files of each platform, `file` with the name of the
@@ -540,6 +575,28 @@ mod tests {
             .unwrap_err()
             .to_string();
         assert!(message.contains("has no `<!-- end file -->`"), "{message}");
+    }
+
+    #[test]
+    fn a_mark_takes_files_from_elsewhere_instead_of_a_program() {
+        let guide = "<!-- code: a of one.rs two.cpp three.py four.go -->\nold\n\
+                     <!-- end code -->\n";
+        let only = |path: &str| match path.contains("guide_") {
+            true => Err(io::ErrorKind::NotFound.into()),
+            false => program(path),
+        };
+        let filled = fill(PATH, guide, &only).unwrap();
+        assert!(!filled.contains("old"), "{filled}");
+        assert!(filled.contains("```python\nx in three.py\n```"), "{filled}");
+        assert_eq!(fill(PATH, &filled, &only).unwrap(), filled);
+        assert_eq!(
+            sources(guide).collect::<Vec<_>>(),
+            ["one.rs", "two.cpp", "three.py", "four.go"]
+        );
+
+        let short = guide.replace(" four.go", "");
+        let message = fill(PATH, &short, &only).unwrap_err().to_string();
+        assert!(message.contains("one file for each language"), "{message}");
     }
 
     #[test]
