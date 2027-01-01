@@ -3,7 +3,9 @@
 import { createMarkdownProcessor } from '@astrojs/markdown-remark';
 import { createCssVariablesTheme } from 'shiki';
 import languages from '../data/languages.json';
+import packages from '../data/packages.json';
 import platforms from '../data/platforms.json';
+import { isPlanned } from './packages.ts';
 import { resolve } from './routes.ts';
 
 type Node = {
@@ -54,11 +56,21 @@ function decisions(node: Node, parent: Node, index: number) {
   parent.children!.splice(index, 1, ...parts, text(node.value!.slice(end)));
 }
 
+/** The command for a package that is not published yet is a mark, as on the page "Start". */
+function planned(node: Node, parent: Node) {
+  const [text] = node.children ?? [];
+  if (node.tagName !== 'code' || parent.tagName === 'pre' || !isPlanned(text?.value ?? '', packages)) return;
+  node.tagName = 'span';
+  node.properties = { className: ['planned'] };
+  node.children = [{ type: 'text', value: 'Not published yet' }];
+}
+
 function rewrite() {
   return (tree: Node, file: { data: { astro?: { frontmatter?: Record<string, string> } } }) => {
     const { from, whole } = file.data.astro?.frontmatter ?? {};
     const tables: [Node, number][] = [];
     walk(tree, decisions);
+    walk(tree, planned);
     walk(tree, (node, parent, index) => {
       if (from && node.tagName === 'a' && typeof node.properties?.href === 'string') {
         node.properties.href = resolve(from, node.properties.href, whole);

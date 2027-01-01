@@ -44,7 +44,7 @@ The bar at the top has the search and the choice of the language. The list at th
 
 **Guides with code for each platform** have a choice of the platform at each such block, which is remembered as that of the language is. It begins with the platform of the reader. `target/site-pictures/guides/<guide>/<platform>-light.png` and `-dark.png` are the pictures of its program. They are taken by hand and kept with the others in `site-media`.
 
-**Packages.** `site/src/data/packages.json` has an entry for each language, and the page says "Not published yet" where `published` is `false`. The page and `/capabilities.json` follow that file.
+**Packages.** `site/src/data/packages.json` has an entry for each language, and the page says "Not published yet" where `published` is `false`. The page and `/capabilities.json` follow that file. In every other page that is made of a document, the command for such a package is the same mark, and the check fails if a page still tells somebody to install a package of ours that is not published: anybody could have registered its name.
 
 ### What the site needs of the repository
 
