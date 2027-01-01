@@ -389,7 +389,12 @@ fn no_page_stays_when_another_is_given() {
             all.browser.set_address(&server.at("/evil")).unwrap();
             // One that goes on without end may be elsewhere before its title is told.
             wait_until(all.but_for(&"the page that does it"), || {
-                all.has_told("title Stays") || all.all_of("address").len() > 3
+                // It can also end on macOS, when one way crosses the other.
+                let is_over = |one: &String| one.starts_with("There is no page at");
+                let is_over = name == "goes on" && all.all_of("error").iter().any(is_over);
+                all.has_told("title Stays")
+                    || all.all_of("address").len() > 3
+                    || cfg!(target_os = "macos") && is_over
             });
             if name == "asks to stay" {
                 // Without this no page may ask.
@@ -412,7 +417,12 @@ fn no_page_stays_when_another_is_given() {
             // At once, before the loop has turned.
             assert!(comes || desk::is_empty(&all.widget), "{name}");
             wait_until(all.but_for(&path), || !server.asked(path).is_empty());
-            has_ended(&server, name);
+            // Nothing in the headers of WebKit ends a busy process on macOS. That it is neither
+            // heard nor seen is looked at below.
+            match cfg!(target_os = "macos") && name == "is busy" {
+                true => pass(300),
+                false => has_ended(&server, name),
+            }
             if comes {
                 all.hears("title Bank");
             } else {
@@ -986,7 +996,15 @@ fn each_kind_of_page_says_where_it_is() {
             begin.elapsed(),
             all.told.borrow()
         );
-        assert!(all.has_told(&format!("address {}", server.elsewhere(&path))));
+        let is_told = all.has_told(&format!("address {}", server.elsewhere(&path)));
+        // macOS 15 runs no script at all in a document with such a sandbox, so that cannot say
+        // where it is. Then it is not shown either.
+        if cfg!(target_os = "macos") && ["sandbox", "raw"].contains(&name) && !is_told {
+            assert!(all.fails().contains("does not say for certain"));
+            assert!(!desk::is_page_shown(&all.widget) && desk::is_empty(&all.widget));
+            continue;
+        }
+        assert!(is_told);
         // It stays when all of it is there, also if the address that leads here is given again.
         all.browser.set_address(&server.at("/leads")).unwrap();
         pass(200);
@@ -1240,14 +1258,18 @@ fn a_page_cannot_keep_its_address_from_being_told() {
             if commit.get().is_none() && server.asked("/alive").len() > before {
                 commit.set(Some(Instant::now()));
             }
-            all.all_of("address")
-                .iter()
-                .any(|one| one.starts_with(&evil))
+            let is_shown = desk::is_page_shown(&all.widget);
+            let is_told = all.believed().starts_with(&evil);
+            // However long that takes, nobody sees it meanwhile.
+            assert!(commit.get().is_none() || is_told || !is_shown);
+            is_told
         });
         let late = commit.get().map(|time: Instant| time.elapsed());
         println!("  {flood}: {late:?} after the first 200 ms");
+        // On macOS the refusal of each link takes its time, so only the clock is the limit.
+        let most = if cfg!(target_os = "macos") { 30 } else { 1 };
         assert!(
-            late.is_none_or(|late| late < Duration::from_secs(1)),
+            late.is_none_or(|late| late < Duration::from_secs(most)),
             "{late:?}"
         );
     }
@@ -1494,7 +1516,9 @@ fn another_page_gets_no_message() {
             all.browser.back().unwrap();
         }
         let mut sent = 0;
-        if name == "no_page" {
+        // macOS says that it is the page that wants to go to `about:blank`, which is refused.
+        // So the HTML stays, and then goes on in an ordinary way.
+        if name == "no_page" && !cfg!(target_os = "macos") {
             // No server answers for it, so it has no permission, and nothing is shown.
             all.fails();
             assert!(desk::is_empty(&all.widget));

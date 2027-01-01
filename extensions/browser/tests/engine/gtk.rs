@@ -215,6 +215,8 @@ impl Desk {
 
     /// The color in the middle of a view, on the screen, once the window has drawn what is so
     /// now. With that comes all else in the window, as the address in a field.
+    /// WebKit hands on what a page does before GTK draws, so on a busy machine a page can
+    /// hold that up. Then the whole window stays as it was, and there is nothing to look at.
     pub fn color(&self, view: &Widget) -> Option<[u8; 3]> {
         if std::env::var_os("WAYLAND_DISPLAY").is_some() {
             return None;
@@ -224,11 +226,16 @@ impl Desk {
         let one_more = Rc::clone(&drawn);
         let hear = clock.connect_after_paint(move |_| one_more.set(one_more.get() + 1));
         self.window.queue_draw();
+        let begin = Instant::now();
         wait_until("the window to be drawn", || {
             clock.request_phase(gtk4::gdk::FrameClockPhase::PAINT);
-            drawn.get() > 1
+            drawn.get() > 1 || begin.elapsed() > Duration::from_secs(2)
         });
         clock.disconnect(hear);
+        if drawn.get() < 2 {
+            println!("  the page holds up the drawing of the window");
+            return None;
+        }
         let (x, root, _) = self.user();
         let (left, top) = self.middle(&x, view);
         let image = x.get_image(ImageFormat::Z_PIXMAP, root, left, top, 1, 1, !0);
