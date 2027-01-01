@@ -1,12 +1,14 @@
 # A control of your own
 
+<!-- without: TypeScript -->
+
 <!-- summary: A rating with stars that the application draws itself, on each platform with its own means. -->
 
 At the end you have a window that rates a film with stars. No kind of node has stars, so the application draws them. They work with the mouse and the keys, screen readers know them, and they have the colours of the platform, light and dark.
 
 <!-- picture: guide_own_control main -->
 
-The program is `guide_own_control`. It is in [docs/guides/own-control](own-control) in Rust, C++, Python and Go. All four do the same and use the same ids. <!-- guide only -->
+The program is `guide_own_control`. It is in [docs/guides/own-control](own-control) in Rust, C++, Python and Go. All four do the same and use the same ids. TypeScript cannot do this yet: its binding has no function that puts a widget of the platform into a `NativeHost`. <!-- guide only -->
 
 If you have not used Nativane yet, read [A form](form.md) first. <!-- guide only -->
 

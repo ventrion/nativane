@@ -6,7 +6,7 @@ At the end you have checked a small program that splits a bill, found two faults
 
 <!-- picture: guide_check main -->
 
-The first try is `guide_check_first`, the repaired program is `guide_check`. Both are in [docs/guides/check](check) in Rust, C++, Python and Go. If you have not used Nativane yet, read [A form](form.md) first.
+The first try is `guide_check_first`, the repaired program is `guide_check`. Both are in [docs/guides/check](check) in Rust, C++, Python, Go and TypeScript. If you have not used Nativane yet, read [A form](form.md) first.
 
 ## 1. The first try
 
@@ -122,6 +122,20 @@ split := func() {
 split()
 ```
 
+**TypeScript**
+
+```ts
+// A fault: every handler has to call this, and that of the tip does not.
+const share = ui.state("");
+
+const split = () => {
+  const each = (number(amount.get()) * (hasTip.get() ? 1.1 : 1)) / number(people.get());
+  share.set(`Each pays ${each.toFixed(2)}`);
+};
+
+split();
+```
+
 <!-- end code -->
 
 <!-- code: amount from first -->
@@ -180,6 +194,18 @@ amountField := ui.TextInput().
 		amount.Set(text)
 		split()
 	})
+```
+
+**TypeScript**
+
+```ts
+const setAmount = (text: string) => {
+  amount.set(text);
+  split();
+};
+
+// A fault: the label beside the field does not name it.
+const amountField = ui.textInput().id("amount").grow(1).value(amount).onChange(setAmount);
 ```
 
 <!-- end code -->
@@ -246,6 +272,15 @@ share := nativane.Combine(each, hasTip, func(share float64, hasTip bool) string 
 })
 ```
 
+**TypeScript**
+
+```ts
+// The line follows all three, so no handler has to think of it.
+const share = amount
+  .combine(people, (amount, people) => number(amount) / number(people))
+  .combine(hasTip, (share, hasTip) => `Each pays ${(share * (hasTip ? 1.1 : 1)).toFixed(2)}`);
+```
+
 <!-- end code -->
 
 <!-- code: amount -->
@@ -297,6 +332,17 @@ amountField := ui.TextInput().
 	OnChange(amount.Set)
 ```
 
+**TypeScript**
+
+```ts
+const amountField = ui.textInput()
+  .id("amount")
+  .accessibleLabel("Amount")
+  .grow(1)
+  .value(amount)
+  .onChange((text) => amount.set(text));
+```
+
 <!-- end code -->
 
 Start the program again and run the same commands.
@@ -320,7 +366,7 @@ No issues, and the sum is right. Also try a narrow and a wide window, because mo
 
 ## 5. The same in a test of your project
 
-A test does what you did by hand: it starts the program, operates it and looks at the answer. This script does it with the command, so it works with all four languages. Give it the program to start, for example `sh test.sh ./guide_check`.
+A test does what you did by hand: it starts the program, operates it and looks at the answer. This script does it with the command, so it works with all five languages. Give it the program to start, for example `sh test.sh ./guide_check`, or in TypeScript `sh test.sh node guide_check.ts`.
 
 <!-- file: test.sh -->
 
@@ -348,7 +394,7 @@ wait "$app"
 
 <!-- end file -->
 
-The script fails when `issues` finds something, because the command then ends with 1, and when the line is not as expected. It runs on Linux and macOS. A test server has no screen. Build the program there with the headless backend, which lays out and reacts like a platform but draws nothing: in Rust with the features `headless inspect`, and for C++, Python and Go with a headless library. What only a platform does, such as a picture or the exact size of a text, is then not checked.
+The script fails when `issues` finds something, because the command then ends with 1, and when the line is not as expected. It runs on Linux and macOS. A test server has no screen. Build the program there with the headless backend, which lays out and reacts like a platform but draws nothing: in Rust with the features `headless inspect`, and for C++, Python, Go and TypeScript with a headless library. What only a platform does, such as a picture or the exact size of a text, is then not checked.
 
 ## 6. With a coding agent
 
@@ -690,6 +736,62 @@ func build(ui nativane.UI) error {
 	)
 	return nil
 }
+```
+
+**TypeScript**
+
+```ts
+// The program of the guide "Check an application": it splits a bill. This is how it is after
+// the guide has repaired guide_check_first.
+
+import { run, type Ui } from "nativane";
+
+/** 0 for a text that is not a number. */
+function number(text: string): number {
+  return Number(text) || 0;
+}
+
+function build(ui: Ui): void {
+  const amount = ui.state("40");
+  const people = ui.state("2");
+  const hasTip = ui.state(false);
+
+  // The line follows all three, so no handler has to think of it.
+  const share = amount
+    .combine(people, (amount, people) => number(amount) / number(people))
+    .combine(hasTip, (share, hasTip) => `Each pays ${(share * (hasTip ? 1.1 : 1)).toFixed(2)}`);
+
+  const amountField = ui.textInput()
+    .id("amount")
+    .accessibleLabel("Amount")
+    .grow(1)
+    .value(amount)
+    .onChange((text) => amount.set(text));
+  const peopleField = ui.select()
+    .id("people")
+    .accessibleLabel("People")
+    .options(["1", "2", "3", "4"])
+    .value(people)
+    .onChange((chosen) => people.set(chosen));
+  const tip = ui.checkbox()
+    .id("tip")
+    .text("Add 10% tip")
+    .checked(hasTip)
+    .onChange((isChecked) => hasTip.set(isChecked));
+
+  ui.window().id("main").title("Split the bill").width(360).child(
+    ui.column()
+      .padding(16)
+      .gap(12)
+      .align("stretch")
+      .child(ui.row().gap(8).align("center").child(ui.label().text("Amount")).child(amountField))
+      .child(ui.row().gap(8).align("center").child(ui.label().text("People")).child(peopleField))
+      .child(tip)
+      .child(ui.label().id("share").text(share)),
+  );
+}
+
+await run("dev.nativane.GuideCheck", build);
 ```
 
 <!-- end code -->
