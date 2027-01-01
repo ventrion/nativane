@@ -182,13 +182,13 @@ jobs:
       - name: Trial of keys
         if: "!cancelled()"
         timeout-minutes: 5
-        run: cargo test --locked --no-fail-fast -p nativane-win32 --test win32 -- --nocapture minimized
+        run: cargo test --locked --no-fail-fast -p nativane-win32 --test win32 -- --nocapture group_changes
       - name: Trial without the region
         if: "!cancelled()"
         timeout-minutes: 5
         env:
           TRIAL_NO_CLIP: "1"
-        run: cargo test --locked --no-fail-fast -p nativane-win32 --test win32 -- --nocapture minimized
+        run: cargo test --locked --no-fail-fast -p nativane-win32 --test win32 -- --nocapture group_changes
 
   # The C ABI and the bindings on Windows: what `core` does with them without a
   # screen, and `gtk` with one. Next to the other job, as each builds its own.
