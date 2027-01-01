@@ -336,12 +336,17 @@ mod tests {
         for name in guides::ORDER {
             let guide = format!("{}/{name}.md", guides::GUIDES);
             copy(&guide);
-            // The programs, and the other files that the guide takes in.
-            for file in fs::read_dir(repository.join(guides::GUIDES).join(name)).unwrap() {
+            // The programs, and the other files that the guide takes in. One whose
+            // code is all from elsewhere has no directory.
+            for file in fs::read_dir(repository.join(guides::GUIDES).join(name))
+                .into_iter()
+                .flatten()
+            {
                 let file = file.unwrap().file_name().into_string().unwrap();
                 copy(&format!("{}/{name}/{file}", guides::GUIDES));
             }
             let text = fs::read_to_string(repository.join(&guide)).unwrap();
+            guides::sources(&text).for_each(copy);
             linked(guides::GUIDES, &text);
         }
         let (template, page) = reference::EXTENSIONS;

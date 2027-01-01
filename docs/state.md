@@ -6,7 +6,10 @@ What works, what is not there, what was not tried and what comes next. The READM
 
 - Applications in Rust, on Linux with GTK4, on Windows with the controls of Win32, on macOS with those of AppKit, and as WebAssembly in the browser, where the controls are HTML elements.
 - The same in C++20, Python 3.11 and Go 1.24 or later, on Linux with GTK4, on Windows and on macOS: [bindings/cpp](../bindings/cpp/README.md), [bindings/python](../bindings/python/README.md), [bindings/go](../bindings/go/README.md). They stand on a C ABI, which other languages and programs in C can use too.
-- Windows, dialogs, questions to the user and the platform's dialogs for files; columns, rows, grids, scroll views and tabs; labels, buttons, one-line and multi-line text fields, check boxes, switches, radio buttons, selects, sliders and progress bars; images from PNG and JPEG files; tables and lists of 100,000 records; menus, context menus and shortcuts; copying and pasting texts. A NativeHost takes a widget of the platform, such as a browser view. [examples/contacts.rs](../crates/nativane/examples/contacts.rs) is an address book that uses most of them.
+- Windows, dialogs, questions to the user and the platform's dialogs for files; columns, rows, grids, scroll views and tabs; labels, buttons, one-line and multi-line text fields, check boxes, switches, radio buttons, selects, sliders and progress bars; images from PNG and JPEG files; tables and lists of 100,000 records, and tables that stay sorted by a click on their headers; Labels that are headings or name the control beside them for screen readers; menus, context menus and shortcuts; copying and pasting texts. A NativeHost takes a widget of the platform, such as one that shows a video, and an agent reads and operates what the widget tells of. [examples/contacts.rs](../crates/nativane/examples/contacts.rs) is an address book that uses most of them.
+- A program that exists already, in Rust, C, C++, Python or Go, shows a page or a panel of Nativane in its own window, with GTK4, Win32 or AppKit: [Put Nativane into an application that you have](guides/embedding.md).
+- An extension is a widget of your own for all four languages, made from one description, with its packages: [Write an extension](extensions.md).
+- The canvas, the extension `nativane-canvas`, draws charts, ratings and diagrams with parts that the user chooses with the mouse, the keyboard or a screen reader, with GTK4, Win32, AppKit and in the browser: [The canvas](canvas.md).
 - One command, `nativane skill install`, puts the skill for coding agents into the project of an application, and `nativane skill` says when that one is older than the command.
 - Packages: [crates.io](https://crates.io/crates/nativane), [PyPI](https://pypi.org/project/nativane/), a module for Go, and with each [release](https://github.com/ventrion/nativane/releases) an archive for C, C++ and Go.
 
@@ -14,7 +17,7 @@ What works, what is not there, what was not tried and what comes next. The READM
 
 - No tree view, password field, spin box, chooser of dates or colors, or field that both takes text and offers options, and no pictures in buttons, Menus or Tables.
 - No tooltips, timers, drag and drop or notifications, and only texts on the clipboard. No way to read or set how far a ScrollView is scrolled, only to scroll to a node.
-- No drawing, and no styling: no fonts, colors or borders. Controls look as the platform draws them.
+- No styling of controls: no fonts, colors or borders of your own. Controls look as the platform draws them; what you draw yourself goes on a canvas.
 - The browser has only Rust, and shows no Menus, context menus or dialogs for files (Rust can ask for both): it runs without them, so give what matters a Button too.
 - No packages for C++ in vcpkg or Conan: each release has an archive for it.
 
@@ -25,6 +28,6 @@ This is an alpha: the API still changes, and a new version may break an applicat
 ## Next
 
 - A browser view.
-- A guide for controls and drawing of your own.
-- A small canvas.
-- Nativane inside other applications.
+- Keys and the pointer in the inspection, so that an agent can try a control that you have written.
+- Names of Columns and Rows for screen readers on Windows and macOS.
+- The texts of menu entries such as Copy and Quit in the language of the user, with GTK4.

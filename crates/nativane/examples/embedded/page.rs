@@ -1,5 +1,6 @@
 //! The page, which knows nothing of where it is shown.
 
+// snippet: page
 use nativane::{Align, Ui, Window};
 
 pub fn appearance(ui: Ui) -> Window {
@@ -35,3 +36,4 @@ pub fn appearance(ui: Ui) -> Window {
             ),
     )
 }
+// end: page

@@ -29,7 +29,7 @@ Do not search for these, they do not exist yet:
 
 - No tree view, password field, spin box, chooser of dates or colors, or field that both takes text and offers options, and no pictures in buttons, Menus or Tables.
 - No tooltips, timers, drag and drop or notifications, and only texts on the clipboard. No way to read or set how far a ScrollView is scrolled, only to scroll to a node.
-- No drawing, and no styling: no fonts, colors or borders. Controls look as the platform draws them.
+- No styling of controls: no fonts, colors or borders of your own. Controls look as the platform draws them; what you draw yourself goes on a canvas.
 - The browser has only Rust, and shows no Menus, context menus or dialogs for files (Rust can ask for both): it runs without them, so give what matters a Button too.
 - No packages for C++ in vcpkg or Conan: each release has an archive for it.
 

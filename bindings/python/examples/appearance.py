@@ -1,5 +1,6 @@
 """The page of the example `embedded`, which knows nothing of where it is shown."""
 
+# snippet: page
 from nativane import Align, Ui, Window
 
 
@@ -39,3 +40,6 @@ def appearance(ui: Ui) -> Window:
             )
         )
     )
+
+
+# end: page
