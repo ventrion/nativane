@@ -10,7 +10,11 @@ const NOTES: &str = "<!DOCTYPE html><title>Notes</title>
     <p><a href='https://example.org'>A link</a> leads out of here.
     <script>
         note.oninput = () => nativane.send(note.value);
-        nativane.onmessage = (text) => { length.value = text; };
+        nativane.onmessage = (text) => {
+            length.value = text;
+            document.title = 'Notes: ' + text;
+        };
+        note.oninput();
     </script>";
 
 fn main() -> Result<(), RunError> {

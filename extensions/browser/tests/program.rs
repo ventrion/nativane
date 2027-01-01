@@ -1,5 +1,7 @@
-//! The example as an agent operates it, with pages of a server on the loopback address.
-#![cfg(target_os = "linux")]
+//! The example as an agent operates it, with pages of a server on the loopback address. With
+//! `NATIVANE_BROWSER_PROGRAM` that of this command line, whose words have a `|` between them,
+//! as those in the other languages are.
+#![cfg(any(target_os = "linux", target_os = "macos"))]
 #![allow(clippy::unwrap_used)]
 
 use std::process::{Child, Command};
@@ -41,8 +43,13 @@ fn soon<T>(mut ask: impl FnMut() -> Option<T>) -> T {
 impl Program {
     fn start(place: &std::path::Path, address: &str) -> Program {
         let test = std::env::current_exe().unwrap();
-        let program = test.ancestors().nth(2).unwrap().join("examples/browser");
-        let mut process = Command::new(program)
+        let line = std::env::var("NATIVANE_BROWSER_PROGRAM").unwrap_or_else(|_| {
+            let example = test.ancestors().nth(2).unwrap().join("examples/browser");
+            example.to_str().unwrap().to_owned()
+        });
+        let mut words = line.split('|');
+        let mut process = Command::new(words.next().unwrap())
+            .args(words)
             .arg(address)
             .env("NATIVANE_INSPECT", "1")
             .env("NATIVANE_BACKGROUND", "1")
@@ -99,8 +106,11 @@ fn an_agent_goes_from_page_to_page() {
     program.shows("Two", &server.at("/two"));
     program.act("back", ActionKind::Click, None);
     program.shows("One", &server.at("/one"));
+    program.act("forward", ActionKind::Click, None);
+    program.shows("Two", &server.at("/two"));
     program.act("notes", ActionKind::Click, None);
-    program.shows("Notes", "");
+    // The title says what the page has from the application, which has its message.
+    program.shows("Notes: 0 characters", "");
     let issues: Issues = program.client.call(Call::Issues).unwrap().read().unwrap();
     assert_eq!(issues.issues, vec![]);
     program.act("page", ActionKind::SetValue, Some("http://127.0.0.1:1/"));
