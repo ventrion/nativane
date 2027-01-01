@@ -27,11 +27,14 @@ build() {
     local one built=()
     rm -rf "$dist" "$work"
     mkdir -p "$dist" "$work/lib"
+    remap_paths
     for one in "${targets[@]}"; do
-        cargo build --locked --release -p nativane-ffi --target "$one"
+        cargo build --locked --release -p nativane-ffi --target "$one" \
+            ${remap[@]+"${remap[@]}"}
         built+=("$target/$one/release/$library")
     done
     merge_library "$work/lib/$library" "${built[@]}"
+    without_build_paths "$work/lib/$library"
     uv run --no-project python scripts/release/licences.py "$work/THIRD-PARTY.txt" "${targets[@]}"
     archive
     wheel
@@ -73,14 +76,18 @@ test_archive() {
     cmake_compiler
     installed=$place/$name
     ls "$installed/LICENSE" "$installed/THIRD-PARTY.txt"
+    local lib=$installed/lib
+    [[ ! $is_windows ]] || lib=$installed/bin
+    without_build_paths "$lib/$library"
     cmake -S bindings/cpp/tests/package -B "$work/test/cpp" -DCMAKE_BUILD_TYPE=Release \
+        "-DCMAKE_PREFIX_PATH=$installed" "-DCOMPONENTS=$component"
+    # Also with the oldest CMake that we promise, which treats packages differently.
+    uvx --from cmake==3.21.4 cmake -S bindings/cpp/tests/package -B "$work/test/cpp-oldest" \
         "-DCMAKE_PREFIX_PATH=$installed" "-DCOMPONENTS=$component"
     cmake --build "$work/test/cpp"
     operate "$work/test/cpp"
 
     # Go, whose linker on Windows takes the DLL itself.
-    local lib=$installed/lib
-    [[ ! $is_windows ]] || lib=$installed/bin
     export GOFLAGS=-mod=readonly GOPROXY=off CGO_LDFLAGS="'-L$lib'"
     [[ $is_windows ]] || CGO_LDFLAGS+=" '-Wl,-rpath,$lib'"
     go -C bindings/go build -o "$work/test/go/counter$suffix" ./examples/counter
@@ -93,6 +100,11 @@ test_wheel() {
     uv python install 3.14
     python=$(uv python find --no-project 3.14)
     uv pip install --no-deps --python "$python" --target "$installed" "${wheels[0]}"
+    # As the wheel has it, which on Linux is a copy that auditwheel has written.
+    local shipped
+    shipped=$(find "$installed" -type f -name "*nativane_ffi*.$extension" | head -n 1)
+    [[ -n $shipped ]] || { echo "the wheel has no library" >&2; exit 1; }
+    without_build_paths "$shipped"
     (
         # The interpreter itself and not that of a virtual environment, which on Windows
         # starts another process than the one that the test then looks for.

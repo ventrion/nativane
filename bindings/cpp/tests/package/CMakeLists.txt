@@ -2,7 +2,13 @@
 # would.
 cmake_minimum_required(VERSION 3.20)
 project(package LANGUAGES CXX)
+# As a config of somebody else's that looks for Nativane, which then goes on with its own
+# prefix. CMake before 3.30 does not give it back by itself.
+set(PACKAGE_PREFIX_DIR "that of the caller")
 find_package(nativane REQUIRED COMPONENTS ${COMPONENTS})
+if(NOT PACKAGE_PREFIX_DIR STREQUAL "that of the caller")
+    message(FATAL_ERROR "find_package(nativane) left PACKAGE_PREFIX_DIR as ${PACKAGE_PREFIX_DIR}")
+endif()
 add_executable(counter ../../examples/counter.cpp)
 target_link_libraries(counter PRIVATE nativane::nativane)
 if("gtk" IN_LIST COMPONENTS)
