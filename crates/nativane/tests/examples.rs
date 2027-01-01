@@ -83,12 +83,7 @@ impl Example {
 
     #[track_caller]
     fn act(&mut self, target: &str, action: ActionKind, value: Option<Argument>) -> Option<Node> {
-        let target = target.into();
-        let action = Call::Action(ActionParams {
-            target,
-            action,
-            value,
-        });
+        let action = Call::Action(ActionParams::new(target, action, value));
         let answer = self.client.call(action).and_then(|answer| answer.read());
         let result: ActionResult = self.answered(answer);
         assert_eq!(result.turn_error, None);

@@ -18,9 +18,9 @@ use gtk4::{gdk, glib, graphene};
 use nativane_core::{
     Action, ActionError, Answer, Application, Around, Backend, BackendError, BackendInfo,
     Capability, CaptureError, CopyRequest, DecodedFile, EnumValue, Files, FilesShown, Image,
-    ImageFileError, InputEvent, InputSink, Insets, LayoutMode, MeasureRequest, NodeId, Observed,
-    Op, PasteRequest, PropertyId, Rect, ScrollAxis, Size, TurnError, UsageError, Value, View,
-    WidgetKind, cut_to_row, positions_to_show,
+    ImageFileError, InputEvent, InputRequest, InputSink, Insets, LayoutMode, MeasureRequest,
+    NodeId, Observed, Op, PasteRequest, PropertyId, Rect, ScrollAxis, Size, TurnError, UsageError,
+    Value, View, WidgetKind, cut_to_row, positions_to_show,
 };
 
 use crate::click::Clicks;
@@ -176,6 +176,8 @@ pub(crate) struct Shared {
     pub menus: Menus,
     pub file_dialogs: RefCell<HashMap<NodeId, FileDialog>>,
     settings: RefCell<Vec<(gtk4::Settings, glib::SignalHandlerId)>>,
+    #[cfg(feature = "host-input")]
+    pub host_input: crate::host_input::HostInput,
 }
 
 type ErrorHandler = Rc<dyn Fn(&TurnError)>;
@@ -303,6 +305,8 @@ impl GtkBackend {
             menus: Menus::default(),
             file_dialogs: RefCell::default(),
             settings: RefCell::default(),
+            #[cfg(feature = "host-input")]
+            host_input: crate::host_input::HostInput::new(&display),
         });
         BACKENDS.with(|all| all.borrow_mut().insert(shared.id, Rc::downgrade(&shared)));
 
@@ -329,6 +333,9 @@ impl GtkBackend {
 impl Drop for GtkBackend {
     fn drop(&mut self) {
         let shared = &self.0;
+        // While its windows are there, for what is pressed to be released.
+        #[cfg(feature = "host-input")]
+        shared.host_input.end();
         BACKENDS.with(|all| all.borrow_mut().remove(&shared.id));
         for (settings, id) in shared.settings.take() {
             settings.disconnect(id);
@@ -579,6 +586,13 @@ pub(crate) fn detach(app: &Application, node: NodeId) -> Result<Option<gtk4::Wid
 }
 
 impl Shared {
+    fn has_host_input(&self) -> bool {
+        #[cfg(feature = "host-input")]
+        return self.host_input.is_possible();
+        #[cfg(not(feature = "host-input"))]
+        false
+    }
+
     /// The backend of an application, if it is this one and not another.
     pub fn of(app: &Application) -> Result<Rc<Shared>, UsageError> {
         let shared = BACKENDS.with(|all| {
@@ -2059,7 +2073,7 @@ impl Shared {
     /// Scrolls the ScrollViews around a node until it is in view, or with `part`
     /// this rectangle in it. By the frames, as GTK may not have allocated them yet.
     /// It then takes the positions over.
-    fn scroll_to(&self, node: NodeId, part: Option<Rect>) {
+    pub fn scroll_to(&self, node: NodeId, part: Option<Rect>) {
         let above: Vec<NodeId> = {
             let nodes = self.nodes.borrow();
             let parent = |node: &NodeId| nodes.get(node).and_then(|entry| entry.parent);
@@ -2466,17 +2480,24 @@ fn bounds(widget: &gtk4::Widget, to: &impl IsA<gtk4::Widget>) -> Option<Rect> {
     })
 }
 
+/// What it can do, and as the last what not every GTK lets it do.
+const ALL: [Capability; 6] = [
+    Capability::MultipleWindows,
+    Capability::Screenshot,
+    Capability::NativeHost,
+    Capability::Menus,
+    Capability::FileDialogs,
+    Capability::HostInput,
+];
+
 impl Backend for GtkBackend {
     fn info(&self) -> BackendInfo {
         BackendInfo {
             name: NAME,
-            capabilities: &[
-                Capability::MultipleWindows,
-                Capability::Screenshot,
-                Capability::NativeHost,
-                Capability::Menus,
-                Capability::FileDialogs,
-            ],
+            capabilities: match self.0.has_host_input() {
+                true => &ALL,
+                false => ALL.split_last().map_or(&[], |(_, others)| others),
+            },
             layout: LayoutMode::Core,
         }
     }
@@ -2613,6 +2634,17 @@ impl Backend for GtkBackend {
         }
         self.0.outdate(node);
         Ok(())
+    }
+
+    fn input(&mut self, node: NodeId, request: InputRequest) {
+        #[cfg(feature = "host-input")]
+        self.0.begin_input(node, request);
+        #[cfg(not(feature = "host-input"))]
+        {
+            let _ = node;
+            let reason = "the backend is built without the feature `host-input`";
+            request.answer(Err(ActionError::NotPossible(reason.into())));
+        }
     }
 
     fn copy_text(&mut self, request: CopyRequest) {
