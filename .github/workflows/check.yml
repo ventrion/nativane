@@ -103,6 +103,9 @@ jobs:
           rustup toolchain install 1.98 --profile minimal --component clippy,rustfmt
           rustup default 1.98
       - run: scripts/check.sh browser
+      # Gives a program the microphone, which only a Mac can have that is thrown away.
+      - if: always()
+        run: scripts/macos/speech.sh
 
   web:
     if: contains(fromJSON('["all", "web"]'), inputs.part) || github.event.label.name == 'run-ci'

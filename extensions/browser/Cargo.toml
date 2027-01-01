@@ -114,6 +114,8 @@ objc2-app-kit = { version = "0.3.2", default-features = false, features = [
     "NSDragging",
     "NSPasteboard",
 ] }
+# Asks whether this program has texts for the permissions of macOS.
+objc2-foundation = { version = "0.3.2", default-features = false, features = ["NSBundle"] }
 # Looks at the window of a test.
 objc2-core-graphics = { version = "0.3.2", default-features = false, features = [
     "std",

@@ -444,6 +444,16 @@ impl Desk {
     /// Drags an address from elsewhere into the middle of a view. The answer is whether that
     /// can be done here: somebody who is only connected with SSH has no pasteboards.
     pub fn drop_into(&self, view: &Widget, address: &str) -> bool {
+        self.drag(view, address, 100).is_some()
+    }
+
+    /// The same where nothing is to take it, and whether something did.
+    pub fn is_dropped(&self, view: &Widget, address: &str) -> Option<bool> {
+        self.drag(view, address, 1)
+    }
+
+    /// Whether the page took it, after so many looks.
+    fn drag(&self, view: &Widget, address: &str, looks: u32) -> Option<bool> {
         let kind = match address.starts_with("file:") {
             true => ns_string!("public.file-url"),
             false => ns_string!("public.url"),
@@ -455,30 +465,31 @@ impl Desk {
             unsafe { msg_send![NSPasteboard::class(), pasteboardWithUniqueName] };
         let Some(pasteboard) = pasteboard else {
             assert!(std::env::var_os("CI").is_none(), "no pasteboard");
-            return false;
+            return None;
         };
         assert!(pasteboard.setString_forType(&NSString::from_str(address), kind));
         let place = view.convertPoint_toView(middle, None);
         let drag = Drag::alloc(main_thread());
         let drag = drag.set_ivars((self.window.clone(), pasteboard.clone(), place));
         // SAFETY: the initializer of `NSObject`, and methods that every view has.
-        unsafe {
+        let is_taken = unsafe {
             let drag: Retained<Drag> = msg_send![super(drag), init];
             let drag: &AnyObject = &drag;
             let web = view.subviews().firstObject().unwrap();
-            let _: NSDragOperation = msg_send![&*web, draggingEntered: drag];
+            let first: NSDragOperation = msg_send![&*web, draggingEntered: drag];
             // The page answers whether it takes it, which has to be there before the end. A
             // page that takes nothing never says so.
-            let mut turn = 0;
+            let (mut turn, mut how) = (0, first);
             wait_until("the view to be reached", || {
                 turn += 1;
-                let how: NSDragOperation = msg_send![&*web, draggingUpdated: drag];
-                how != NSDragOperation::None || turn > 100
+                how = msg_send![&*web, draggingUpdated: drag];
+                how != NSDragOperation::None || turn > looks
             });
-            let _: bool = msg_send![&*web, performDragOperation: drag];
+            let is_done: bool = msg_send![&*web, performDragOperation: drag];
             let () = msg_send![&*pasteboard, releaseGlobally];
-        }
-        true
+            is_done || how != NSDragOperation::None
+        };
+        Some(is_taken)
     }
 
     /// Whether the user is asked for a file.
