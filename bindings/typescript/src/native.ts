@@ -1,10 +1,10 @@
-// Loads the addon, which is written in C (../native) and calls the library.
-// `NATIVANE_ADDON` is the path of another build of it.
+// Loads the addon, which is written in C (../native) and calls the library. Both are in the
+// package for the platform. `NATIVANE_ADDON` is the path of another build of the addon.
 
 import { createRequire } from "node:module";
-import { fileURLToPath } from "node:url";
 
 import type { Functions } from "./generated.ts";
+import { packageFor } from "./platforms.ts";
 
 /** What the addon has besides the generated table. */
 interface ByHand {
@@ -75,7 +75,26 @@ export interface ForTests {
   testClipboard: (app: bigint) => string;
 }
 
-const path = process.env["NATIVANE_ADDON"] ??
-  fileURLToPath(new URL("../build/nativane.node", import.meta.url));
+function load(): unknown {
+  const require = createRequire(import.meta.url);
+  const addon = process.env["NATIVANE_ADDON"];
+  if (addon) return require(addon);
+  const name = packageFor(process.platform, process.arch);
+  if (name === undefined) {
+    throw new Error(`Nativane has no library for ${process.platform} on ${process.arch}`);
+  }
+  try {
+    return require(name);
+  } catch (error) {
+    const isMissing = error instanceof Error && "code" in error && error.code === "MODULE_NOT_FOUND";
+    if (!isMissing) throw error;
+    // npm leaves it out with `--omit=optional`, or if the packages were installed on another
+    // platform and copied here.
+    throw new Error(
+      `the package ${name} is missing, which has the library for this platform: run \`npm install\` here, without leaving out optional packages`,
+      { cause: error },
+    );
+  }
+}
 
-export const native = createRequire(import.meta.url)(path) as Functions & ByHand;
+export const native = load() as Functions & ByHand;
