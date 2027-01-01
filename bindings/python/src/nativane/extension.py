@@ -102,9 +102,9 @@ class Library:
         ``version`` what the binding needs."""
         add_binding(module)
         self.name = name
-        #: What to install if the system lacks a library that this one needs, by a part of
-        #: the name of that library as the loader of the system says it. The package of an
-        #: extension fills it.
+        #: What to install if the system lacks a library that this one needs, by a part
+        #: of the name of that library as the loader of the system says it. The package
+        #: of an extension fills it.
         self.missing: dict[str, str] = {}
         self._module = module
         self._version = version
