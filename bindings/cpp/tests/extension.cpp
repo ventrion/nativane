@@ -10,7 +10,10 @@
 
 #include "nativane_extension_test_test.h"
 
+#include <chrono>
 #include <cmath>
+#include <cstdint>
+#include <functional>
 #include <memory>
 #include <stdexcept>
 #include <string>
@@ -695,6 +698,181 @@ void an_event_takes_its_turn_among_the_posted_functions()
     CHECK(told->empty());
 }
 
+/// Has the last instance do this whenever it learns that an event was handled. It has to
+/// live for as long.
+void on_heard(std::function<void()>& run)
+{
+    nativane_extension_test_test_on_heard(
+        [](void* data) -> std::int32_t {
+            (*static_cast<std::function<void()>*>(data))();
+            return 0;
+        },
+        &run);
+}
+
+std::string heard() { return nativane_extension_test_test_heard(); }
+
+void the_library_learns_that_an_event_was_handled_after_all_that_this_has_caused()
+{
+    std::vector<std::string> log;
+    std::function<void()> look;
+    const auto told = run([&](nativane::ui ui) {
+        // The handler rounds the number, which comes to the widget by three states.
+        const auto first = ui.state(0.0), second = ui.state(0.0), third = ui.state(0.0);
+        const stepper number = stepper(ui).amount(third).on_change([&, first](double now) {
+            log.push_back("handler" + heard());
+            first.set(std::round(now));
+        });
+        number.follow(first, [=](double now) { second.set(now); });
+        number.follow(second, [=](double now) { third.set(now); });
+        ui.window().child(number);
+        look = [&, number] { log.push_back(property(number, "value")); };
+        on_heard(look);
+        run_steps(ui, {
+            [] { nativane_extension_test_test_step(3.4); },
+            [] {},
+            [&, ui, number] {
+                CHECK((log == std::vector<std::string>{"handler", "String(\"3\")"}));
+                CHECK_EQUAL(heard(), "change 3;");
+                // What the handler itself has posted comes before it too.
+                log.clear();
+                number.on_change([&, ui](double) { ui.post([&] { log.push_back("posted"); }); });
+                nativane_extension_test_test_step(1);
+            },
+            [] {},
+            [&] { CHECK((log == std::vector<std::string>{"posted", "String(\"3\")"})); },
+        });
+    });
+    CHECK(told->empty());
+}
+
+void the_library_learns_of_each_event_once_and_without_a_handler()
+{
+    const auto told = run([](nativane::ui ui) {
+        const stepper number(ui);
+        ui.window().child(number);
+        run_steps(ui, {
+            [] {
+                nativane_extension_test_test_step(60);
+                nativane_extension_test_test_step(40);
+                nativane_extension_test_test_step(-1);
+            },
+            [] {},
+            [=] {
+                CHECK_EQUAL(heard(), "change 99;change 99;limit 99;change 99;");
+                // A handler that replaces itself takes none away, nor does one that fails.
+                number.on_change([=](double) {
+                    number.on_change([](double) { throw std::runtime_error("no"); });
+                });
+                nativane_extension_test_test_step(1);
+                nativane_extension_test_test_step(-2);
+                number.amount(5).rename("kg").wrap(true);
+            },
+            [] {},
+            [] {
+                CHECK_EQUAL(heard(),
+                    "change 99;change 99;limit 99;change 99;change 5;limit 5;change 5;");
+            },
+        });
+    });
+    CHECK(told->size() == 1);
+}
+
+void much_that_is_posted_does_not_bring_it_before_the_handler()
+{
+    std::vector<std::string> log;
+    std::function<void()> look = [&] { log.push_back("heard"); };
+    const auto told = run([&](nativane::ui ui) {
+        ui.window().child(stepper(ui).on_change([&](double) { log.push_back("handler"); }));
+        on_heard(look);
+        const auto work = [&](const char* name) {
+            return [&log, name] {
+                // Each takes more than all of a turn has.
+                const auto end = std::chrono::steady_clock::now() + std::chrono::milliseconds(9);
+                while (std::chrono::steady_clock::now() < end) {
+                }
+                log.push_back(name);
+            };
+        };
+        run_steps(ui, {
+            [=] {
+                ui.post(work("before"));
+                ui.post(work("before"));
+                nativane_extension_test_test_step(1);
+                ui.post(work("after"));
+                ui.post(work("after"));
+            },
+            [] {},
+            [&] {
+                CHECK((log == std::vector<std::string>{
+                           "before", "before", "handler", "after", "after", "heard"}));
+            },
+        });
+    });
+    CHECK(told->empty());
+}
+
+void the_library_does_not_learn_of_it_once_the_node_has_ended()
+{
+    // The handler ends the node, or what it has posted does, or it ends the application.
+    for (const int way : {0, 1, 2}) {
+        const auto told = run([=](nativane::ui ui) {
+            const stepper number(ui);
+            number.on_change([=](double) {
+                if (way == 0)
+                    number.destroy();
+                else if (way == 1)
+                    ui.post([=] { number.destroy(); });
+                else
+                    ui.quit();
+            });
+            ui.window().child(ui.column().child(number));
+            run_steps(ui, {
+                [] { nativane_extension_test_test_step(1); },
+                [] {},
+                [] { CHECK(nativane_extension_test_test_count() == 0); },
+            });
+        });
+        CHECK_EQUAL(heard(), "");
+        CHECK(told->empty());
+    }
+}
+
+void the_library_may_be_called_when_it_learns_of_an_event()
+{
+    std::function<void()> give;
+    const auto told = run([&](nativane::ui ui) {
+        const stepper number(ui);
+        ui.window().child(number);
+        give = [=] { number.amount(20); };
+        run_steps(ui, {
+            [] {
+                // It tells of another event within it.
+                nativane_extension_test_test_when_heard(2, 0);
+                nativane_extension_test_test_step(1);
+            },
+            [] {},
+            [] {},
+            [&] {
+                CHECK_EQUAL(heard(), "change 1;change 3;");
+                on_heard(give);
+                nativane_extension_test_test_step(1);
+            },
+            [] {},
+            [=] {
+                CHECK(nativane_extension_test_test_amount() == 20);
+                CHECK_EQUAL(property(number, "value"), "String(\"20\")");
+                nativane_extension_test_test_when_heard(0, 1);
+                nativane_extension_test_test_step(1);
+            },
+            [] {},
+            [] {},
+        });
+    });
+    CHECK(told->size() == 1);
+    CHECK_EQUAL(told->at(0), "stepper.change_heard: it has ended");
+}
+
 void a_value_of_an_enum_that_is_unknown_runs_no_handler()
 {
     using nativane_extension_test::tone;
@@ -871,6 +1049,11 @@ int main()
     RUN(an_error_names_the_line_of_the_application);
     RUN(an_agent_enters_a_value_and_clicks_a_part);
     RUN(an_event_takes_its_turn_among_the_posted_functions);
+    RUN(the_library_learns_that_an_event_was_handled_after_all_that_this_has_caused);
+    RUN(the_library_learns_of_each_event_once_and_without_a_handler);
+    RUN(much_that_is_posted_does_not_bring_it_before_the_handler);
+    RUN(the_library_does_not_learn_of_it_once_the_node_has_ended);
+    RUN(the_library_may_be_called_when_it_learns_of_an_event);
     RUN(a_value_of_an_enum_that_is_unknown_runs_no_handler);
     RUN(a_library_that_tells_within_free_is_tolerated);
     RUN(another_thread_is_refused_before_anything_is_touched);

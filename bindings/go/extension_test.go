@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	nativane "github.com/ventrion/nativane/bindings/go"
 	"github.com/ventrion/nativane/bindings/go/internal/extensiontest"
@@ -395,6 +396,155 @@ func TestAHandlerThatTakesOverWhatAnExtensionKeepsGivesNothingBack(t *testing.T)
 		}
 	})
 	equal(t, messages(told), "Stepper.Amount: the amount cannot be -1\n")
+}
+
+func TestTheLibraryOfAnExtensionLearnsThatAnEventWasHandled(t *testing.T) {
+	var log []string
+	told := run(t, func(ui nativane.UI) []func() {
+		// The handler rounds the number, which comes to the widget by three states.
+		first, second := nativane.NewState(ui, 0.0), nativane.NewState(ui, 0.0)
+		third := nativane.NewState(ui, 0.0)
+		number := extensiontest.NewStepper(ui).BindAmount(third).OnChange(func(now float64) {
+			log = append(log, "handler "+extensiontest.Heard())
+			first.Set(math.Round(now))
+		})
+		nativane.Follow(number, first, second.Set)
+		nativane.Follow(number, second, third.Set)
+		ui.Window().Child(number)
+		return []func(){
+			func() { extensiontest.Step(3.4) },
+			func() {},
+			func() {
+				equal(t, strings.Join(log, ","), "handler ")
+				equal(t, extensiontest.Heard(), "change 3;")
+				expect(t, number, "value", `String("3")`)
+				// What the handler itself has posted comes before it too.
+				number.OnChange(func(float64) {
+					ui.Post(func() { log = append(log, "posted "+extensiontest.Heard()) })
+				})
+				extensiontest.Step(1)
+			},
+			func() {},
+			func() {
+				equal(t, log[1], "posted change 3;")
+				equal(t, extensiontest.Heard(), "change 3;change 3;")
+			},
+		}
+	})
+	equal(t, messages(told), "")
+}
+
+func TestTheLibraryOfAnExtensionLearnsOfEachEventOnce(t *testing.T) {
+	told := run(t, func(ui nativane.UI) []func() {
+		number := extensiontest.NewStepper(ui)
+		ui.Window().Child(number)
+		before := "change 99;change 99;limit 99;change 99;"
+		return []func(){
+			func() {
+				extensiontest.Step(60)
+				extensiontest.Step(40)
+				extensiontest.Step(-1)
+			},
+			func() {},
+			func() {
+				// Also without a handler.
+				equal(t, extensiontest.Heard(), before)
+				// One that replaces itself takes none away, nor does one that fails.
+				number.OnChange(func(float64) {
+					number.OnChange(func(float64) { panic("no") })
+				})
+				extensiontest.Step(1)
+				extensiontest.Step(-2)
+				number.Amount(5).Rename("kg").Wrap(true)
+			},
+			func() {},
+			func() { equal(t, extensiontest.Heard(), before+"change 5;limit 5;change 5;") },
+		}
+	})
+	equal(t, len(told), 1)
+}
+
+func TestMuchThatIsPostedDoesNotBringItBeforeTheHandler(t *testing.T) {
+	var log []string
+	told := run(t, func(ui nativane.UI) []func() {
+		note := func(name string) { log = append(log, name+extensiontest.Heard()) }
+		work := func(name string) func() {
+			return func() {
+				// Each takes more than all of a turn has.
+				for begun := time.Now(); time.Since(begun) < 9*time.Millisecond; {
+				}
+				note(name)
+			}
+		}
+		ui.Window().Child(extensiontest.NewStepper(ui).OnChange(func(float64) { note("handler") }))
+		return []func(){
+			func() {
+				ui.Post(work("before"))
+				ui.Post(work("before"))
+				extensiontest.Step(1)
+				ui.Post(work("after"))
+				ui.Post(work("after"))
+			},
+			func() {},
+			func() { note("") },
+		}
+	})
+	equal(t, strings.Join(log, ","), "before,before,handler,after,after,change 1;")
+	equal(t, messages(told), "")
+}
+
+func TestTheLibraryOfAnExtensionDoesNotLearnOfItOnceTheNodeHasEnded(t *testing.T) {
+	// The handler ends the node, or what it has posted does, or it ends the application.
+	for way := range 3 {
+		told := run(t, func(ui nativane.UI) []func() {
+			number := extensiontest.NewStepper(ui)
+			number.OnChange(func(float64) {
+				switch way {
+				case 0:
+					number.Destroy()
+				case 1:
+					ui.Post(number.Destroy)
+				default:
+					ui.Quit()
+				}
+			})
+			ui.Window().Child(ui.Column().Child(number))
+			return []func(){
+				func() { extensiontest.Step(1) },
+				func() {},
+				func() { equal(t, extensiontest.Count(), 0) },
+			}
+		})
+		equal(t, extensiontest.Heard(), "")
+		equal(t, messages(told), "")
+	}
+}
+
+func TestTheLibraryOfAnExtensionMayBeCalledWhenItLearnsOfAnEvent(t *testing.T) {
+	line := 0
+	told := run(t, func(ui nativane.UI) []func() {
+		_, _, line, _ = runtime.Caller(0)
+		number := extensiontest.NewStepper(ui)
+		ui.Window().Child(number)
+		return []func(){
+			func() {
+				// It tells of another event within it.
+				extensiontest.WhenHeard(2, false)
+				extensiontest.Step(1)
+			},
+			func() {},
+			func() {},
+			func() {
+				equal(t, extensiontest.Heard(), "change 1;change 3;")
+				extensiontest.WhenHeard(0, true)
+				extensiontest.Step(1)
+			},
+			func() {},
+			func() {},
+		}
+	})
+	equal(t, messages(told), "Stepper.ChangeHeard: it has ended\n")
+	equal(t, told[0].Line, line+1)
 }
 
 func TestAValueOfAnEnumThatTheBindingDoesNotKnowRunsNoHandler(t *testing.T) {
