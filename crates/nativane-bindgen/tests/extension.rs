@@ -314,7 +314,7 @@ fn only_a_property_that_an_event_names_can_keep_what_it_shows() {
                    the property has an event that names it";
     let without = with(
         TRIAL,
-        "  { name = \"change\", property = \"amount\" },\n",
+        "  { name = \"change\", property = \"amount\", heard = true },\n",
         "",
     );
     assert_eq!(error(&without), refused);
@@ -337,6 +337,47 @@ fn only_a_property_that_an_event_names_can_keep_what_it_shows() {
         header.matches("_KEPT if it keeps what it shows.").count(),
         3
     );
+}
+
+#[test]
+fn a_library_learns_only_of_the_events_that_say_so() {
+    let heard = "name = \"change\", property = \"amount\", heard = true";
+    let kind = Extension::parse(TRIAL).unwrap().kinds.remove(0);
+    let named = kind.events.iter().filter(|event| event.heard);
+    let named: Vec<_> = named.map(|event| event.name.as_str()).collect();
+    assert_eq!(named, ["change", "limit"]);
+
+    // Without the key nothing is made for it, in any language.
+    let plain = with(TRIAL, heard, "name = \"change\", property = \"amount\"");
+    let plain = with(&plain, "name = \"limit\", heard = true", "name = \"limit\"");
+    for (path, text) in Extension::parse(&plain).unwrap().files().unwrap() {
+        assert!(!text.to_lowercase().contains("heard"), "{path}");
+    }
+
+    // The package answers this one at once, so there is no later moment.
+    let internal = with(
+        TRIAL,
+        "parts = true",
+        "parts = true\ninternal = [\"limit\"]",
+    );
+    assert_eq!(
+        error(&internal),
+        "kind \"Stepper\", event \"limit\": `heard` is for an extension, at an event that the \
+         application handles in a later turn"
+    );
+    // One that names a property waits for its turn, also if it is internal.
+    let internal = with(
+        TRIAL,
+        "parts = true",
+        "parts = true\ninternal = [\"change\"]",
+    );
+    assert!(Extension::parse(&internal).is_ok());
+
+    // It is a function of the library as any other.
+    let call = "[[call]]\nname = \"change_heard\"\ndoc = \"A call.\"\n\n[[kind]]";
+    let twice = with(TRIAL, "[[kind]]", call);
+    let twice = with(&twice, "calls = [", "calls = [\"change_heard\", ");
+    assert!(error(&twice).contains("made twice in the code for C"));
 }
 
 /// The file of this path that is made from a description.
@@ -457,11 +498,17 @@ fn one_page_has_what_an_agent_needs_in_every_language() {
     );
 }
 
+/// The description in which the event `limit` may be internal.
+fn unheard_limit() -> String {
+    with(TRIAL, "name = \"limit\", heard = true", "name = \"limit\"")
+}
+
 #[test]
 fn what_is_internal_is_an_event_or_a_call_of_the_kind() {
+    let trial = unheard_limit();
     let internal = |names: &str| {
         with(
-            TRIAL,
+            &trial,
             "parts = true",
             &format!("parts = true\ninternal = {names}"),
         )
@@ -485,7 +532,7 @@ fn what_is_internal_is_an_event_or_a_call_of_the_kind() {
 #[test]
 fn an_application_does_not_see_what_is_internal() {
     let text = with(
-        TRIAL,
+        &unheard_limit(),
         "parts = true",
         "parts = true\ninternal = [\"new\", \"draw\", \"limit\", \"find\"]",
     );

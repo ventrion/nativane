@@ -1,0 +1,10 @@
+# What the browser view needs on top of the image of containers/gtk, which the other checks
+# go on with: WebKitGTK, a compositor of Wayland, and an input method. scripts/check.sh
+# gives the name of that image, and tags this one with the hash of both files.
+ARG BASE
+FROM ${BASE}
+
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends \
+        libwebkitgtk-6.0-dev \
+ && rm -rf /var/lib/apt/lists/*

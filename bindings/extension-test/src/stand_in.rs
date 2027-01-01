@@ -13,6 +13,7 @@ use crate::library::{self, Error, Given, Part, StepperShape};
 pub const LIMIT: f64 = 100.0;
 
 type Tell<T> = RefCell<Option<Box<dyn Fn(T)>>>;
+type Answer = Rc<dyn Fn(&'static str) -> Result<(), Error>>;
 
 /// What has happened before the function for it was given.
 enum Told {
@@ -48,6 +49,10 @@ pub struct Widget {
     pub functions_given: Cell<usize>,
     /// The drawing that it shows.
     pub shapes: RefCell<Vec<StepperShape>>,
+    /// The events that the application has handled, each with the number of that moment.
+    pub heard: RefCell<Vec<(&'static str, f64)>>,
+    /// What it does then.
+    pub on_heard: RefCell<Option<Answer>>,
     waits: RefCell<Vec<Told>>,
     on_amount: Tell<f64>,
     on_wraps: Tell<bool>,
@@ -112,6 +117,12 @@ impl Widget {
         }
     }
 
+    fn handled(&self, event: &'static str) -> Result<(), Error> {
+        self.heard.borrow_mut().push((event, self.amount.get()));
+        let answer = self.on_heard.borrow().clone();
+        answer.map_or(Ok(()), |answer| answer(event))
+    }
+
     /// The widget goes from the number that it was given on to another one, as a server
     /// leads a browser on to another address.
     pub fn lead(&self, to: f64) {
@@ -140,6 +151,7 @@ impl Drop for Stepper {
         self.0.on_unit.take();
         self.0.on_tone.take();
         self.0.on_limit.take();
+        self.0.on_heard.take();
     }
 }
 
@@ -193,6 +205,10 @@ impl library::Stepper for Stepper {
 
     fn on_change(&self, tell: Box<dyn Fn(f64)>) -> Result<(), Error> {
         self.0.hear(&self.0.on_amount, tell)
+    }
+
+    fn change_heard(&self) -> Result<(), Error> {
+        self.0.handled("change")
     }
 
     fn set_wraps(&self, wraps: bool) -> Result<(), Error> {
@@ -297,6 +313,10 @@ impl library::Stepper for Stepper {
 
     fn on_limit(&self, tell: Box<dyn Fn()>) -> Result<(), Error> {
         self.0.hear(&self.0.on_limit, Box::new(move |()| tell()))
+    }
+
+    fn limit_heard(&self) -> Result<(), Error> {
+        self.0.handled("limit")
     }
 
     fn enter(&self, text: &str) -> Result<(), Error> {

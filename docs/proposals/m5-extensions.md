@@ -237,6 +237,8 @@ At 60 pictures a second there are 16 ms for each, so 10,000 moving shapes are to
 
 ## 3. The browser view
 
+**Built since, with GTK4 and on macOS, as experimental** ([README](../../extensions/browser/README.md)), and it differs from what follows: a page is shown only once its address is known and the application was told of it, and of the names of WebKit that Apple does not document it uses one alone, `mediaDevicesEnabled`.
+
 ```python
 view = browser(ui).address("https://example.org").grow(1)
 view.on_title(title.set).on_error(problem.set)

@@ -1,4 +1,9 @@
 # @EXTENSION_NAME@: target @EXTENSION_NAME@::@EXTENSION_NAME@, which brings Nativane with it.
+
+# The lines below set PACKAGE_PREFIX_DIR, which CMake before 3.30 does not give back to a
+# config of somebody else's that has looked for this one. What it was is kept, and put back
+# at the end.
+set(@EXTENSION_NAME@_callers_prefix "${PACKAGE_PREFIX_DIR}")
 @PACKAGE_INIT@
 
 # Kept before find_dependency: the config of Nativane sets the same variable, and CMake before
@@ -27,3 +32,5 @@ if(NOT TARGET @EXTENSION_NAME@::@EXTENSION_NAME@)
             INTERFACE nativane::@EXTENSION_COMPONENT@)
     endif()
 endif()
+
+set(PACKAGE_PREFIX_DIR "${@EXTENSION_NAME@_callers_prefix}")

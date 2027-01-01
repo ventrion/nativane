@@ -22,6 +22,14 @@ NATIVANE_EXTENSION_TEST_API void nativane_extension_test_test_step(double by);
 NATIVANE_EXTENSION_TEST_API void nativane_extension_test_test_lead(double to);
 /* The status with which it keeps it, instead of that of the header. */
 NATIVANE_EXTENSION_TEST_API void nativane_extension_test_test_keep_with(int32_t status);
+/* What the application has handled since the last `new`: each event with the number of that moment,
+ * such as "change 3;limit 100;". */
+NATIVANE_EXTENSION_TEST_API const char *nativane_extension_test_test_heard(void);
+/* What the library does when it is told of that, until the next `new`. The status is returned. */
+NATIVANE_EXTENSION_TEST_API void nativane_extension_test_test_on_heard(
+        int32_t (*function)(void *user_data), void *user_data);
+/* The next time the user presses a button too, or the library refuses it. */
+NATIVANE_EXTENSION_TEST_API void nativane_extension_test_test_when_heard(double step, int32_t refuses);
 /* A library that is newer than the binding: the tone is this number, which may be one that
  * the header does not have, and an event tells of it. */
 NATIVANE_EXTENSION_TEST_API void nativane_extension_test_test_tell_tone(int32_t tone);

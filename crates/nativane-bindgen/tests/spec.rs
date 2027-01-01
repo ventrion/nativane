@@ -469,6 +469,12 @@ fn affects_size_is_a_bool() {
 }
 
 #[test]
+fn no_event_of_our_own_kinds_has_a_library_that_learns_of_it() {
+    let text = error("name = \"click\" }", "name = \"click\", heard = true }");
+    assert!(text.contains("`heard` is for an extension"), "{text}");
+}
+
+#[test]
 fn no_property_of_our_own_kinds_keeps_what_it_shows() {
     let text = error("default = 0", "default = 0\nkeeps = true");
     assert!(text.contains("`keeps` is for an extension"), "{text}");
@@ -1016,7 +1022,8 @@ fn a_name_that_the_binding_for_typescript_has_itself_is_refused() {
             let keyword = words.find(|word| !["abstract", "declare"].contains(word))?;
             let name = words.next()?;
             let name = name.split(|c: char| !c.is_alphanumeric()).next()?;
-            let is_a_type = ["class", "type", "interface"].contains(&keyword);
+            // And no list of names, which are declared elsewhere.
+            let is_a_type = ["class", "type", "interface"].contains(&keyword) && !name.is_empty();
             is_a_type.then(|| name.to_owned())
         }));
     }

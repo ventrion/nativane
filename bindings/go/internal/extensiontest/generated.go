@@ -131,9 +131,15 @@ func NewStepper(ui nativane.UI) Stepper {
 		return int32(C.nativane_extension_test_stepper_enter(s.of, start_(text), C.size_t(len(text))))
 	})
 	nativane.ExtensionEdits[float64](s, "amount", "OnChange", s.tellChange)
+	nativane.ExtensionHeard[float64](s, "OnChange", s.tellChange, "ChangeHeard", func() int32 {
+		return int32(C.nativane_extension_test_stepper_change_heard(s.of))
+	})
 	nativane.ExtensionEdits[bool](s, "wraps", "OnWrapsChange", s.tellWrapsChange)
 	nativane.ExtensionEdits[string](s, "unit", "OnUnitChange", s.tellUnitChange)
 	nativane.ExtensionEdits[Tone](s, "tone", "OnToneChange", s.tellToneChange)
+	nativane.ExtensionHeard[struct{}](s, "OnLimit", s.tellLimit, "LimitHeard", func() int32 {
+		return int32(C.nativane_extension_test_stepper_limit_heard(s.of))
+	})
 	nativane.ExtensionParts(s, func(function, data unsafe.Pointer) int32 {
 		return int32(C.nativane_extension_test_stepper_parts(s.of, C.nativane_extension_test_part_fn(function), data))
 	}, func(name string) int32 {

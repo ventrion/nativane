@@ -102,10 +102,25 @@ func New(ui nativane.UI) Gauge2 {
 		return int32(C.gauge2_gauge2_enter(s.of, start_(text), C.size_t(len(text))))
 	})
 	nativane.ExtensionEdits[float64](s, "very_long_name", "OnVeryBigChange", s.tellVeryBigChange)
+	nativane.ExtensionHeard[float64](s, "OnVeryBigChange", s.tellVeryBigChange, "VeryBigChangeHeard", func() int32 {
+		return int32(C.gauge2_gauge2_very_big_change_heard(s.of))
+	})
 	nativane.ExtensionEdits[string](s, "url", "OnURLChange", s.tellURLChange)
+	nativane.ExtensionHeard[string](s, "OnURLChange", s.tellURLChange, "URLChangeHeard", func() int32 {
+		return int32(C.gauge2_gauge2_url_change_heard(s.of))
+	})
 	nativane.ExtensionEdits[bool](s, "is_very_bright", "OnBrightLightChange", s.tellBrightLightChange)
 	nativane.ExtensionEdits[ThreeWordEnum](s, "which_of_three", "OnWhichOneChange", s.tellWhichOneChange)
+	nativane.ExtensionHeard[ThreeWordEnum](s, "OnWhichOneChange", s.tellWhichOneChange, "WhichOneChangeHeard", func() int32 {
+		return int32(C.gauge2_gauge2_which_one_change_heard(s.of))
+	})
 	nativane.ExtensionEdits[string](s, "address", "OnAddress", s.tellAddress)
+	nativane.ExtensionHeard[string](s, "OnAddress", s.tellAddress, "AddressHeard", func() int32 {
+		return int32(C.gauge2_gauge2_address_heard(s.of))
+	})
+	nativane.ExtensionHeard[struct{}](s, "OnNothingToTell", s.tellNothingToTell, "NothingToTellHeard", func() int32 {
+		return int32(C.gauge2_gauge2_nothing_to_tell_heard(s.of))
+	})
 	nativane.ExtensionParts(s, func(function, data unsafe.Pointer) int32 {
 		return int32(C.gauge2_gauge2_parts(s.of, C.gauge2_part_fn(function), data))
 	}, func(name string) int32 {

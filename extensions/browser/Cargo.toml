@@ -1,0 +1,148 @@
+[package]
+name = "nativane-browser"
+description = "A browser view: pages of the web, or HTML of the application, in an extension of Nativane"
+edition.workspace = true
+rust-version.workspace = true
+version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[lib]
+# For applications in Rust, and for all others.
+crate-type = ["rlib", "cdylib"]
+
+[features]
+default = ["nativane", "widget"]
+# The binding for Rust.
+nativane = ["dep:nativane"]
+# The functions for the other languages.
+c-abi = []
+# The engine of the platform. Without it there is a stand-in for tests without a screen.
+widget = [
+    "dep:gtk4", "dep:webkit6", "nativane?/gtk",
+    "dep:block2", "dep:objc2", "dep:objc2-app-kit", "dep:objc2-foundation", "dep:objc2-web-kit",
+    "nativane?/appkit",
+]
+
+[dependencies]
+nativane = { workspace = true, optional = true }
+# The messages between the page and the application.
+serde_json = "1"
+
+# The version that Nativane has, so that both have the same type of widget.
+[target.'cfg(target_os = "linux")'.dependencies]
+gtk4 = { version = "0.11", features = ["v4_14"], optional = true }
+webkit6 = { version = "0.6", optional = true }
+
+[target.'cfg(target_os = "macos")'.dependencies]
+block2 = { version = "0.6.2", optional = true }
+objc2 = { version = "0.6.5", optional = true }
+objc2-app-kit = { version = "0.3.2", default-features = false, features = [
+    "std",
+    "block2",
+    "NSApplication",
+    "NSDragging",
+    "NSEvent",
+    "NSMenu",
+    "NSMenuItem",
+    "NSOpenPanel",
+    "NSPanel",
+    "NSResponder",
+    "NSSavePanel",
+    "NSUserInterfaceItemIdentification",
+    "NSView",
+    "NSWindow",
+    "objc2-core-foundation",
+], optional = true }
+objc2-foundation = { version = "0.3.2", default-features = false, features = [
+    "std",
+    "block2",
+    "NSArray",
+    "NSDictionary",
+    "NSEnumerator",
+    "NSError",
+    "NSGeometry",
+    "NSKeyValueObserving",
+    "NSRunLoop",
+    "NSString",
+    "NSTimer",
+    "NSURL",
+    "NSURLError",
+    "NSURLRequest",
+    "NSURLResponse",
+    "NSValue",
+    "objc2-core-foundation",
+], optional = true }
+# Without its features for Security and JavaScriptCore, which nothing here needs.
+objc2-web-kit = { version = "0.3.2", default-features = false, features = [
+    "std",
+    "block2",
+    "objc2-app-kit",
+    "WKBackForwardList",
+    "WKBackForwardListItem",
+    "WKContentWorld",
+    "WKDownload",
+    "WKFrameInfo",
+    "WKNavigation",
+    "WKNavigationAction",
+    "WKNavigationDelegate",
+    "WKNavigationResponse",
+    "WKOpenPanelParameters",
+    "WKPreferences",
+    "WKScriptMessage",
+    "WKScriptMessageHandler",
+    "WKSecurityOrigin",
+    "WKUIDelegate",
+    "WKUserContentController",
+    "WKUserScript",
+    "WKWebView",
+    "WKWebViewConfiguration",
+    "WKWebsiteDataStore",
+    "WKWindowFeatures",
+], optional = true }
+
+[dev-dependencies]
+nativane = { workspace = true, features = ["headless", "inspect"] }
+nativane-inspect = { workspace = true, default-features = true }
+tempfile.workspace = true
+
+[target.'cfg(target_os = "macos")'.dev-dependencies]
+# Drops something into a page, with a pasteboard of its own.
+objc2-app-kit = { version = "0.3.2", default-features = false, features = [
+    "NSDragging",
+    "NSPasteboard",
+] }
+# Asks whether this program has texts for the permissions of macOS.
+objc2-foundation = { version = "0.3.2", default-features = false, features = ["NSBundle"] }
+# Looks at the window of a test.
+objc2-core-graphics = { version = "0.3.2", default-features = false, features = [
+    "std",
+    "CGBitmapContext",
+    "CGColorSpace",
+    "CGContext",
+    "CGGeometry",
+    "CGImage",
+    "CGWindow",
+] }
+
+[target.'cfg(target_os = "linux")'.dev-dependencies]
+# Types and clicks like a user, as the tests of `nativane-gtk` do.
+x11rb = { version = "0.13", features = ["xtest"] }
+
+# The engines run on the main thread only.
+[[test]]
+name = "engine"
+harness = false
+required-features = ["nativane", "widget"]
+
+# The example, as an agent operates it.
+[[test]]
+name = "program"
+required-features = ["nativane", "widget"]
+
+[[example]]
+name = "browser"
+required-features = ["nativane"]

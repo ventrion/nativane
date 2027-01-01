@@ -63,10 +63,15 @@ class Gauge2(Extension):
         super().__init__(ui, _LIBRARY, "gauge2")
         self._value_for_agent("address")
         self._edits("very_long_name", "on_very_big_change", builtins.float)
+        self._heard("on_very_big_change", builtins.float, "very_big_change_heard")
         self._edits("url", "on_url_change", builtins.str)
+        self._heard("on_url_change", builtins.str, "url_change_heard")
         self._edits("is_very_bright", "on_bright_light_change", builtins.bool)
         self._edits("which_of_three", "on_which_one_change", ThreeWordEnum)
+        self._heard("on_which_one_change", ThreeWordEnum, "which_one_change_heard")
         self._edits("address", "on_address", builtins.str)
+        self._heard("on_address", builtins.str, "address_heard")
+        self._heard("on_nothing_to_tell", None, "nothing_to_tell_heard")
         self._parts()
 
     def very_long_name(

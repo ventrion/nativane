@@ -143,12 +143,16 @@ public:
         extension::value("amount", &nativane_extension_test_stepper_enter);
         extension::template edits<double>(
             "amount", "on_change", &nativane_extension_test_stepper_on_change);
+        extension::template heard<double>("on_change", &nativane_extension_test_stepper_on_change,
+            "change_heard", &nativane_extension_test_stepper_change_heard);
         extension::template edits<bool>(
             "wraps", "on_wraps_change", &nativane_extension_test_stepper_on_wraps_change);
         extension::template edits<std::string>(
             "unit", "on_unit_change", &nativane_extension_test_stepper_on_unit_change);
         extension::template edits<::nativane_extension_test::tone>(
             "tone", "on_tone_change", &nativane_extension_test_stepper_on_tone_change);
+        extension::template heard<nativane::nothing>("on_limit", &nativane_extension_test_stepper_on_limit,
+            "limit_heard", &nativane_extension_test_stepper_limit_heard);
         extension::parts(&nativane_extension_test_stepper_parts, &nativane_extension_test_stepper_click_part);
     }
 

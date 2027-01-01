@@ -10,7 +10,7 @@ on:
       part:
         description: The job to run; windows is both of its jobs
         type: choice
-        options: [all, core, gtk, web, windows, windows-backend, windows-bindings, macos]
+        options: [all, core, gtk, web, browser, windows, windows-backend, windows-bindings, macos]
         default: all
   pull_request:
     types: [labeled]
@@ -42,6 +42,11 @@ jobs:
           rustup default 1.98
       # It installs the versions of Python and the tools for the binding.
       - run: pipx install uv==0.12.9
+      # For the binding for TypeScript. Its headers come with it, except on Windows.
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          package-manager-cache: false
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
@@ -70,6 +75,43 @@ jobs:
       - run: scripts/check.sh gtk
         env:
           NATIVANE_GTK_CACHE_DIR: ${{ runner.temp }}/gtk-cache
+
+  # The browser view with WebKitGTK, whose image is larger. On macOS it is a step of that
+  # job, and for `-f part=browser` a job of its own.
+  browser-gtk:
+    if: contains(fromJSON('["all", "browser"]'), inputs.part) || github.event.label.name == 'run-ci'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: scripts/check.sh browser
+        env:
+          NATIVANE_GTK_CACHE_DIR: ${{ runner.temp }}/gtk-cache
+
+  browser-macos:
+    if: inputs.part == 'browser'
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-15, macos-26]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    env:
+      CARGO_INCREMENTAL: "0"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install Rust
+        run: |
+          rustup toolchain install 1.98 --profile minimal --component clippy,rustfmt
+          rustup default 1.98
+      - run: scripts/check.sh browser
+      # Gives a program the microphone, which only a Mac can have that is thrown away.
+      - if: always()
+        run: scripts/macos/speech.sh
 
   web:
     if: contains(fromJSON('["all", "web"]'), inputs.part) || github.event.label.name == 'run-ci'
@@ -113,7 +155,7 @@ jobs:
       OTHERS: >-
         --workspace --exclude nativane --exclude nativane-gtk --exclude nativane-web
         --exclude nativane-conformance --exclude nativane-ffi --exclude nativane-showcase
-        --exclude nativane-sample --exclude nativane-canvas
+        --exclude nativane-sample --exclude nativane-canvas --exclude nativane-browser
         --features nativane-extension-test/c-abi
       BINDING: -p nativane --no-default-features --features headless,inspect
       CONFORMANCE: -p nativane-conformance --no-default-features --features headless
@@ -213,6 +255,11 @@ jobs:
           rustup default 1.98
       # It installs the versions of Python. Visual Studio, CMake, Go and MinGW are there.
       - run: pipx install uv==0.12.9
+      # For the binding for TypeScript. Its headers come with it, except on Windows.
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          package-manager-cache: false
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
@@ -255,6 +302,11 @@ jobs:
         run: |
           scripts/binding-tests.sh go headless
           scripts/binding-tests.sh go win32
+      - name: Test the binding for TypeScript
+        if: "!cancelled()"
+        run: |
+          scripts/binding-tests.sh typescript headless
+          scripts/binding-tests.sh typescript win32
       # As scripts/reference-setup.sh does it on Linux.
       - name: Follow the steps of the skill
         if: "!cancelled()"
@@ -301,6 +353,11 @@ jobs:
           cache: false
       # It installs a Python. CMake is there.
       - run: pipx install uv==0.12.9
+      # For the binding for TypeScript. Its headers come with it, except on Windows.
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          package-manager-cache: false
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |

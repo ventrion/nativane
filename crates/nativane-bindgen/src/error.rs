@@ -98,6 +98,15 @@ pub enum SpecError {
         /// The offending entry.
         entry: String,
     },
+    /// `heard` where there is no later moment that the library could learn of.
+    #[error(
+        "{entry}: `heard` is for an extension, at an event that the application handles in a \
+         later turn"
+    )]
+    InvalidHeard {
+        /// The offending entry.
+        entry: String,
+    },
     /// `kinds` on a type other than node, or a node without.
     #[error("{entry}: a node, and nothing else, names the `kinds` that it can be of")]
     InvalidKinds {

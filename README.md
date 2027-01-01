@@ -40,6 +40,7 @@ What takes time, a download for example, runs in a thread of its own and sends i
 - A program that exists already, in Rust, C, C++, Python or Go, shows a page or a panel of Nativane in its own window, with GTK4, Win32 or AppKit: [Put Nativane into an application that you have](docs/guides/embedding.md).
 - An extension is a widget of your own for all four languages, made from one description, with its packages: [Write an extension](docs/extensions.md).
 - The canvas, the extension `nativane-canvas`, draws charts, ratings and diagrams with parts that the user chooses with the mouse, the keyboard or a screen reader, with GTK4, Win32, AppKit and in the browser: [The canvas](docs/canvas.md).
+- The browser view, the extension `nativane-browser`, is experimental: its functions may change. It shows a page of the web, or HTML of the application, with GTK4 and on macOS: [The browser view](extensions/browser/README.md).
 - One command, `nativane skill install`, puts the skill for coding agents into the project of an application, and `nativane skill` says when that one is older than the command.
 - Packages: [crates.io](https://crates.io/crates/nativane), [PyPI](https://pypi.org/project/nativane/), a module for Go, and with each [release](https://github.com/ventrion/nativane/releases) an archive for C, C++ and Go.
 
@@ -49,11 +50,11 @@ What takes time, a download for example, runs in a thread of its own and sends i
 - No tooltips, timers, drag and drop or notifications, and only texts on the clipboard. No way to read or set how far a ScrollView is scrolled, only to scroll to a node.
 - No styling of controls: no fonts, colors or borders of your own. Controls look as the platform draws them; what you draw yourself goes on a canvas.
 - The browser has only Rust, and shows no Menus, context menus or dialogs for files (Rust can ask for both): it runs without them, so give what matters a Button too.
+- The browser view does not run on Windows or in the browser, and has no packages yet.
 - No packages for C++ in vcpkg or Conan: each release has an archive for it.
 
 **Next:**
 
-- A browser view.
 - Keys and the pointer in the inspection, so that an agent can try a control that you have written.
 - Names of Columns and Rows for screen readers on Windows and macOS.
 - The texts of menu entries such as Copy and Quit in the language of the user, with GTK4.
