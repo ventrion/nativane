@@ -66,6 +66,39 @@ internal static class ErrorTests
         Check.That(ReferenceEquals(mine, errors[1]));
     }
 
+    // .NET prints this if nobody catches it.
+    public static void As_a_text_they_are_a_list_with_each_once()
+    {
+        var first = 0;
+        void Fail(Ui ui)
+        {
+            first = Line(1);
+            ui.Row().Gap(-1);
+            ui.Column().Gap(-2);
+            throw new FileNotFoundException("no notes");
+        }
+        var error = Check.Throws<InterfaceException>(() => new App(Id).Run(Fail));
+        const string reason = "property \"gap\" takes numbers >= 0, not";
+        string[] wrong =
+        [
+            "the interface could not be built:",
+            $"  Row.Gap: {reason} -1 (ErrorTests.cs:{first})",
+            $"  Column.Gap: {reason} -2 (ErrorTests.cs:{first + 1})",
+        ];
+        Check.Lines([.. wrong, "  FileNotFoundException: no notes"], error.Message.Split('\n'));
+        var text = error.ToString();
+        Check.Lines(
+            [
+                $"Nativane.InterfaceException: {wrong[0]}", .. wrong[1..],
+                "  System.IO.FileNotFoundException: no notes",
+            ],
+            text.ReplaceLineEndings("\n").Split('\n')[..4]);
+        Check.Equal(2, text.Split("no notes").Length);
+        // Where the application has thrown it, and where it has called `Run`.
+        Check.Contains(nameof(Fail), text);
+        Check.Contains(nameof(As_a_text_they_are_a_list_with_each_once), text);
+    }
+
     public static void Null_is_an_error_with_its_line()
     {
         var first = 0;
