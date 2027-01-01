@@ -375,8 +375,7 @@ fn only_rows_near_the_view_have_views_and_none_is_left_of_the_others() {
         ui.settle();
         assert_eq!(items(ui, scene.list).len(), 0);
     });
-    let left = || autoreleasepool(|_| seen.iter().filter(|view| view.load().is_some()).count());
-    ui.wait_for("all views are gone", || left() == 0);
+    ui.wait_until_gone(&seen);
 }
 
 fn the_keys_scroll_the_list_and_tab_passes_through_the_rows_in_view() {

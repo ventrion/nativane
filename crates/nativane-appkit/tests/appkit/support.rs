@@ -8,6 +8,7 @@ use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Condvar, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
+use crate::native_host::parent;
 use block2::RcBlock;
 use nativane_appkit::objc2_app_kit::{
     NSApplication, NSControl, NSEvent, NSEventMask, NSEventModifierFlags, NSEventType, NSImage,
@@ -18,7 +19,7 @@ use nativane_core::{
     Application, EventKind, NodeId, Observed, PropertyId, UsageError, Value, WidgetKind,
 };
 use objc2::encode::{Encoding, RefEncode};
-use objc2::rc::Retained;
+use objc2::rc::{Retained, Weak, autoreleasepool};
 use objc2::runtime::{AnyClass, AnyObject, Bool, Imp, Sel};
 use objc2::{
     ClassType, DefinedClass, MainThreadMarker, MainThreadOnly, define_class, msg_send, sel,
@@ -30,6 +31,17 @@ use objc2_foundation::{
 };
 
 pub type Test = (&'static str, fn());
+
+fn describe(view: Retained<NSView>) -> String {
+    let parent = parent(&view).map(|parent| parent.class().name().to_owned());
+    // SAFETY: a method of every object, with its type.
+    let held: usize = unsafe { msg_send![&*view, retainCount] };
+    format!(
+        "{:?} in {parent:?}, in a window: {}, held {held} times",
+        view.class().name(),
+        view.window().is_some()
+    )
+}
 
 /// The tests of a module, by the names of their functions.
 #[macro_export]
@@ -313,6 +325,28 @@ impl Ui {
         });
         result.unwrap();
         assert!(!is_late, "never: {what}");
+    }
+
+    /// Runs the loop until none of the views is there any more. A failure says which are
+    /// left, and how often the loop has gone round.
+    #[track_caller]
+    pub fn wait_until_gone(&self, views: &[Weak<NSView>]) {
+        let began = Instant::now();
+        let mut passes = 0;
+        let mut left = Vec::new();
+        let result = run_until(&self.app, &self.appkit, || {
+            passes += 1;
+            left = autoreleasepool(|_| views.iter().filter_map(Weak::load).map(describe).collect());
+            left.is_empty() || began.elapsed() > PATIENCE
+        });
+        result.unwrap();
+        let took = began.elapsed();
+        assert!(
+            left.is_empty() && took <= PATIENCE,
+            "{} of the views are left after {took:?} and {passes} passes: {:?}",
+            left.len(),
+            &left[..left.len().min(10)]
+        );
     }
 
     /// Runs the loop until nothing is left to do.
