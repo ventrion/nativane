@@ -136,7 +136,7 @@ The application ends when its last window closes. `ui.quit()` closes all windows
 
 ## Widgets of the platform
 
-What no kind of node offers, such as a drawing or a video, is a widget of the platform in a `NativeHost`. Before you write a control that draws itself, read [A control of your own](own-control-python.md): it has the code for each platform, with keys, focus, a name for screen readers, dark colours and animation. [Show 3D](https://github.com/ventrion/nativane/blob/main/docs/guides/3d.md) has the graphics card draw, with OpenGL, Direct3D or Metal.
+For a chart, a rating or a diagram with parts that the user chooses, take [the canvas](https://nativane.dev/docs/canvas/), the extension `nativane-canvas`. What else no kind of node offers, such as a video, is a widget of the platform in a `NativeHost`. Before you write a control that draws itself, read [A control of your own](own-control-python.md): it has the code for each platform, with keys, focus, a name for screen readers, dark colours and animation. [Show 3D](https://github.com/ventrion/nativane/blob/main/docs/guides/3d.md) has the graphics card draw, with OpenGL, Direct3D or Metal.
 
 On Linux it is one of GTK, made with PyGObject. Import `Gtk` from `nativane.gtk`, which asks for the right version. The example is under [NativeHost](#nativehost). A widget that a library in C has made is given by its address in a `ctypes.c_void_p`; a wrong address ends the program.
 

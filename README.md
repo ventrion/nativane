@@ -71,7 +71,9 @@ This is an alpha: the API still changes, and a new version may break an applicat
 | Go | `go get github.com/ventrion/nativane/bindings/go`, and the library from the archive of the [release](https://github.com/ventrion/nativane/releases) |
 | C++ and C | the same archive, with `find_package(nativane)` |
 
-[Setting up an application](https://nativane.dev/docs/) has the steps for each language and platform.
+The canvas for charts and drawings is a package of its own, [`nativane-canvas`](docs/canvas.md).
+
+[Setting up an application](https://nativane.dev/docs/) has the steps for each language and platform, and the guides, among them [how to put Nativane into an application that you have](docs/guides/embedding.md).
 
 ## Try the examples
 

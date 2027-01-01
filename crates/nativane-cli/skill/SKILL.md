@@ -23,6 +23,10 @@ Read the reference of your language before you write code: how to depend on Nati
 
 The kinds of node are `Window`, `Dialog`, `Message`, `OpenDialog`, `SaveDialog`, `Column`, `Row`, `Grid`, `ScrollView`, `Tabs`, `Tab`, `Label`, `Button`, `TextInput`, `TextArea`, `Checkbox`, `Toggle`, `Slider`, `ProgressBar`, `Image`, `Select`, `RadioGroup`, `Table`, `TableColumn`, `Separator`, `Menu`, `MenuItem`, `List`, `NativeHost`. All else is a platform widget in a `NativeHost`; to write one that draws itself, read `reference/own-control-<language>.md`. A widget for many applications can be an extension, a library that is used like a kind in every language: [how to write one](https://github.com/ventrion/nativane/blob/main/docs/extensions.md).
 
+A chart, a rating or a diagram that the application draws, with parts that the user chooses, is the canvas, the extension `nativane-canvas` with a package of its own: read [its skill](https://github.com/ventrion/nativane/tree/main/extensions/canvas/skills/nativane-canvas) before you draw.
+
+A program of GTK, Win32 or AppKit that exists already can show a page of Nativane in its own window: see "In an application that you have" in your reference.
+
 ## What there is not
 
 Do not search for these, they do not exist yet:
@@ -60,6 +64,7 @@ Do not search for these, they do not exist yet:
 | Many records of texts, to select and sort | Table |
 | Many records with buttons or fields in each row | List: all rows equally high, nothing selected |
 | Commands | Buttons, Menus of a Window, a `context_menu` of one node |
+| A chart, a rating, a diagram | the canvas, see above |
 
 ## Layout: do and don't
 
