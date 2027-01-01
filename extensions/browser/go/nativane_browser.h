@@ -2,7 +2,7 @@
 /* Do not edit; change the description and run it again. */
 
 /*
- * A page of the web, or HTML of the application, shown by the engine of the platform.
+ * A page of the web, or HTML of the application, shown by the engine of the platform. Experimental: its functions may change. The library shows a page only once your application knows its address, and we test that hard. Do not rest a decision that matters on it alone, such as whether somebody may enter a password: a page of others is a page of others.
  *
  * What holds for every function: it is called on one thread, which is also where the
  * library calls its functions. A status is 0 or negative, or that of a property that

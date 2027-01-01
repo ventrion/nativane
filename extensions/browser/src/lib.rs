@@ -1,6 +1,11 @@
 //! A page of the web, or HTML of the application, shown by the engine of the platform:
 //! WebKitGTK with GTK4 and WKWebView on macOS. An extension of Nativane.
 //!
+//! **Experimental:** its functions may change. The library shows a page only once your
+//! application knows its address, and we test that hard. Do not rest a decision that matters
+//! on it alone, such as whether somebody may enter a password: a page of others is a page of
+//! others.
+//!
 //! What a page may do is decided in the module `page` for all platforms, as a page can be
 //! written by anybody:
 //!

@@ -1,5 +1,7 @@
 # The browser view
 
+**Experimental:** its functions may change. The library shows a page only once your application knows its address, and we test that hard. Do not rest a decision that matters on it alone, such as whether somebody may enter a password: a page of others is a page of others.
+
 `nativane-browser` shows a page of the web, or HTML of the application, with the engine of the platform: WebKitGTK with GTK4, WKWebView on macOS. It is an [extension](../../docs/architecture.md#11-extensions), so nothing of Nativane depends on it. Windows and the web come later.
 
 ```rust
