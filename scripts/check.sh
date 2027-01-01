@@ -38,6 +38,9 @@ if [[ $(uname) == Darwin ]]; then
     source scripts/macos/commands.sh
 fi
 
+# shellcheck source=scripts/build-lock.sh
+source scripts/build-lock.sh
+
 # ---------------------------------------------------------------- steps -----
 
 # Where a run is expensive, a part goes on after a failure and names all of them.
@@ -292,51 +295,130 @@ of the host: sudo sysctl fs.inotify.max_user_instances=512""")
 PYTHON
 }
 
-# Runs in the container, under the virtual display.
-steps_gtk_inside() {
-    step inotify inotify_instance_left
-    step lock-file check_lock_file
-    step format cargo fmt -p nativane-gtk --check
+# on_own_display <number> <command...>: with a bus, a display and a directory for the
+# sockets of its own, so that what runs beside it neither sees its windows nor finds
+# its applications.
+on_own_display() {
+    local number=$1 own
+    shift
+    own=$(mktemp -d "/tmp/display$number.XXXXXX")
+    XDG_RUNTIME_DIR=$own TMPDIR=$own dbus-run-session -- \
+        xvfb-run --server-num="$number" --server-args="-screen 0 1280x1024x24 -noreset" "$@"
+}
+
+# The tests of nativane-gtk wait for windows nearly all of their time, so the large
+# program with its tests runs several times at once, each with some of the modules and a
+# display of its own. The last takes all that no other one names, so a new module is
+# never left out. A filter also takes the names that end in it: "menu::" has those of
+# context_menu too.
+gtk_shards=(
+    "table:: dialog:: tabs:: slider::"
+    "menu:: list:: resize::"
+    "image:: files:: clipboard:: native_host:: radio::"
+)
+gtk_tests() {
+    local gtk=(cargo test --locked -p nativane-gtk --test gtk --) dir=$logs/gtk/test.shards
+    local shard words filter skipped=() pids=() failed=() passed=()
+    rm -rf "$dir"
+    mkdir -p "$dir"
+    cargo test --locked -p nativane-gtk --lib --test ends || return
+    # A window that never closes ends here, long before the part's limit.
+    for shard in "${!gtk_shards[@]}"; do
+        read -ra words <<< "${gtk_shards[shard]}"
+        for filter in "${words[@]}"; do
+            skipped+=(--skip "$filter")
+        done
+        on_own_display $((111 + shard)) timeout --kill-after=10 300 "${gtk[@]}" "${words[@]}" \
+            > "$dir/$shard.log" 2>&1 &
+        pids+=($!)
+    done
+    on_own_display 110 timeout --kill-after=10 300 "${gtk[@]}" "${skipped[@]}" \
+        > "$dir/rest.log" 2>&1 &
+    pids+=($!)
+    local logs_of=("${!gtk_shards[@]}" rest) i
+    for i in "${!pids[@]}"; do
+        if wait "${pids[i]}"; then
+            passed+=("$dir/${logs_of[i]}.log")
+        else
+            failed+=("$dir/${logs_of[i]}.log")
+        fi
+    done
+    # Those that failed last, as the end of the log is shown.
+    cat ${passed[@]+"${passed[@]}"} ${failed[@]+"${failed[@]}"}
+    ((${#failed[@]} == 0)) || return 1
+    # Each test in one of them, and in no other.
+    local listed ran
+    listed=$("${gtk[@]}" --list 2> /dev/null | grep -c ': test$')
+    ran=$(awk '/^test result:/ { n += $4 + $6 + $8 } END { print n + 0 }' "$dir"/*.log)
+    echo "$ran of the $listed tests of the program ran or were ignored"
+    ((ran == listed)) || return 1
+    cargo test --locked -p nativane-gtk --doc
+}
+
+# with_built_libraries <command...>: no script for a binding builds or takes a library
+# meanwhile, as cargo puts one with other features where it takes it from.
+with_built_libraries() {
+    local status=0
+    lock_builds "${CARGO_TARGET_DIR:-$root/target}"
+    "$@" || status=$?
+    unlock_builds
+    return "$status"
+}
+
+# What is built before the tests run side by side: cargo builds one thing at a time, on
+# all processors.
+gtk_builds() {
     step clippy cargo clippy --locked -p nativane-gtk --all-targets -- -D warnings
     step test-build cargo test --locked -p nativane-gtk --no-run
-    # A window that never closes ends here, long before the part's limit.
-    step test timeout --kill-after=10 300 cargo test --locked -p nativane-gtk
-    step tests-ran gtk_tests_ran "$logs/gtk/test.log"
-    # The examples of the binding, each started and operated once.
     step binding-clippy cargo clippy --locked -p nativane --features inspect \
         --all-targets -- -D warnings
     # The command, for the sessions that the skill for agents shows.
     step cli-build cargo build --locked -p nativane-cli
     step binding-test-build cargo test --locked -p nativane --features inspect --no-run
+    step extension-clippy cargo clippy --locked -p nativane-extension-test --features gtk \
+        --all-targets -- -D warnings
+    step extension-test-build cargo test --locked -p nativane-extension-test --features gtk \
+        --test extension_gtk --no-run
+    step sample-clippy cargo clippy --locked -p nativane-sample --features c-abi --all-targets \
+        -- -D warnings
+    step sample-test-build cargo test --locked -p nativane-sample --no-run
+    step canvas-clippy cargo clippy --locked -p nativane-canvas --features c-abi --all-targets \
+        -- -D warnings
+    step canvas-test-build cargo test --locked -p nativane-canvas --features c-abi --no-run
+    step ffi-clippy cargo clippy --locked -p nativane-ffi --features test-support \
+        --all-targets -- -D warnings
+    step conformance-clippy cargo clippy --locked -p nativane-conformance \
+        --all-targets -- -D warnings
+    step conformance-build cargo test --locked -p nativane-conformance --no-run
+}
+
+# The tests, in lanes that run side by side, each with a display of its own.
+gtk_lane_gtk() {
+    step test gtk_tests
+    step tests-ran gtk_tests_ran "$logs/gtk/test.log"
+}
+
+gtk_lane_rust() {
+    # The examples of the binding, each started and operated once.
     step binding-test timeout --kill-after=10 120 \
         cargo test --locked -p nativane --features inspect --test examples
     # The widget of GTK that the skill for agents shows.
     step widget-test timeout --kill-after=10 60 \
         cargo test --locked -p nativane --features inspect --test widget
     # The handle of an extension, around a widget of a library in Rust.
-    step extension-clippy cargo clippy --locked -p nativane-extension-test --features gtk \
-        --all-targets -- -D warnings
     step extension-test timeout --kill-after=10 120 \
         cargo test --locked -p nativane-extension-test --features gtk --test extension_gtk
     # The sample, and its program in Rust. Those in the other languages are with the bindings.
-    step sample-clippy cargo clippy --locked -p nativane-sample --features c-abi --all-targets \
-        -- -D warnings
-    step sample-test timeout --kill-after=10 120 cargo test --locked -p nativane-sample
+    step sample-test with_built_libraries timeout --kill-after=10 120 \
+        cargo test --locked -p nativane-sample
     # The canvas, and its programs in Rust, with a user and a screen reader.
-    step canvas-clippy cargo clippy --locked -p nativane-canvas --features c-abi --all-targets \
-        -- -D warnings
-    step canvas-test timeout --kill-after=10 180 \
+    step canvas-test with_built_libraries timeout --kill-after=10 180 \
         cargo test --locked -p nativane-canvas --features c-abi
     step binding-tests-ran some_tests_ran "$logs/gtk/binding-test.log"
-    step ffi-clippy cargo clippy --locked -p nativane-ffi --features test-support \
-        --all-targets -- -D warnings
     step ffi-c-tests scripts/c-tests.sh gtk
     # Here, because the compiler of the container has AddressSanitizer.
     step ffi-c-tests-address scripts/c-tests.sh gtk address
     step ffi-c-tests-headless-address scripts/c-tests.sh headless address
-    step conformance-clippy cargo clippy --locked -p nativane-conformance \
-        --all-targets -- -D warnings
-    step conformance-build cargo test --locked -p nativane-conformance --no-run
     step conformance timeout --kill-after=10 120 \
         cargo test --locked -p nativane-conformance --test conformance
     step conformance-ran some_tests_ran "$logs/gtk/conformance.log"
@@ -344,12 +426,43 @@ steps_gtk_inside() {
     step bindings timeout --kill-after=10 120 \
         cargo test --locked -p nativane-conformance --test bindings
     step bindings-ran some_tests_ran "$logs/gtk/bindings.log"
-    # Each binding: its tests, its examples and the suite for bindings.
+}
+
+# Each binding: its tests, its examples and the suite for bindings.
+gtk_lane_cpp() {
     step cpp-binding scripts/binding-tests.sh cpp gtk
-    step cpp-binding-address scripts/binding-tests.sh cpp gtk address
     step python-binding scripts/binding-tests.sh python gtk
+}
+
+gtk_lane_checked() {
+    step cpp-binding-address scripts/binding-tests.sh cpp gtk address
     # With the race detector, which also checks the use of pointers.
     step go-binding-race scripts/binding-tests.sh go gtk race
+}
+
+# Runs in the container, under the virtual display.
+steps_gtk_inside() {
+    step inotify inotify_instance_left
+    step lock-file check_lock_file
+    step format cargo fmt -p nativane-gtk --check
+    gtk_builds
+
+    # From here on a failure does not stop what runs beside it, and all are named.
+    goes_on=1
+    local number=120 lane lanes=()
+    for lane in gtk rust cpp checked; do
+        # Counted here, as what runs beside has a copy of the number.
+        number=$((number + 1))
+        on_own_display "$number" "$script" __steps gtk-lane "$lane" &
+        lanes+=("$! $lane")
+    done
+    # A failed step is noted already, but not what ends a lane outside one.
+    for lane in "${lanes[@]}"; do
+        wait "${lane%% *}" && continue
+        echo "[$part] ${lane#* }: FAILED outside its steps"
+        echo "${lane#* }" >> "$logs/$part/failed"
+    done
+
     # The skill says how to depend on Nativane from a checkout: follow it, one
     # language after the other, until the application is on the screen.
     local language
@@ -358,6 +471,7 @@ steps_gtk_inside() {
     done
     # So does the page for whoever writes an extension, from an empty directory on.
     step extension-setup timeout --kill-after=10 900 scripts/extension-setup.sh
+    end_of_steps
 }
 
 wasm_bindgen_version() {
@@ -787,6 +901,7 @@ case ${1:-} in
             core) part=core; steps_core ;;
             gtk) part=gtk; steps_gtk ;;
             gtk-inside) part=gtk; steps_gtk_inside ;;
+            gtk-lane) part=gtk; goes_on=1; "gtk_lane_${3:?}" ;;
             web) part=web; steps_web ;;
             site) part=site; steps_site ;;
             macos) part=macos; steps_macos ;;
