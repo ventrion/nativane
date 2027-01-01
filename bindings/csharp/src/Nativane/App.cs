@@ -11,6 +11,10 @@ namespace Nativane;
 /// letters, digits, <c>_</c> and <c>-</c>, and does not begin with a digit.</param>
 public sealed unsafe class App(string id)
 {
+    private const string NotAsync =
+        "the function that builds the interface cannot be async, as the interface is shown when "
+        + "it returns: load in a handler or with Ui.Post, and set a state";
+
     private Action<NativaneException>? onError;
 
     /// <summary>Sets the function that gets each error after the interface is built: a wrong
@@ -80,14 +84,14 @@ public sealed unsafe class App(string id)
                 "an application cannot run inside a handler or another function of one: call it "
                 + "when that has returned");
         }
-        var ui = Make();
+        var ui = Make(isWithin: false);
         var before = SynchronizationContext.Current;
         try
         {
             SynchronizationContext.SetSynchronizationContext(ui.Context);
             Interrupts.Begin(ui);
             Build(ui, build);
-            Check(Native.nva_app_run(ui.Handle));
+            Check(Native.nva_app_run(ui.Handle), ui.Starter);
         }
         finally
         {
@@ -102,29 +106,85 @@ public sealed unsafe class App(string id)
     /// <summary>Not for use: an <c>async</c> function cannot build the interface.</summary>
     /// <param name="build">The function.</param>
     [EditorBrowsable(EditorBrowsableState.Never)]
-    [Obsolete(
-        "the function that builds the interface cannot be async, as the interface is shown when "
-        + "it returns: load in a handler or with Ui.Post, and set a state", true)]
+    [Obsolete(NotAsync, true)]
     public void Run(Func<Ui, Task> build) => throw new NotSupportedException();
 
-    private Ui Make()
+    /// <summary>Builds the interface within a program that has windows and a loop of its own, and
+    /// returns after the first turn. The program gets the widget of a Window from the namespace of
+    /// its platform, such as <c>Nativane.Gtk</c>, and puts it where it likes.</summary>
+    /// <remarks>
+    /// The loop of the program runs the application, until its last Window has closed, as after the
+    /// end of the window around it, or until <see cref="Running.Quit"/>. The errors are those of
+    /// <see cref="Run(Action{Ui})"/>; those of later turns go to <see cref="OnError(Action{NativaneException})"/>.
+    /// It may be called in a handler of another application.
+    /// <para>Call it on the thread of that loop, to which the application belongs then. With AppKit
+    /// that is the first one of the process.</para>
+    /// <para>What follows an <c>await</c> in a handler goes where the program has it go, with its
+    /// <c>SynchronizationContext</c>, as in Windows Forms and WPF. If there is none, it runs on the
+    /// thread of the application, as with <see cref="Run(Action{Ui})"/>. That is for functions that
+    /// Nativane calls: an <c>async</c> handler of a widget of the program is its own affair, and may
+    /// use <see cref="Ui.Post(Func{System.Threading.Tasks.Task}, string, int)"/>.</para>
+    /// <para>Ctrl-C is left to the program, and ends the process without <c>OnClosed</c> if that does
+    /// nothing. To save something, set <c>Cancel</c> in <c>Console.CancelKeyPress</c> and have the loop
+    /// end.</para>
+    /// </remarks>
+    /// <param name="build">Builds the interface.</param>
+    /// <returns>The application that runs. It goes on if nobody keeps this.</returns>
+    /// <exception cref="InterfaceException">Calls that build the interface were
+    /// wrong.</exception>
+    /// <exception cref="NativaneException">The application could not start.</exception>
+    public Running Start(Action<Ui> build)
     {
+        ArgumentNullException.ThrowIfNull(build);
+        using var pool = new AppKit.AutoreleasePool();
+        var ui = Make(isWithin: true);
+        try
+        {
+            using var around = ui.Context.Enter();
+            Build(ui, build);
+            Check(Native.nva_app_start(ui.Handle), ui.Starter);
+        }
+        catch (Exception)
+        {
+            // Refused if the library has ended it.
+            _ = Native.nva_app_destroy(ui.Handle);
+            ui.End();
+            throw;
+        }
+        return new Running(ui);
+    }
+
+    /// <summary>Not for use: an <c>async</c> function cannot build the interface.</summary>
+    /// <param name="build">The function.</param>
+    /// <returns>Nothing.</returns>
+    [EditorBrowsable(EditorBrowsableState.Never)]
+    [Obsolete(NotAsync, true)]
+    public Running Start(Func<Ui, Task> build) => throw new NotSupportedException();
+
+    private Ui Make(bool isWithin)
+    {
+        var starter = isWithin ? "App.Start" : "App.Run";
         ulong app = 0;
         try
         {
             var name = Utf8.Encode(id);
             fixed (byte* text = name)
             {
-                app = Native.nva_app_new(Native.AbiVersion, text, (nuint)name.Length);
+                var length = (nuint)name.Length;
+                app = isWithin
+                    ? Native.nva_app_new_within(Native.AbiVersion, text, length)
+                    : Native.nva_app_new(Native.AbiVersion, text, length);
             }
         }
         catch (Refused e)
         {
-            throw new NativaneException("App.Run", $"the id {e.Message}");
+            throw new NativaneException(starter, $"the id {e.Message}");
         }
-        Check(app == 0 ? Native.nva_last_error() : 0);
-        var ui = new Ui(app, onError);
-        _ = Native.nva_app_on_error(app, &Callbacks.Error, Callbacks.Keep(ui), &Callbacks.Release);
+        Check(app == 0 ? Native.nva_last_error() : 0, starter);
+        var ui = new Ui(app, onError) { Starter = starter };
+        _ = Native.nva_app_on_error(
+            app, &Callbacks.Error, Callbacks.Keep(ui),
+            isWithin ? &Callbacks.ReleaseStarted : &Callbacks.Release);
         return ui;
     }
 
@@ -144,12 +204,12 @@ public sealed unsafe class App(string id)
         }
     }
 
-    private static void Check(int status)
+    private static void Check(int status, string starter)
     {
         if (status != 0)
         {
             throw new NativaneException(
-                "App.Run", Utf8.LastError().Replace("nva_window_new", "Ui.Window"));
+                starter, Utf8.LastError().Replace("nva_window_new", "Ui.Window"));
         }
     }
 }

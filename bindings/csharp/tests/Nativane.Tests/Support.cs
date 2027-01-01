@@ -21,8 +21,9 @@ internal static class Support
     internal const string Id = "dev.nativane.Test";
 
     // Runs an application that ends by itself. `steps` builds the interface until its first
-    // `yield`, and goes on after each in a turn of its own. What it throws comes out of here,
-    // and so do errors if there is no handler for them.
+    // `yield`, and goes on after each in a turn of its own. What it yields may be steps again,
+    // such as `Until`. What it throws comes out of here, and so do errors if there is no handler
+    // for them.
     internal static void Run(
         Func<Ui, IEnumerable> steps, Action<NativaneException>? onError = null)
     {
@@ -30,8 +31,8 @@ internal static class Support
         ExceptionDispatchInfo? failure = null;
         new App(Id).OnError(onError ?? errors.Add).Run(ui =>
         {
-            var left = steps(ui).GetEnumerator();
-            left.MoveNext();
+            var left = new Stack<IEnumerator>([steps(ui).GetEnumerator()]);
+            left.Peek().MoveNext();
             // In the first turn there are no controls yet.
             ui.Post(() => ui.Post(Next));
 
@@ -39,10 +40,21 @@ internal static class Support
             {
                 try
                 {
-                    if (left.MoveNext())
+                    while (left.TryPeek(out var steps))
                     {
-                        ui.Post(Next);
-                        return;
+                        if (!steps.MoveNext())
+                        {
+                            left.Pop();
+                        }
+                        else if (steps.Current is IEnumerable within)
+                        {
+                            left.Push(within.GetEnumerator());
+                        }
+                        else
+                        {
+                            ui.Post(Next);
+                            return;
+                        }
                     }
                 }
                 catch (Exception e)
@@ -216,6 +228,9 @@ internal static unsafe partial class Library
     private static partial byte* nva_test_describe(ulong node);
 
     [LibraryImport(Name)]
+    private static partial byte* nva_test_parts(ulong node);
+
+    [LibraryImport(Name)]
     private static partial byte* nva_last_error_message();
 
     [LibraryImport(Name)]
@@ -243,6 +258,15 @@ internal static unsafe partial class Library
         }
     }
 
+    // The same for a node that may not be on the screen yet. Whether it is done.
+    internal static bool TryPerform(Node node, string action)
+    {
+        fixed (byte* text = Encoding.UTF8.GetBytes(action + "\0"))
+        {
+            return nva_test_perform(node.Handle, text) == 0;
+        }
+    }
+
     // The value of a property as Rust shows it.
     internal static string Property(Node node, string name)
     {
@@ -254,6 +278,9 @@ internal static unsafe partial class Library
 
     // The node with all that is in it, as the core has it.
     internal static string Describe(Node node) => Text(nva_test_describe(node.Handle));
+
+    // The parts that a NativeHost tells, asked for now: "a=text 0,0,20,10; b= 20.5,0,20,10".
+    internal static string PartsOf(Node node) => Text(nva_test_parts(node.Handle));
 
     // Whether the library has given a signal up.
     internal static bool IsGone(ulong signal) => nva_signal_refresh(signal) != 0;

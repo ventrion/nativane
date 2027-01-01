@@ -29,6 +29,7 @@ internal static unsafe class Callbacks
         Running = given;
         try
         {
+            using var around = given.Ui.Context.Enter();
             call(given);
         }
         catch (Exception e)
@@ -43,6 +44,16 @@ internal static unsafe class Callbacks
 
     [UnmanagedCallersOnly]
     internal static void Release(void* data) => GCHandle.FromIntPtr((nint)data).Free();
+
+    // That of the handler for errors of `App.Start`, the last one that the library releases. So
+    // this is the end.
+    [UnmanagedCallersOnly]
+    internal static void ReleaseStarted(void* data)
+    {
+        var ui = (Ui)Target(data)!;
+        GCHandle.FromIntPtr((nint)data).Free();
+        ui.End();
+    }
 
     [UnmanagedCallersOnly]
     internal static void Event(void* data, ulong node) => Run<Held>(data, held => held.Call());
@@ -93,10 +104,21 @@ internal static unsafe class Callbacks
     internal static void Value(void* data, ulong to) =>
         Run<Binding>(data, binding => binding.Give(to));
 
+    [UnmanagedCallersOnly]
+    internal static void Parts(void* data, ulong to) =>
+        Run<PartTeller>(data, teller => teller.Tell(to));
+
     // The handle is weak: nothing reads what has been collected.
     [UnmanagedCallersOnly]
-    internal static int Recompute(void* data) =>
-        Target(data) is Computed computed && computed.Run() ? 1 : 0;
+    internal static int Recompute(void* data)
+    {
+        if (Target(data) is not Computed computed)
+        {
+            return 0;
+        }
+        using var around = computed.Ui.Context.Enter();
+        return computed.Run() ? 1 : 0;
+    }
 
     [UnmanagedCallersOnly]
     internal static void Error(void* data, int status, int isReturned)
@@ -128,6 +150,8 @@ internal abstract class Given
 
     internal int Line { get; }
 
+    internal Ui Ui => ui;
+
     internal void Failed(Exception e)
     {
         if (e is Refused)
@@ -144,10 +168,10 @@ internal abstract class Given
 }
 
 // A handler or a posted function.
-internal sealed class Held(Ui ui, Delegate function, string method, string file, int line)
+internal class Held(Ui ui, Delegate function, string method, string file, int line)
     : Given(ui, method, file, line)
 {
-    internal void Call()
+    internal virtual void Call()
     {
         if (function is Func<Task> start)
         {
@@ -190,7 +214,7 @@ internal sealed class Held(Ui ui, Delegate function, string method, string file,
 // What follows an `await`. Unlike a posted function it also runs if the application ends first,
 // as it may have a file to close. .NET does not say whose it is, and only the exception of an
 // `async void` method arrives here.
-internal sealed class Rest(Ui ui, Action function) : Given(ui, "App.Run", "", -1)
+internal sealed class Rest(Ui ui, Action function) : Given(ui, ui.Starter, "", -1)
 {
     private readonly Ui ui = ui;
     private bool hasBegun;

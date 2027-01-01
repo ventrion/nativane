@@ -4,6 +4,7 @@ using System;
 using System.Collections.Generic;
 using System.Threading.Tasks;
 using Nativane;
+using Nativane.Gtk;
 
 new App("dev.nativane.Refused").Run(ui =>
 {
@@ -42,6 +43,11 @@ new App("dev.nativane.Refused").Run(ui =>
     count.Combine(name, async (n, text) => { await Task.Delay(n); return text; }); // wrong: CS0619
     count.Combine(name, async (n, _) => { await Task.Delay(n); }); // wrong: CS0619
 
+    ui.NativeHost().Parts(async () => { await Task.Yield(); return []; }); // wrong: CS4010
+    ui.NativeHost().Follow(count, (string text) => { }); // wrong: CS0411
+    ui.Label().Content(0); // wrong: CS1929
+    ui.Label().Widget(); // wrong: CS1929
+
     // And what has to compile next to that.
     string[] sizes = ["A4", "Letter"];
     ui.Select().Options("A4", "Letter").Options(sizes).Options([.. sizes, "A5"])
@@ -56,6 +62,9 @@ new App("dev.nativane.Refused").Run(ui =>
     ui.Column().Width(12).Height(Length.Auto).Padding(new Insets(Top: 4, Left: 2))
         .Children(ui.Label(), ui.Button(), ui.Row());
     ui.Table().Children(ui.TableColumn().Text("a"));
+    ui.NativeHost().Content(0).Follow(count, n => count.Value = n)
+        .Follow(name, async text => await Task.Delay(text.Length)).Follow(name, name.Set)
+        .Parts(() => [new("a", "A", new(0, 0, 10, 10))]).Grow(1);
     ui.Menu().Children(ui.MenuItem(), ui.Separator(), ui.Menu());
     // `List` of .NET and the kind get along.
     List<int> numbers = [1];
@@ -67,4 +76,5 @@ new App("dev.nativane.Refused").Run(ui =>
 
 // Nor the one that builds the interface, or handles the errors.
 new App("dev.nativane.Refused").Run(async ui => { await Task.Yield(); ui.Window(); }); // wrong: CS0619
+new App("dev.nativane.Refused").Start(async ui => { await Task.Yield(); ui.Window(); }); // wrong: CS0619
 new App("dev.nativane.Refused").OnError(async error => await Task.Yield()); // wrong: CS0619

@@ -101,6 +101,19 @@ internal static partial class InterruptTests
             Application(Press);
             Application(Press);
         },
+        ["started"] = () =>
+        {
+            GtkProgram.Begin();
+            new App(Id).Start(ui =>
+            {
+                ui.Window().OnClosed(() => Console.WriteLine("closed"));
+                Press(ui);
+            });
+            while (true)
+            {
+                GtkProgram.Pass();
+            }
+        },
         ["on two threads"] = () =>
         {
             using var both = new Barrier(3);
@@ -148,6 +161,11 @@ internal static partial class InterruptTests
 
     public static void It_works_for_the_next_application() =>
         Check.Equal("closed\nreturned\nclosed\nreturned\n130", Output("the next one"));
+
+    // The loop is that of the program, and so is the end.
+    [Only(Platform.Gtk)]
+    public static void Beside_the_loop_of_a_program_it_does_what_it_does_without_us() =>
+        Check.Equal("130", Output("started"));
 
     [Only(Platform.WithThreads)]
     public static void It_works_for_those_of_several_threads()

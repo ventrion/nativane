@@ -37,4 +37,42 @@ internal sealed class Context(Ui ui) : SynchronizationContext
     }
 
     public override SynchronizationContext CreateCopy() => this;
+
+    // Has this be the current one until the end of the scope, unless the program has one of its
+    // own on this thread, as with Windows Forms and WPF. `Run` has set this already, but with
+    // `App.Start` the loop is that of the program, and with GTK4 or AppKit there may be none.
+    internal Scope Enter()
+    {
+        var before = Current;
+        // That of another application is not for what this one awaits. And an `await` takes one
+        // of the base class for none.
+        var isFree = before is null or Nativane.Context
+            || before.GetType() == typeof(SynchronizationContext);
+        if (!isFree || ReferenceEquals(before, this))
+        {
+            return default;
+        }
+        SetSynchronizationContext(this);
+        return new Scope(before);
+    }
+
+    internal readonly ref struct Scope
+    {
+        private readonly SynchronizationContext? before;
+        private readonly bool isChanged;
+
+        internal Scope(SynchronizationContext? before)
+        {
+            this.before = before;
+            isChanged = true;
+        }
+
+        public void Dispose()
+        {
+            if (isChanged)
+            {
+                SetSynchronizationContext(before);
+            }
+        }
+    }
 }

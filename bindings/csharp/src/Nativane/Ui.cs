@@ -9,10 +9,11 @@ namespace Nativane;
 
 /// <summary>Makes the nodes and states of one application.</summary>
 /// <remarks>
-/// It belongs to the thread that has called <see cref="App.Run(Action{Ui})"/>, and so do the
-/// nodes and signals. On another one only <see cref="Post(Action, string, int)"/> and
-/// <see cref="Quit"/> work, and every other call is an error. Once the application has ended,
-/// calls do nothing and say nothing.
+/// It belongs to the thread that has called <see cref="App.Run(Action{Ui})"/> or
+/// <see cref="App.Start(Action{Ui})"/>, and so do the nodes and signals. On
+/// another one only <see cref="Post(Action, string, int)"/> and <see cref="Quit"/> work, and
+/// every other call is an error. Once the application has ended, calls do nothing and say
+/// nothing.
 /// </remarks>
 public sealed unsafe partial class Ui
 {
@@ -43,6 +44,9 @@ public sealed unsafe partial class Ui
     // The functions that compute a signal and are running, the innermost on top.
     internal readonly Stack<Computed> Computations = new();
 
+    // How many functions are running that compute something else.
+    private int computing;
+
     internal Ui(ulong app, Action<NativaneException>? onError)
     {
         Handle = app;
@@ -53,6 +57,9 @@ public sealed unsafe partial class Ui
 
     internal Context Context { get; }
 
+    // The method that has started the application, for errors that are the fault of no call.
+    internal string Starter { get; init; } = "App.Run";
+
     /// <summary>The <c>nva_app</c> of the C ABI, for tools and tests. An application does not
     /// need it.</summary>
     public ulong Handle { get; }
@@ -62,7 +69,7 @@ public sealed unsafe partial class Ui
     internal bool IsElsewhere => !Ended && Environment.CurrentManagedThreadId != thread;
 
     // Whether a function is running that only computes.
-    internal bool IsComputing => Computations.Count > 0;
+    internal bool IsComputing => Computations.Count > 0 || computing > 0;
 
     internal bool IsBuilt => Volatile.Read(ref errors) is null;
 
@@ -256,6 +263,20 @@ public sealed unsafe partial class Ui
         return false;
     }
 
+    // Runs a function that only computes something, such as the parts of a widget.
+    internal TResult Compute<TResult>(Func<TResult> run)
+    {
+        computing++;
+        try
+        {
+            return run();
+        }
+        finally
+        {
+            computing--;
+        }
+    }
+
     // Called when the application reads a signal. Another signal whose function does it would
     // not learn of a change, unless this one is its input.
     internal void Reads(ulong signal, string type)
@@ -310,7 +331,7 @@ public sealed unsafe partial class Ui
 
     // The library tells of this in the middle of its work.
     internal void TurnFailed(string reason) =>
-        Report(new NativaneException("App.Run", reason), isComputed: true);
+        Report(new NativaneException(Starter, reason), isComputed: true);
 
     // The interface is built. Returns what was wrong; later errors go to the handler.
     internal List<Exception> Built()
@@ -327,6 +348,10 @@ public sealed unsafe partial class Ui
     {
         lock (waiting)
         {
+            if (Ended)
+            {
+                return;
+            }
             Ended = true;
         }
         foreach (var error in waiting)
@@ -396,6 +421,7 @@ public sealed unsafe partial class Ui
         isTelling = true;
         try
         {
+            using var around = Context.Enter();
             onError(error);
         }
         catch (Exception e)
