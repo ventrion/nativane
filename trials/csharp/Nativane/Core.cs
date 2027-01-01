@@ -186,11 +186,11 @@ internal static unsafe class Callbacks
     }
 }
 
-internal sealed class Posted(Ui ui, SendOrPostCallback f, object? state)
+internal sealed class Posted(Ui ui, SendOrPostCallback f, object? state, bool isRest)
 {
     internal Ui Ui = ui; int ran;
     internal void Run() { if (Interlocked.Exchange(ref ran, 1) == 0) f(state); }
-    internal void Dropped() { if (Volatile.Read(ref ran) == 0) Ui.AfterEnd(f, state); }
+    internal void Dropped() { if (isRest && Volatile.Read(ref ran) == 0) Ui.AfterEnd(f, state); }
 }
 
 internal abstract class Binding { internal Ui Ui = null!; internal string Method = "", File = ""; internal int Line; internal abstract void Give(ulong o); }
@@ -243,6 +243,12 @@ public unsafe class Signal<T>
     { var a = Cell; var b = other.Cell; return Ui.Derive(() => compute(a.Value, b.Value), [Handle, other.Handle], [a, b], "Signal.Combine", file, line); }
     [Obsolete("a function that computes a signal cannot be async: load in a handler, and set a state", true)]
     public Signal<U> Map<U>(Func<T, Task<U>> compute) => throw new NotSupportedException();
+    [Obsolete("a function that computes a signal cannot be async: load in a handler, and set a state", true)]
+    public Signal<Task> Map(Func<T, Task> compute) => throw new NotSupportedException();
+    [Obsolete("a function that computes a signal cannot be async: load in a handler, and set a state", true)]
+    public Signal<U> Combine<B, U>(Signal<B> other, Func<T, B, Task<U>> compute) => throw new NotSupportedException();
+    [Obsolete("a function that computes a signal cannot be async: load in a handler, and set a state", true)]
+    public Signal<Task> Combine<B>(Signal<B> other, Func<T, B, Task> compute) => throw new NotSupportedException();
     public override string ToString() => $"<{GetType().Name.Split('`')[0]} {Cell.Value}>";
 }
 
@@ -300,7 +306,7 @@ public abstract unsafe class Node
 
 public sealed class Context(Ui ui) : SynchronizationContext
 {
-    public override void Post(SendOrPostCallback d, object? state) => ui.Post(d, state);
+    public override void Post(SendOrPostCallback d, object? state) => ui.Post(d, state, true);
     public override void Send(SendOrPostCallback d, object? state)
     {
         if (!ui.Elsewhere) { d(state); return; }
@@ -327,8 +333,8 @@ public sealed unsafe partial class Ui
     public void Quit() => Native.nva_app_quit(App);
     public bool Post(Func<Task> f) => Post(static s => { var h = (Held)s!; h.Watch(((Func<Task>)h.Function)()); }, new Held(this, f, "Ui.Post", "", 0));
     public bool Post(Action f) => Post(static s => ((Action)s!)(), f);
-    internal bool Post(SendOrPostCallback f, object? state) => Native.nva_app_post(App, &Callbacks.Task, Callbacks.Keep(new Posted(this, f, state)), &Callbacks.PostedReleased) == 0;
-    internal void PostOrRun(Action f) { if (Elsewhere) Post(f); else f(); }
+    internal bool Post(SendOrPostCallback f, object? state, bool isRest = false) => Native.nva_app_post(App, &Callbacks.Task, Callbacks.Keep(new Posted(this, f, state, isRest)), &Callbacks.PostedReleased) == 0;
+    internal void PostOrRun(Action f) { if (!Elsewhere || Ended || !Post(f)) f(); }
 
     // What an `await` goes on with after the end runs in the pool, one after the other, so that `finally` runs.
     static readonly TaskScheduler late = new ConcurrentExclusiveSchedulerPair().ExclusiveScheduler;
@@ -366,7 +372,8 @@ public sealed unsafe partial class Ui
     internal void Report(Exception e)
     {
         if (!Built) { Errors.Add(e); return; }
-        if (OnError is { } f && !Elsewhere) f(e);
+        if (Ended) Console.Error.WriteLine($"nativane: {e.Message}");
+        else if (OnError is { } f && !Elsewhere) f(e);
         else if (OnError is not null && Post(() => OnError(e))) { }
         else Console.Error.WriteLine($"nativane: {e.Message}");
     }

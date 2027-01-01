@@ -102,7 +102,10 @@ Trial("end", () =>
         ui.Window().Child(b = ui.Button().OnClick(async () => { try { await gate.Task; second = true; s.Value = 9; } finally { ran.Set(); } }));
         Shown(ui, () => { b.Perform("click"); ui.Post(ui.Quit); });
     });
-    gate.SetResult();
+    var dropped = true; var told = false;
+    New().OnError(_ => told = true).Run(ui => { Button b; ui.Window().Child(b = ui.Button().OnClick(async () => { ui.Quit(); ui.Post(() => dropped = false); await gate.Task; throw new Exception("after the end"); })); Shown(ui, () => b.Perform("click")); });
+    gate.SetResult(); Thread.Sleep(200);
+    Check("a function that was posted before the end is dropped, and a later error is printed", dropped && !told);
     Check("what follows an await runs after the end too, with its finally, and changes nothing", ran.Wait(2000) && second && s!.Value == 0);
 });
 

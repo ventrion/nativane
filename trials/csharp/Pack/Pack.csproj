@@ -1,0 +1,5 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup><TargetFramework>net10.0</TargetFramework><Nullable>enable</Nullable><ImplicitUsings>enable</ImplicitUsings><AllowUnsafeBlocks>true</AllowUnsafeBlocks><IsAotCompatible>true</IsAotCompatible>
+  <PackageId>Nativane.Trial</PackageId><AssemblyName>Nativane</AssemblyName><Version>0.0.1</Version><PackageOutputPath>../feed</PackageOutputPath><Description>x</Description><GenerateDocumentationFile>true</GenerateDocumentationFile><NoWarn>CS1591</NoWarn></PropertyGroup>
+  <ItemGroup><Compile Include="../Nativane/*.cs" /><None Include="../../../target/trial/debug/libnativane_ffi.so" Pack="true" PackagePath="runtimes/linux-x64/native/" /></ItemGroup>
+</Project>

@@ -9,7 +9,7 @@ Written on 2027-01-01 against .NET 10.0.16 and the branch `extensions`, for the 
 - **The shape of section 10 of the [architecture](../architecture.md#10-bindings) fits.** C# has overloading, so a property takes a value or a signal under one name, and the compiler refuses wrong names and types.
 - **The C ABI stays as it is.** No new function and no bridge in C: C# calls the library itself.
 - **`Run` blocks, and a handler may be `async`.** What follows an `await` is back on the thread of the application, as in WPF and Windows Forms.
-- **A small application stays small.** Compiled ahead of time (AOT), the counter of the trial is a program of 1.5 MB beside the library, or one single file with the library in it.
+- **A small application stays small.** Compiled ahead of time (AOT), the counter of the trial is a program of 1.5 MB beside the library of 5.7 MB. Both can also be one file.
 
 ```csharp
 using Nativane;
@@ -53,11 +53,11 @@ The trial is a generator of 80 lines, which makes all 29 kinds from the spec, an
 | AOT, and trimming | AOT on all@@AOT_MAC@@; trimming on Linux | no warning; errors keep their lines |
 | A page in a window of Windows Forms and of WPF | Windows | works, `await` too |
 | A NuGet package with the library in it | Linux | found with `dotnet run` and in four ways to publish |
-| An extension, in an assembly of its own | Linux, no screen | works, with AOT too |
+| An extension in an assembly of its own: a value, an event, an error, the end | Linux, no screen | works, with AOT too |
 | F# | Linux, no screen | works, with lines in errors |
-| Ctrl-C | Linux, no screen | the handler of `closed` runs, exit code 130 |
+| Ctrl-C, which the program caught and gave to `Quit` | Linux, no screen | the handler of `closed` runs, exit code 130 |
 
-**Not tried:** a Table, a List and other records; menus and dialogs for files; `Content` with a widget of the platform, and `Start` with GTK4 and AppKit; input methods; a real mouse and keyboard, as the clicks came from the functions for tests; ARM on Linux and Windows; and a package with the libraries of several platforms at once.
+**Not tried:** the suite for bindings; a Table, a List and other records; menus and dialogs for files; `Content` with a widget of the platform, and `Start` with GTK4 and AppKit; input methods; a real mouse and keyboard, as the clicks came from the functions for tests; ARM on Linux and Windows; and a package with the libraries of several platforms at once.
 
 ## Which .NET
 
@@ -65,7 +65,7 @@ The trial is a generator of 80 lines, which makes all 29 kinds from the spec, an
 
 **AOT and trimming work without a warning,** because everything that crosses to C is known when the program is compiled: `LibraryImport` for calls, and static methods with `UnmanagedCallersOnly` for callbacks. Nothing uses reflection. The project is marked with `IsAotCompatible`, so the compiler reports whoever breaks this, and warnings are errors.
 
-The counter on Linux, without the library of Nativane, which has 5.7 MB in the release 0.2.0:
+The counter on Linux, with `InvariantGlobalization`, without which AOT takes 0.1 MB more. Not counted is the library of Nativane, which has 5.7 MB in the release 0.2.0:
 
 | Published | Size | Start and end, without a screen |
 |---|---|---|
@@ -73,7 +73,7 @@ The counter on Linux, without the library of Nativane, which has 5.7 MB in the r
 | with .NET, trimmed, one file | 14.9 MB | 0.16 s |
 | **AOT** | **1.5 MB, one file** | **0.02 s** |
 
-**One file with everything.** AOT can also link the static library, `libnativane_ffi.a` or `nativane_ffi.lib`. That worked on Linux without a screen and on Windows@@STATIC_MAC@@. On Windows and macOS the project has to name the libraries of the system. I would describe this, and not put the static libraries into the package, as they are large. Without AOT, .NET can pack the shared library into the one file by itself, and unpacks it at the start.
+**One file with everything.** AOT can also link the static library, `libnativane_ffi.a` or `nativane_ffi.lib`. That worked on Linux without a screen and on Windows@@STATIC_MAC@@. On Windows and macOS the project has to name the libraries of the system. The file had 7.2 and 7.8 MB, with a library that was built for tests. I would describe this, and not put the static libraries into the package, as they are large. Without AOT, `IncludeNativeLibrariesForSelfExtract` packs the shared library into the one file, and .NET unpacks it at the start. That worked on Linux.
 
 ## The thread
 
@@ -83,13 +83,13 @@ The counter on Linux, without the library of Nativane, which has 5.7 MB in the r
 |---|---|
 | `await Task.Delay(5)` | runs on the thread of the application |
 | `await` of a library that uses `ConfigureAwait(false)` inside | the same |
-| `await Task.Delay(5).ConfigureAwait(false)` | runs on another thread. Setting a state there is an error with its line that names `Ui.Post`, and changes nothing |
+| `await Task.Delay(5).ConfigureAwait(false)` | runs on another thread. Setting a state there is an error with its line that names `Ui.Post`, and changes nothing. It goes to the error handler in the next turn, as in Python; the other languages print it |
 | an exception after an `await` | goes to the error handler, with the line where the handler was given |
 | a task that was cancelled | the same. `HttpClient` cancels when its time is over, so silence would hide a download that has failed |
 | an `async void` method | its exception reaches the error handler too, but without a line, as .NET does not say whose it is |
 | `task.Wait()` or `.Result` for a task that needs the thread | waits for ever, as in WPF. The documentation has to say it |
 
-**After the end,** the application cannot take what follows an `await`. WPF drops it, and then no `finally` runs. I recommend to run it on a thread of the pool, one after the other, so that a handler can close its file. Calls to Nativane do nothing there and say nothing, as in TypeScript. This is for a program that goes on after `Run`: a process that ends does not wait.
+**After the end,** the application cannot take what follows an `await`. WPF drops it, and then no `finally` runs. I recommend to run it on a thread of the pool, one after the other, so that a handler can close its file. Calls to Nativane do nothing there and say nothing, as in TypeScript, and an exception is printed. What was given to `Ui.Post` is dropped, as in every language. This is for a program that goes on after `Run`: a process that ends does not wait.
 
 **An `await` in `Main` before `Run`** moves the program to another thread, as `Main` has no context. On Linux and Windows `Run` works there too. @@MAC_ASYNC@@
 
@@ -143,7 +143,7 @@ static TextInput NameField(Ui ui, State<string> name) =>
 - **`null`** is no value of any property. The compiler warns or refuses, and what gets through is an error with its line.
 - **A text with half of a surrogate pair** is an error, as .NET would change it without a word.
 - **Changes.** Two values are the same if `Equals` says so, except for one object that is set again: it may have been changed in place, so it counts as a change, as in Python. So a `record` works as one expects.
-- **Ctrl-C** calls `quit`, and the exit code is 130, as in TypeScript.
+- **Ctrl-C** is to call `quit`, with the exit code 130, as in TypeScript, unless the program listens for it.
 - **The widgets of a platform** are in `Nativane.Gtk`, `Nativane.Win32` and `Nativane.AppKit` of the same package. They take an address as `nint`, which every library for GTK, Windows or macOS can give. So the package depends on none.
 
 **F#** uses the same package: `count.Value <- count.Value + 1`. It gave three rules to the generator, which cost C# nothing: an overload with a plain `double` for lengths and insets, `params` with an array and not with a span, and no error without a line where F# passes none. I recommend to keep one program in F# in the tests, and to promise no more.
@@ -163,7 +163,7 @@ Button.OnClick: Exception: no luck (Program.cs:66)
 
 **`Run` throws an `InterfaceException`** with all wrong calls. An exception of the function that builds the interface comes out as it is, with its stack. Later errors go to `OnError`, or are printed.
 
-**The compiler refused 16 of 16 mistakes** in the trial, each at its line: a number or a state of numbers as a text, a property and an event that the kind does not have, a Window or a Label where it cannot be, a payload of another type, a value of another enum and a number in its place, another type for a state, a signal as a condition, `null` as a text, `name.Set` for a truth value, a whole number for a Slider, and both kinds of `async` above. The test of the binding compiles such a file and compares the list, as the other bindings do.
+**The compiler refused 19 of 19 mistakes** in the trial, each at its line: a number or a state of numbers as a text, a property and an event that the kind does not have, a Window or a Label where it cannot be, a payload of another type, a value of another enum and a number in its place, another type for a state, a signal as a condition, `null` as a text, `name.Set` for a truth value, a whole number for a Slider, and five functions that must not be `async`. The test of the binding compiles such a file and compares the list, as the other bindings do.
 
 **I recommend no analyzer of our own.** It would be a second project, for mistakes that are errors with a line when the program runs. One thing remains: a lambda that does nothing but throw counts as `async` for the compiler, so `Run(ui => throw ...)` is refused with the wrong reason.
 
@@ -171,7 +171,7 @@ Button.OnClick: Exception: no luck (Program.cs:66)
 
 - **The apartment.** A program with `Main` has to say `[STAThread]` for Windows Forms and WPF. Nativane worked in both apartments. By its source, its dialogs for files have a thread of their own, so they should not depend on it either; the suite has to show that.
 - **The manifest.** None is needed. The library asks for the controls of today and the awareness of the scale itself.
-- **Within WPF and Windows Forms** there is `App.Start`, with the window from `nva_win32_window_widget`. In WPF a class of 11 lines, an `HwndHost`, shows it. There `await` uses the context of the program around, so `Start` sets none if there is one.
+- **Within WPF and Windows Forms** there is `App.Start`, with the window from `nva_win32_window_widget`. In WPF a class of 11 lines, an `HwndHost`, shows it. There `await` uses the context of the program around, so `Start` sets none if there is one. A program around GTK4 or AppKit may have none. There the binding has to set its own around each callback, or what follows an `await` would be on another thread. That was not tried.
 - **The scale.** The page takes that of its thread, and `SetParent` worked. But the trial has shown only "system aware". The second run was to have one scale for each monitor, which Windows Forms did not get, probably because WPF was in the same program. This needs a test of its own.
 - **A console window** opens beside the application unless the project has `<OutputType>WinExe</OutputType>`.
 
@@ -183,7 +183,7 @@ An extension has an assembly and a package of its own. The generator writes it f
 new Stepper(ui).Id("stepper").Grow(1).Amount(amount).OnChange(amount.Set)
 ```
 
-`Stepper` is made with `new`, as another package can add no method to `Ui`. It inherits what each host has from `Extension<Stepper>`, whose methods return a `Stepper`, so the chain goes on. A method that C calls cannot be in a generic type, so these are in a class beside it. The trial made the one of `bindings/extension-test` with its library in C: properties, an event, an error with its line, and the end of the instance. A module for the name of the package, a key such as `csharp = "Acme.Gauge"`, is needed in the description, as `go` is there. The pen of the canvas is written by hand, as in Python and Go.
+`Stepper` is made with `new`, as another package can add no method to `Ui`. It inherits what each host has from `Extension<Stepper>`, whose methods return a `Stepper`, so the chain goes on. A method that C calls cannot be in a generic type, so these are in a class beside it. The trial made the one of `bindings/extension-test` with its library in C: a value, an event, an error with its line, and the end of the instance. To follow a signal, what the user does against older values, internal events and the release of handlers (section 11) were not tried. The description needs a key for the name of the package, such as `csharp = "Acme.Gauge"`, as it has `go`. The pen of the canvas is written by hand, as in Python and Go.
 
 ## Packages
 
@@ -224,11 +224,11 @@ Each part is for one worker and is read by somebody who has not written it. "Gre
 | 2 | By hand: `App`, `Ui`, callbacks, errors with lines, states and signals with their release. `scripts/binding-tests.sh csharp headless` | their tests and the file of what must not compile; the counter and the form |
 | 3 | The thread: the context, `async` handlers, `Post`, the end, Ctrl-C | tests for each line of the table above, also with AOT |
 | 4 | Records: Table, List, sorting, selection | their tests; the example `tasks` |
-| 5 | The program for the suite for bindings, with the generator of `every` | the suite without a screen and with GTK4 |
-| 6 | Windows and macOS: the `part` in `check.yml` | the suite, the tests and the examples there, and one program with AOT |
-| 7 | Widgets of the platform, `Parts`, `Follow`, and `Start` in GTK4, Windows Forms, WPF and AppKit | the example `embedded` on each |
-| 8 | Extensions: the generator, the key in the description, the pen of the canvas | the tests of `extension-test`, `extension-shapes`, the sample and the canvas |
-| 9 | The package, tried on other machines, and the step in `release.yml` without publishing | `scripts/release/library.sh test` on each platform |
-| 10 | Section 10 of the architecture, an ADR, the README, the guides, the skill and the website; the program in F# | `scripts/check.sh core` and `site` |
+| 5 | Widgets of the platform, `Parts`, `Follow`, and `Start` with its context, first with GTK4 | their tests; the example `embedded` with GTK4 |
+| 6 | The program for the suite for bindings, with the generator of `every`; the programs of the guides | the suite, the examples and the guides without a screen and with GTK4 |
+| 7 | Windows and macOS: the `part` in `check.yml`, `Start` in Windows Forms, WPF and AppKit | the suite, the tests and the examples there, `embedded` too, and one program with AOT |
+| 8 | Extensions: the generator, the key in the description, the pen of the canvas | the tests of `extension-test` and `extension-shapes`; the programs of the sample, and `chart` and `stars`; `scripts/extension-setup.sh` with C# |
+| 9 | The packages of Nativane and of an extension, with the versions of Nativane that it takes, tried on other machines; the step in `release.yml` without publishing | `library.sh test` and `extension.sh test` of `scripts/release` on each platform |
+| 10 | Section 10 of the architecture, an ADR, the README, the guides, the skill and the website; the program in F# | `scripts/check.sh core` and `site`; the steps of the skill with C# |
 
-Parts 1 to 3 come one after the other. After them 4, 5 and 7 can go beside each other, then 6, 8 and 9. Section 10 grows with each part that decides something, and 10 completes it.
+Parts 1 to 3 come one after the other. After them 4 and 5 can go beside each other, then 6. After that 7 and 8 can, and then 9. Section 10 grows with each part that decides something, and 10 completes it.
