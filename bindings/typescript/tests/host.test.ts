@@ -125,12 +125,15 @@ test("a wrong part is told of and left out", async () => {
       { name: 1, text: "", frame },
       { name: "c", text: "" },
       { name: "d", text: "", frame: { ...frame, x: "1" } },
+      // Node would change half of a character without a word.
+      { name: "f\ud83d", text: "", frame },
+      { name: "g", text: "\ude00", frame },
     ] as unknown as Part[];
     const host = ui.nativeHost().parts(() => [...odd, { name: "e", text: "", frame }]);
     ui.window().child(host);
     yield;
     assert.equal(parts(host), "e= 0,0,1,1");
-    yield* until(() => errors.length === 4);
+    yield* until(() => errors.length === 6);
     for (const error of errors.splice(0)) {
       assert.match(
         error.message,

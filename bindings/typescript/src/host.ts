@@ -5,6 +5,7 @@ import { Call, Given, refusePromise } from "./errors.ts";
 import { native } from "./native.ts";
 import { handlerOf, isFunction, Node } from "./node.ts";
 import { type Cell, Signal } from "./signal.ts";
+import { textOf } from "./values.ts";
 
 /** A place in the widget of a NativeHost, in logical pixels from its corner at the top left. */
 export interface Rect {
@@ -109,10 +110,12 @@ function partsOf(app: Application, given: Given<() => Iterable<Part>>): (out: bi
 function addPart(app: Application, call: Call, out: bigint, part: Part): void {
   try {
     const { name, text, frame: { x, y, width, height } } = part;
-    if (native.valueAddPart(out, name, text, x, y, width, height) !== 0) app.refused(call);
+    const status = native.valueAddPart(out, textOf(name), textOf(text), x, y, width, height);
+    if (status !== 0) app.refused(call);
   } catch {
     const message = "takes a function that returns parts, each with a `name` and a `text`, " +
-      "which are strings, and a `frame` with the numbers `x`, `y`, `width` and `height`";
+      "which are strings without halves of surrogate pairs, and a `frame` with the numbers " +
+      "`x`, `y`, `width` and `height`";
     app.report(call.error(`${message}, not ${app.shown(part)}`));
   }
 }

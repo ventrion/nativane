@@ -127,9 +127,14 @@ export class Application {
     if (!this.#isOver) this.report(call.error(native.lastError()));
   }
 
-  /** A function of the application has thrown, which the library has called. */
+  /**
+   * A function of the application has thrown. That of a handler which goes on after the end is
+   * printed, as it is no wrong call and nobody else would learn of it.
+   */
   failed(call: Call, thrown: unknown): void {
-    this.report(call.error(`the function has thrown ${summary(thrown)}`, { cause: thrown }));
+    const error = call.error(`the function has thrown ${summary(thrown)}`, { cause: thrown });
+    if (this.#isOver) show(error);
+    else this.report(error);
   }
 
   /**
@@ -172,12 +177,12 @@ export class Application {
 
   /**
    * The one place where the errors of all calls arrive. `isComputed` says that it comes with
-   * something that the library computes.
+   * something that the library computes. Calls after the end say nothing, as a handler goes on
+   * after its `await` when the user has closed the window.
    */
   report(error: NativaneError, isComputed = false): void {
-    if (this.#isOver) {
-      show(error);
-    } else if (this.#collected !== undefined) {
+    if (this.#isOver) return;
+    if (this.#collected !== undefined) {
       this.#collected.push(error);
     } else if (isComputed || this.computing > 0 || this.isBuildingRow) {
       this.#hold(error);

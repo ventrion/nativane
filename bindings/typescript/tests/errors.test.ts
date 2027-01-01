@@ -7,6 +7,7 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
+import { inspect } from "node:util";
 import { fileURLToPath } from "node:url";
 
 import { Application } from "../src/application.ts";
@@ -298,6 +299,8 @@ test("a call after the await of a handler has its own line, and none after the e
   let isDone = false;
   await run(function* (ui) {
     const row = ui.row();
+    const count = ui.state(1);
+    const records = ui.records(["a"], (text) => text);
     let goOn!: () => void;
     const end = new Promise<void>((done) => goOn = done);
     ui.window().child(row).onClosed(() => goOn());
@@ -309,12 +312,38 @@ test("a call after the await of a handler has its own line, and none after the e
       await new Promise((done) => setImmediate(done));
       row.gap(-2);
       ui.state(1).set(2);
+      assert.equal(records.get(undefined as never), undefined);
+      records.put(5 as never);
+      records.selected(ui.state(5) as never);
+      count.map(async (n) => n);
+      count.map((n) => n).combine(5 as never, () => 1);
       isDone = true;
     });
     yield* until(() => errors.length === 1);
   }, (error) => errors.push(error));
-  while (!isDone) await new Promise((done) => setImmediate(done));
+  const text = await printed(async () => {
+    while (!isDone) await new Promise((done) => setImmediate(done));
+  });
+  assert.equal(text, "");
   assert.deepEqual(errors.map((error) => error.line), [here]);
+});
+
+test("what cannot even be shown is told of all the same", async () => {
+  const odd = { [inspect.custom]: () => { throw new Error("not to be seen"); } };
+  let goOn!: () => void;
+  const text = await printed(async () => {
+    await run(function* (ui) {
+      ui.window();
+      ui.post(async () => {
+        await new Promise<void>((done) => goOn = done);
+        throw odd;
+      });
+      yield;
+    });
+    goOn();
+    await new Promise((done) => setImmediate(done));
+  });
+  assert.match(text, /^nativane: Ui\.post: the function has thrown .*\(errors\./);
 });
 
 test("a method that is given itself has the line of that", () => {

@@ -64,7 +64,8 @@ function ends(app: Application): void {
  * });
  * ```
  *
- * `id` names the application for the platform, in the form `org.example.Counter`.
+ * `id` names the application for the platform, in the form `org.example.Counter`. `build`
+ * cannot be `async`, as the interface is shown when it returns.
  *
  * Node goes on while the application runs, so a handler may be `async` and wait for a file or
  * a server. What computes for long keeps the windows waiting, as it does for everything in

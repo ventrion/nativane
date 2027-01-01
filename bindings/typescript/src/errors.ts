@@ -271,6 +271,11 @@ export function show(error: NativaneError): void {
 
 /** Prints something for the developer. */
 export function tell(message: string, cause?: unknown): void {
-  const details = cause === undefined ? "" : `${inspect(cause)}\n`;
+  let details = "";
+  try {
+    if (cause !== undefined) details = `${inspect(cause)}\n`;
+  } catch {
+    // An object may say how it is shown, which may fail. The message has what there is.
+  }
   process.stderr.write(`nativane: ${message}\n${details}`);
 }

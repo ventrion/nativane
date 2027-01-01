@@ -10,7 +10,7 @@ import { Application } from "../src/application.ts";
 import { native } from "../src/native.ts";
 import type { Child } from "../src/node.ts";
 import type { Signal } from "../src/signal.ts";
-import { collected, ID, run, runToEnd, untilCollected } from "./support.ts";
+import { acts, collected, ID, rows, run, runToEnd, untilCollected } from "./support.ts";
 
 /** Whether the library has given the signal up. */
 const isGone = (signal: bigint): boolean => native.signalRefresh(signal) !== 0;
@@ -65,11 +65,41 @@ test("a signal stays for as long as something needs it", async () => {
     yield;
     yield;
     assert.equal(seen.at(-1), -6);
+    // The application has nothing of what computes this text.
+    assert.equal(acts.testProperty(label.handle_, "text"), 'String("12")');
     label.text("a value");
     host.destroy();
     // `kept` and the one that it is made of.
     yield* untilCollected(() => native.callbacks() <= before + 2);
     assert.equal(kept.get(), 12);
+  });
+});
+
+test("a row and a selection follow after the collector has run", async () => {
+  await run(function* (ui) {
+    const notes = ui.records([{ key: "a", text: "one" }, { key: "b", text: "two" }], (n) => n.key);
+    const keys = ui.state<readonly string[]>(["b"]);
+    const label = ui.label();
+    const list = ui.list().rowHeight(20).height(100);
+    const unused: bigint[] = [];
+    const make = (): void => {
+      label.text(notes.selected(keys).map((found) => found.map((n) => n.text).join()));
+      list.records(notes, (note) => ui.label().text(note.map((n) => n.text.toUpperCase())));
+      unused.push(ui.state(0).map((n) => n).handle_);
+    };
+    make();
+    ui.window().child(ui.column().children(label, list));
+    yield;
+    yield* untilCollected(() => unused.every(isGone));
+    notes.put({ key: "b", text: "three" });
+    yield;
+    yield;
+    assert.equal(acts.testProperty(label.handle_, "text"), 'String("three")');
+    assert.match(rows(list), /=THREE$/);
+    keys.set(["a", "b"]);
+    yield;
+    yield;
+    assert.equal(acts.testProperty(label.handle_, "text"), 'String("one,three")');
   });
 });
 

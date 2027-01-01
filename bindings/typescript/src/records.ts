@@ -844,6 +844,11 @@ class Cells<T> extends Shown<T> {
       const message = `the function has to return an array of strings, not ${this.app.shown(texts)}`;
       throw new Wrong(`${message}, ${of}`);
     }
+    if (!texts.every((text) => text.isWellFormed())) {
+      throw new Wrong(
+        `the function has to return strings without halves of surrogate pairs, ${of}`,
+      );
+    }
     if (texts.length !== columns) {
       throw new Wrong(
         "the function has to return a text for each column, of which there are " +

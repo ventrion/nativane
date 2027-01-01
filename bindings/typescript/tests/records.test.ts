@@ -549,3 +549,16 @@ test("a table keeps its records and function until it goes", async () => {
     assert.ok(held["stays"]!.deref());
   });
 });
+
+test("a text of a row with half of a character is an error, and the row stays empty", async () => {
+  const errors: NativaneError[] = [];
+  await run(function* (ui) {
+    const files = ui.records([file("a", 1), file("b\ud83d", 2)], ({ size }) => `${size}`);
+    const table = ui.table().child(ui.tableColumn()).records(files, ({ name }) => [name]);
+    ui.window().child(table);
+    yield* until(() => errors.length > 0);
+    assert.doesNotMatch(rows(table), /\ufffd/);
+  }, (error) => errors.push(error));
+  assert.equal(errors.length, 1);
+  assert.match(errors[0]!.message, /^Table\.records: .*without halves of surrogate pairs.*"2".*\(records\./);
+});
