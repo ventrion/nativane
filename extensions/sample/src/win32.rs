@@ -7,12 +7,8 @@ use std::cell::{Cell, OnceCell};
 use std::ffi::c_void;
 use std::rc::Rc;
 
-use windows::Win32::Foundation::{HANDLE, HWND, LPARAM, LRESULT, POINT, RECT, WPARAM};
+use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, POINT, RECT, WPARAM};
 use windows::Win32::Graphics::Gdi::MapWindowPoints;
-use windows::Win32::System::ApplicationInstallationAndServicing::{
-    ACTCTXW, ActivateActCtx, CreateActCtxW, DeactivateActCtx, ReleaseActCtx,
-};
-use windows::Win32::System::LibraryLoader::LoadLibraryW;
 use windows::Win32::System::SystemServices::{SS_CENTER, SS_CENTERIMAGE};
 use windows::Win32::UI::HiDpi::GetDpiForWindow;
 use windows::Win32::UI::Shell::{DefSubclassProc, SetWindowSubclass};
@@ -78,41 +74,6 @@ fn child(
     .map_err(failed)
 }
 
-/// While it lives, Windows makes the buttons of today. Without it, or a manifest of the
-/// application, they are those of Windows 95.
-struct Styles(HANDLE, usize);
-
-impl Styles {
-    fn activate() -> Option<Styles> {
-        // SAFETY: `context` names a manifest that has been in this library since Windows XP,
-        // and the calls get what the ones before them have returned.
-        unsafe {
-            let context = ACTCTXW {
-                cbSize: size_of::<ACTCTXW>() as u32,
-                // ACTCTX_FLAG_HMODULE_VALID and ACTCTX_FLAG_RESOURCE_NAME_VALID.
-                dwFlags: 0x80 | 0x08,
-                hModule: LoadLibraryW(w!("shell32.dll")).ok()?,
-                lpResourceName: PCWSTR(std::ptr::without_provenance(124)),
-                ..Default::default()
-            };
-            let context = CreateActCtxW(&context).ok()?;
-            let mut cookie = 0;
-            let is_active = ActivateActCtx(Some(context), &mut cookie).is_ok();
-            is_active.then_some(Styles(context, cookie))
-        }
-    }
-}
-
-impl Drop for Styles {
-    fn drop(&mut self) {
-        // SAFETY: undoes what `activate` has done, on the same thread.
-        unsafe {
-            let _ = DeactivateActCtx(0, self.1);
-            ReleaseActCtx(self.0);
-        }
-    }
-}
-
 /// Pixels for each logical one.
 fn scale(window: HWND) -> f64 {
     // SAFETY: takes any handle, and returns 0 for one that is gone.
@@ -154,7 +115,6 @@ impl View {
                 step: OnceCell::new(),
             }),
         };
-        let _styles = Styles::activate();
         let plain = WINDOW_EX_STYLE::default();
         let centered = WINDOW_STYLE(SS_CENTER.0 | SS_CENTERIMAGE.0);
         view.own.parts.set([
@@ -362,20 +322,6 @@ mod tests {
         view.click(1);
         view.click(0);
         assert_eq!(steps.take(), [1.0, -1.0]);
-        Ok(())
-    }
-
-    #[test]
-    fn the_buttons_are_those_of_today() -> Result<(), Error> {
-        let view = View::new()?;
-        // BCM_GETIDEALSIZE, which those of Windows 95 do not know.
-        let mut size = [0_i32; 2];
-        let place = LPARAM((&raw mut size) as isize);
-        let button = view.own.parts.get()[0];
-        // SAFETY: the message writes two numbers to `size`, which lives until it returns.
-        let is_known = unsafe { SendMessageW(button, 0x1601, None, Some(place)) };
-        assert_eq!(is_known.0, 1);
-        assert!(size[0] > 20 && size[1] > 10, "{size:?}");
         Ok(())
     }
 }

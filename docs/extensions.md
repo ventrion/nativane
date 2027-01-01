@@ -397,7 +397,7 @@ impl View {
 
 The others have the same functions with other controls:
 
-- [src/win32.rs](../extensions/sample/src/win32.rs) for Windows. The buttons are in a window of their own, a child of `HWND_MESSAGE` that has its natural size from the start. Its procedure hears of the clicks, passes the font on to what is in it, and asks the window around it for the colours. The buttons are made with `Styles`, or they look like those of Windows 95. All calls of Win32 are `unsafe`: say above each why it holds.
+- [src/win32.rs](../extensions/sample/src/win32.rs) for Windows. The buttons are in a window of their own, a child of `HWND_MESSAGE` that has its natural size from the start. Its procedure hears of the clicks, passes the font on to what is in it, and asks the window around it for the colours. The buttons look as those of today without you doing anything, except within a program with a loop of its own, where Nativane gives the thread that look only while `start` builds the interface and in its turns, so that what is made at another time has the look that the program's manifest asks for. All calls of Win32 are `unsafe`: say above each why it holds.
 - [src/appkit.rs](../extensions/sample/src/appkit.rs) for macOS. A class of Objective-C, defined with `define_class!`, is what the buttons call. AppKit counts from the bottom, so `frames` turns the places around.
 
 [src/view.rs](../extensions/sample/src/view.rs) is for tests without a screen, and for a platform that you leave out. To leave one out, delete its line in `src/lib.rs`, and its file if you like.

@@ -8,9 +8,10 @@ use std::time::{Duration, Instant};
 
 use nativane_core::{Action, Application, EventKind, NodeId, PropertyId, WidgetKind};
 use nativane_win32::windows::Win32::Foundation::{HWND, LPARAM};
+use nativane_win32::windows::Win32::UI::Controls::BCM_GETIDEALSIZE;
 use nativane_win32::windows::Win32::UI::Input::KeyboardAndMouse::VK_TAB;
 use nativane_win32::windows::Win32::UI::WindowsAndMessaging as wm;
-use nativane_win32::windows::core::BOOL;
+use nativane_win32::windows::core::{BOOL, w};
 
 use crate::support::{Ui, alone, client, handled, post, send, thread};
 use crate::user::{bring_to_front, press};
@@ -285,4 +286,102 @@ fn a_foreign_loop_runs_the_turns() {
         }
     }
     assert_eq!(ui.win32.take_errors(), []);
+}
+
+/// Whether a button that is made now, as the library of an extension makes its own,
+/// is one of today: only version 6 of the Common Controls says what size it would like.
+fn makes_current_buttons() -> bool {
+    let mut size = [0_i32; 2];
+    // SAFETY: the texts are constants, the message writes two numbers to `size`, which
+    // lives until it returns, and the button is destroyed once.
+    unsafe {
+        let button = wm::CreateWindowExW(
+            wm::WINDOW_EX_STYLE(0),
+            w!("BUTTON"),
+            w!("More"),
+            wm::WS_CHILD,
+            0,
+            0,
+            0,
+            0,
+            Some(wm::HWND_MESSAGE),
+            None,
+            None,
+            None,
+        )
+        .unwrap();
+        let place = LPARAM((&raw mut size) as isize);
+        let is_known = wm::SendMessageW(button, BCM_GETIDEALSIZE, None, Some(place));
+        wm::DestroyWindow(button).unwrap();
+        is_known.0 == 1
+    }
+}
+
+/// The library of an extension need not ask for the current look: a thread with an
+/// application with a loop of its own has it, from then on.
+#[test]
+fn what_an_extension_makes_has_the_current_look() {
+    let _alone = alone();
+    // Threads of their own, which nothing has given the look before.
+    std::thread::spawn(|| {
+        assert!(!makes_current_buttons(), "the tests have no manifest");
+        let first = nativane_win32::application().unwrap();
+        let second = nativane_win32::application().unwrap();
+        assert!(makes_current_buttons(), "between two calls of the library");
+        // A window of the program, made while the applications live, as one around a
+        // widget of theirs may be: it keeps the look that it was made with.
+        // SAFETY: the texts are constants.
+        let window = unsafe {
+            wm::CreateWindowExW(
+                wm::WINDOW_EX_STYLE(0),
+                w!("STATIC"),
+                w!("outlives"),
+                wm::WS_CHILD,
+                0,
+                0,
+                0,
+                0,
+                Some(wm::HWND_MESSAGE),
+                None,
+                None,
+                None,
+            )
+        }
+        .unwrap();
+        drop(first);
+        drop(second);
+        // SAFETY: takes numbers, and the window was just made, and is destroyed once.
+        unsafe {
+            wm::SendMessageW(window, wm::WM_GETTEXTLENGTH, None, None);
+            wm::DestroyWindow(window).unwrap();
+        }
+        assert!(makes_current_buttons(), "it stays");
+
+        nativane_win32::run(|app| {
+            assert!(makes_current_buttons(), "while the interface is built");
+            let window = app.create(WidgetKind::Window)?;
+            app.poster().post(move |app| {
+                assert!(makes_current_buttons(), "in a turn");
+                handled(app.close(window));
+            })?;
+            Ok(())
+        })
+        .unwrap();
+    })
+    .join()
+    .unwrap();
+
+    // Within a program with a loop of its own, only while the library has the turn.
+    std::thread::spawn(|| {
+        let running = nativane_win32::start(|app| {
+            assert!(makes_current_buttons(), "while the interface is built");
+            app.create(WidgetKind::Window)?;
+            Ok(())
+        })
+        .unwrap();
+        assert!(!makes_current_buttons(), "that program says how it looks");
+        running.quit();
+    })
+    .join()
+    .unwrap();
 }
