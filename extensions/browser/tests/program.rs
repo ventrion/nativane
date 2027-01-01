@@ -145,6 +145,18 @@ fn a_page_gets_the_pointer_and_keys_but_no_drag() {
     let place = tempfile::tempdir().unwrap();
     let mut program = Program::start(place.path(), &server.at("/input"));
     program.shows("Input", &server.at("/input"));
+    let is_unsupported = |refused| {
+        let Err(ClientError::Refused(error)) = refused else {
+            panic!("{refused:?}");
+        };
+        let data = error.data.unwrap();
+        assert_eq!((data.reason, data.done), (Some(Refusal::Unsupported), None));
+    };
+    if cfg!(target_os = "macos") {
+        // The backend there has no pointer and no keys for it yet.
+        let press = Some(Argument::String("50,25".into()));
+        return is_unsupported(program.ask("page", ActionKind::Press, press));
+    }
     // Until the page is painted, the view takes nothing, from a user either.
     soon(|| {
         program.act("page", ActionKind::Press, Some("50,25"));
@@ -153,10 +165,6 @@ fn a_page_gets_the_pointer_and_keys_but_no_drag() {
     program.act("page", ActionKind::Type, Some("abc"));
     soon(|| (program.text("main", "title") == "abc").then_some(()));
     let places = ["20,110", "60,200", "90,300"].map(String::from).to_vec();
-    let refused = program.ask("page", ActionKind::Drag, Some(Argument::Strings(places)));
-    let Err(ClientError::Refused(error)) = refused else {
-        panic!("{refused:?}");
-    };
-    let data = error.data.unwrap();
-    assert_eq!((data.reason, data.done), (Some(Refusal::Unsupported), None));
+    let drag = Some(Argument::Strings(places));
+    is_unsupported(program.ask("page", ActionKind::Drag, drag));
 }
