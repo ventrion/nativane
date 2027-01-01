@@ -328,9 +328,10 @@ steps_browser_inside() {
     step test-build cargo test --locked -p nativane-browser --no-run
     step test "${browser_test[@]}"
     step tests-ran some_tests_ran "$logs/browser/test.log"
-    # As a library for the other languages.
-    step library cargo build --locked -p nativane-browser --lib --no-default-features \
-        --features "c-abi widget"
+    # The program in the other languages, each operated as the one in Rust is.
+    local backend=gtk
+    [[ $(uname) != Darwin ]] || backend=appkit
+    step programs scripts/binding-tests.sh browser "$backend"
 }
 
 # GTK watches the folders of a dialog for files with inotify, and ends a test with
@@ -839,6 +840,7 @@ steps_macos() {
     # The browser view, with pages of its own server.
     $lint browser-clippy "${browser_clippy[@]}"
     step browser-test "${browser_test[@]}"
+    step browser-programs scripts/binding-tests.sh browser appkit
     # What an application without a screen gets from the handles of the backend.
     step appkit-headless-test timeout --kill-after=10 300 \
         cargo test --locked --no-fail-fast -p nativane --features "headless inspect" \
