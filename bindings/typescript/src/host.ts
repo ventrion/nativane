@@ -30,8 +30,40 @@ const MOST = 2n ** 64n - 1n;
 /** What an error says where the library has no widgets of the platform. */
 export const NO_HOST = 'the backend does not have the capability "native_host"';
 
+/** What a NativeHost and the handle of an extension have besides what is generated. */
+export abstract class FollowingNode extends Node {
+  /**
+   * Has the widget in it follow a state or a signal: the function gets the value and shows it
+   * in the widget, whose properties Nativane does not know.
+   *
+   * It never runs inside this call: first after the function or handler that makes it, in the
+   * turn that shows the interface or the change. Then it runs after each handler that has
+   * changed the signal, once, with the value of that moment.
+   *
+   * The function may do whatever a handler may. Nothing but the signal is followed, so
+   * `combine` several, or call this for each: a second call adds a function and replaces none.
+   *
+   * It ends with the node. Until then it also runs while the host is hidden, is in no window
+   * or has no widget.
+   */
+  follow<T>(signal: Signal<T>, show: (value: T) => unknown): this {
+    if (!this.isOpen_) return this;
+    const app = this.app_;
+    const call = new Call(this.method_("follow"));
+    if (!(signal instanceof Signal)) {
+      app.report(call.error(`takes a signal, not ${app.shown(signal)}`));
+    } else if (isFunction(app, call, show)) {
+      // One that could not be made never changes, but may have a value.
+      const signals = signal.handle_ === 0n ? [] : [signal.handle_];
+      const run = followerOf(signal.cell_, handlerOf(app, new Given(call, show)));
+      if (native.effectNew(this.handle_, signals, run) === 0n) app.refused(call);
+    }
+    return this;
+  }
+}
+
 /** What a NativeHost has besides what is generated. */
-export abstract class HostNode extends Node {
+export abstract class HostNode extends FollowingNode {
   /**
    * Shows a widget of the platform in the host, in place of the one it has. It is given by its
    * address, which whatever makes it can tell: a library in C called through a package such as
@@ -81,35 +113,6 @@ export abstract class HostNode extends Node {
   }
 
   /**
-   * Has the widget in it follow a state or a signal: the function gets the value and shows it
-   * in the widget, whose properties Nativane does not know.
-   *
-   * It never runs inside this call: first after the function or handler that makes it, in the
-   * turn that shows the interface or the change. Then it runs after each handler that has
-   * changed the signal, once, with the value of that moment.
-   *
-   * The function may do whatever a handler may. Nothing but the signal is followed, so
-   * `combine` several, or call this for each: a second call adds a function and replaces none.
-   *
-   * It ends with the node. Until then it also runs while the host is hidden, is in no window
-   * or has no widget.
-   */
-  follow<T>(signal: Signal<T>, show: (value: T) => unknown): this {
-    if (!this.isOpen_) return this;
-    const app = this.app_;
-    const call = new Call("NativeHost.follow");
-    if (!(signal instanceof Signal)) {
-      app.report(call.error(`takes a signal, not ${app.shown(signal)}`));
-    } else if (isFunction(app, call, show)) {
-      // One that could not be made never changes, but may have a value.
-      const signals = signal.handle_ === 0n ? [] : [signal.handle_];
-      const run = followerOf(signal.cell_, handlerOf(app, new Given(call, show)));
-      if (native.effectNew(this.handle_, signals, run) === 0n) app.refused(call);
-    }
-    return this;
-  }
-
-  /**
    * Has a function tell the parts of the widget in it, such as the bars of a chart, for an
    * agent that looks at the application.
    *
@@ -146,7 +149,7 @@ function followerOf<T>(cell: Cell<T>, handler: (value: T) => void): () => void {
   };
 }
 
-function partsOf(app: Application, given: Given<() => Iterable<Part>>): (out: bigint) => void {
+export function partsOf(app: Application, given: Given<() => Iterable<Part>>): (out: bigint) => void {
   return (out) =>
     app.compute(() => {
       try {

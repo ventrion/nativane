@@ -946,6 +946,48 @@ static napi_value app_on_error(napi_env env, napi_callback_info info)
     return from_status(env, nva_app_on_error(app, on_error, kept, release));
 }
 
+/* What an effect that only stands for the life of a node runs. */
+static void on_nothing(void *user_data)
+{
+    (void)user_data;
+}
+
+/* nodeOnEnd(node, ended): `ended` runs once the node is gone, which the library tells by
+   releasing what an effect of it was given. 0 if the library refuses the effect, and has
+   run it then. */
+static napi_value node_on_end(napi_env env, napi_callback_info info)
+{
+    napi_value arguments[2];
+    uint64_t node = 0;
+    if (!take(env, info, 2, arguments, NULL) || !to_handle(env, arguments[0], &node))
+        return NULL;
+    callback *kept = keep(env, 1, &arguments[1]);
+    if (kept == NULL)
+        return NULL;
+    kept->released = 0;
+    return from_handle(env, nva_effect_new(node, NULL, 0, on_nothing, kept, release));
+}
+
+/* nodeComputedSize(node): the width and the height that the layout has given the node, or
+   undefined if it is gone. */
+static napi_value node_computed_size(napi_env env, napi_callback_info info)
+{
+    napi_value argument, size, width, height;
+    uint64_t node = 0;
+    if (!take(env, info, 1, &argument, NULL) || !to_handle(env, argument, &node))
+        return NULL;
+    double sides[2] = {0, 0};
+    if (nva_node_computed_size(node, &sides[0], &sides[1]) != NVA_OK)
+        return NULL;
+    if (napi_create_array_with_length(env, 2, &size) != napi_ok
+            || napi_create_double(env, sides[0], &width) != napi_ok
+            || napi_create_double(env, sides[1], &height) != napi_ok
+            || napi_set_element(env, size, 0, width) != napi_ok
+            || napi_set_element(env, size, 1, height) != napi_ok)
+        return NULL;
+    return size;
+}
+
 /* react(function): calls a function of the application that reacts to something, such
    as its handler for errors, as the library calls its other handlers. */
 static napi_value call_to_react(napi_env env, napi_callback_info info)
@@ -1265,6 +1307,8 @@ NAPI_MODULE_INIT()
             && add(env, exports, "appNew", app_new, NULL)
             && add(env, exports, "appOnError", app_on_error, NULL)
             && add(env, exports, "react", call_to_react, NULL)
+            && add(env, exports, "nodeOnEnd", node_on_end, NULL)
+            && add(env, exports, "nodeComputedSize", node_computed_size, NULL)
             && add(env, exports, "lastStatus", last_status, NULL)
             && add(env, exports, "lastError", last_error, NULL)
             && add(env, exports, "lastFunction", last_function, NULL)

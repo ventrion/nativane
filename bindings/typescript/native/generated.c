@@ -33,6 +33,7 @@ const nativane_entry nativane_entries[] = {
     {"signalRefresh", NATIVANE_NODE, {.node_ = nva_signal_refresh}},
     {"signalRelease", NATIVANE_NODE, {.node_ = nva_signal_release}},
     {"effectNew", NATIVANE_EFFECT, {.effect_ = nva_effect_new}},
+    {"effectRelease", NATIVANE_NODE, {.node_ = nva_effect_release}},
     {"valueSetBool", NATIVANE_BOOL, {.bool_ = nva_value_set_bool}},
     {"valueSetF64", NATIVANE_NUMBER, {.number_ = nva_value_set_f64}},
     {"valueSetString", NATIVANE_TEXT, {.text_ = nva_value_set_string}},

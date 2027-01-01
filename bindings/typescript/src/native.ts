@@ -24,6 +24,13 @@ interface ByHand {
    * handlers: what it leaves to promises goes on after it, if it is not within another one.
    */
   react: (function_: () => void) => void;
+  /**
+   * Runs a function once the node is gone, as the library releases what it was given for it.
+   * 0 if the library refuses, and the function has run then.
+   */
+  nodeOnEnd: (node: bigint, ended: () => void) => bigint;
+  /** The width and the height that the layout has given the node, or nothing if it is gone. */
+  nodeComputedSize: (node: bigint) => readonly [width: number, height: number] | undefined;
   /** What was wrong with the last call that has failed. */
   lastError: () => string;
   /** The status of it. */
