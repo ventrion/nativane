@@ -63,7 +63,10 @@ macro_rules! tests {
 
 tests! {
     no_page_stays_when_another_is_given,
-    a_busy_page_ends_with_all_that_is_given,
+    a_page_that_stops_all_ends_with_all_that_is_given,
+    a_busy_page_ends_with_an_address_and_html,
+    a_busy_page_ends_with_no_address_and_back,
+    a_busy_page_ends_with_reload_and_an_agent,
     an_address_is_given_again_while_the_page_before_it_is_asked,
     a_page_on_its_way_back_has_its_own_address,
     no_address_is_told_that_a_page_only_wants,
@@ -443,7 +446,30 @@ fn no_page_stays_when_another_is_given() {
     }
 }
 
-fn a_busy_page_ends_with_all_that_is_given() {
+fn a_page_that_stops_all_ends_with_all_that_is_given() {
+    ends_with(
+        "setInterval(() => window.stop(), 1)",
+        &["refused", "HTML", "nothing", "back", "reload", "enter"],
+    );
+}
+
+/// On macOS the process of a busy page goes on for a while after its end. Each case has a
+/// program of its own there, with which they end, so no more than two are left at a time: with
+/// three, a Mac with three processors has none for the next page for half a minute.
+fn a_busy_page_ends_with_an_address_and_html() {
+    ends_with("while (true);", &["refused", "HTML"]);
+}
+
+fn a_busy_page_ends_with_no_address_and_back() {
+    ends_with("while (true);", &["nothing", "back"]);
+}
+
+fn a_busy_page_ends_with_reload_and_an_agent() {
+    ends_with("while (true);", &["reload", "enter"]);
+}
+
+/// Has a page run the script, and gives something in each of these ways.
+fn ends_with(script: &str, ways: &[&str]) {
     type Give = fn(&Shown, &str);
     let gives: [(&str, Give); 6] = [
         ("refused", |all, _| {
@@ -457,58 +483,54 @@ fn a_busy_page_ends_with_all_that_is_given() {
         ("reload", |all, _| all.browser.reload().unwrap()),
         ("enter", |all, first| all.browser.enter(first).unwrap()),
     ];
-    for script in ["setInterval(() => window.stop(), 1)", "while (true);"] {
-        for (name, give) in gives {
-            println!("  {script} {name}");
-            let server = Server::start();
-            let (first, evil) = (server.at("/first"), server.at("/evil"));
-            server.html("/first", "<title>First</title>");
-            server.html(
-                "/evil",
-                // Not before it is shown: a page that is busy before it has said where it is
-                // never is, and on a slow machine the question for that comes late.
-                &staying(&format!(
-                    "fetch('/begin').then((answer) => answer.text()).then(() => {{
-                        const now = new XMLHttpRequest();
-                        now.open('GET', '/busy', false); now.send();
-                        {script} }})"
-                )),
-            );
-            server.page("/begin", 200, "Content-Type: text/plain", "now");
-            server.hold("/begin", "/now");
-            let all = shown();
-            all.browser.set_address(&first).unwrap();
-            all.hears("title First");
-            all.browser.set_address(&evil).unwrap();
-            all.hears("title Stays");
-            wait_until("it to be shown", || desk::is_page_shown(&all.widget));
-            server.goes_on("/now");
-            wait_until("it to be busy", || !server.asked("/busy").is_empty());
-            // The next time it is another one, so that a reload is seen.
-            server.html("/evil", "<title>Again</title>");
-            all.told.take();
-            give(&all, &first);
-            match name {
-                "refused" => _ = all.fails(),
-                "HTML" => {
-                    all.run("nativane.send('there')");
-                    all.hears("message there");
-                }
-                "nothing" => {}
-                "reload" => all.hears("title Again"),
-                _ => {
-                    all.hears("title First");
-                    assert_eq!(all.all_of("address"), [&*first]);
-                }
+    for (name, give) in gives.into_iter().filter(|(name, _)| ways.contains(name)) {
+        println!("  {script} {name}");
+        let server = Server::start();
+        let (first, evil) = (server.at("/first"), server.at("/evil"));
+        server.html("/first", "<title>First</title>");
+        server.html(
+            "/evil",
+            // Not before it has said where it is, or it would be taken away.
+            &staying(&format!(
+                "fetch('/begin').then((answer) => answer.text()).then(() => {{
+                    const now = new XMLHttpRequest();
+                    now.open('GET', '/busy', false); now.send();
+                    {script} }})"
+            )),
+        );
+        server.page("/begin", 200, "Content-Type: text/plain", "now");
+        server.hold("/begin", "/now");
+        let all = shown();
+        all.browser.set_address(&first).unwrap();
+        all.hears("title First");
+        all.browser.set_address(&evil).unwrap();
+        all.hears("title Stays");
+        server.goes_on("/now");
+        wait_until("it to be busy", || !server.asked("/busy").is_empty());
+        // The next time it is another one, so that a reload is seen.
+        server.html("/evil", "<title>Again</title>");
+        all.told.take();
+        give(&all, &first);
+        match name {
+            "refused" => _ = all.fails(),
+            "HTML" => {
+                all.run("nativane.send('there')");
+                all.hears("message there");
             }
-            has_ended(&server, script);
-            if matches!(name, "refused" | "nothing") {
-                assert!(desk::is_empty(&all.widget));
+            "nothing" => {}
+            "reload" => all.hears("title Again"),
+            _ => {
+                all.hears("title First");
+                assert_eq!(all.all_of("address"), [&*first]);
             }
-            let color = all.desk.color(&all.widget);
-            assert!(color.is_none_or(|color| color != RED), "{name}: {color:?}");
-            assert!(!all.has_told("title Stays"), "{name}");
         }
+        has_ended(&server, script);
+        if matches!(name, "refused" | "nothing") {
+            assert!(desk::is_empty(&all.widget));
+        }
+        let color = all.desk.color(&all.widget);
+        assert!(color.is_none_or(|color| color != RED), "{name}: {color:?}");
+        assert!(!all.has_told("title Stays"), "{name}");
     }
 }
 
