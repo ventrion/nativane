@@ -248,8 +248,8 @@ impl Shared {
     pub fn looked_at(&self) {
         if self.groups.get() == Groups::Unasked {
             self.groups.set(Groups::Asked);
-            self.follow_looks();
         }
+        self.follow_looks();
     }
 
     /// Makes the groups that somebody has asked for, unless that has to wait.

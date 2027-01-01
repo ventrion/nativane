@@ -183,7 +183,8 @@ pub(crate) struct Shared {
     pub leaving: RefCell<Vec<JoinHandle<()>>>,
     /// The nodes of the controls and windows, by the number of the handle.
     pub handles: RefCell<HashMap<isize, NodeId>>,
-    /// The windows in the Lists that are no control of a node, in the same way.
+    /// The windows in the Lists and those of the groups, which are no control of a node, in
+    /// the same way.
     pub parts: RefCell<HashMap<isize, Part>>,
     /// The windows of rows that are gone, which wait in the hub while a control that was
     /// made in one of them lives.
