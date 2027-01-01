@@ -171,6 +171,25 @@ await run("org.example.Wrong", (ui) => {
 });
 `;
 
+/**
+ * The package `nativane` has no dependency but its own packages for the platforms, which are
+ * optional. What one extension needs, as koffi, is in the package of that extension.
+ */
+function checkDependencies(project: string): void {
+  const lock = JSON.parse(readFileSync(join(project, "package-lock.json"), "utf8"));
+  const installed = Object.keys(lock.packages).filter((path) => path !== "");
+  const manifest = lock.packages[`node_modules/${NAME}`];
+  const others = [
+    ...installed.filter((path) => !/^node_modules\/(nativane|@nativane\/[^/]+)$/.test(path)),
+    ...Object.keys({ ...manifest.dependencies, ...manifest.peerDependencies }),
+    ...Object.keys(manifest.optionalDependencies ?? {})
+      .filter((name) => !name.startsWith(`@${NAME}/`)),
+  ];
+  if (others.length > 0) {
+    throw new Error(`the package ${NAME} brings ${others.join(", ")} with it`);
+  }
+}
+
 async function attempt(version: string, from: string, project: string): Promise<void> {
   rmSync(project, { recursive: true, force: true });
   mkdirSync(project, { recursive: true });
@@ -179,6 +198,7 @@ async function attempt(version: string, from: string, project: string): Promise<
     json({ name: "project", private: true, type: "module" }),
   );
   await install(version, from, project);
+  checkDependencies(project);
   cpSync(join(BINDING, "examples"), project, { recursive: true });
 
   // The types, for a project without our settings and without the types of Node.
