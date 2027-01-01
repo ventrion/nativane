@@ -211,7 +211,7 @@ jobs:
         if: "!cancelled()"
         timeout-minutes: 8
         env: {NATIVANE_ALL_GROUPS: "1"}
-        run: cargo test --locked --no-fail-fast -p nativane-win32 -- --skip groups::
+        run: 'cargo test --locked --no-fail-fast -p nativane-win32 -- --skip groups::'
       - name: All groups, canvas
         if: "!cancelled()"
         timeout-minutes: 5
