@@ -330,6 +330,8 @@ fn the_pointer_of_the_person_stays_and_a_held_button_refuses_everything() {
         let window = form.ui.gtk_window(form.window);
         user.point_at(&window, &form.area, (900.0, 700.0));
         user.button(true);
+        // `Button1Mask`. The X server hears this program and the user one after the other.
+        wait_until("the button", || user.pointer().2 & 0x100 != 0);
         let refused = [
             press(1.0, 1.0),
             HostInput::Hover(at(1.0, 1.0)),
