@@ -17,6 +17,7 @@
 
 #[cfg(feature = "application")]
 mod handle;
+#[cfg(feature = "application")]
 mod host_input;
 #[cfg(feature = "application")]
 mod issues;
