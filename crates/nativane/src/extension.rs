@@ -808,8 +808,7 @@ impl<I: 'static> Held<I> {
     }
 
     fn has_node(&self) -> bool {
-        let app = self.ui.application();
-        app.is_some_and(|app| app.kind(self.node).is_ok())
+        has_node(self.ui, self.node)
     }
 
     fn property(&self, name: &'static str) -> Rc<Tracked> {

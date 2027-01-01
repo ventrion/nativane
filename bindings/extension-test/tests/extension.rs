@@ -1001,23 +1001,20 @@ fn an_internal_event_does_not_run_after_it_has_ended_its_node() {
 
 #[test]
 fn an_event_that_waits_does_not_run_after_an_internal_event_has_ended_its_node() {
-    let tell: Rc<RefCell<Option<Tell>>> = Rc::default();
     let log: Rc<Cell<usize>> = Rc::default();
-    let (given, heard) = (Rc::clone(&tell), Rc::clone(&log));
+    let heard = Rc::clone(&log);
     let (running, (library, _)) = start(|ui| {
         let (library, node) = asking(ui, |node, _| node.host().destroy());
         node.on(
             "on_done",
             move |()| heard.set(heard.get() + 1),
-            |_, new| {
-                given.replace(Some(new));
-                Ok::<_, String>(())
-            },
+            // The library has its function already.
+            |_, _| Ok::<_, String>(()),
         );
         (library, node)
     });
     // It waits for its turn when the code of the package ends the node.
-    tell.borrow().as_ref().unwrap()(());
+    library.tell();
     library.ask();
     running.turn();
     assert_eq!(log.get(), 0);
