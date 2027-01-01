@@ -18,6 +18,8 @@
 #include <string.h>
 
 #ifdef _WIN32
+/* Without it come the headers of RPC, which have a type `boolean`. */
+#define WIN32_LEAN_AND_MEAN
 #include <windows.h>
 #else
 #include <dlfcn.h>
