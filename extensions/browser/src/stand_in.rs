@@ -228,7 +228,8 @@ impl OneView {
     }
 
     fn commit_as(&self, address: &str, is_html: bool) {
-        (self.coming.take(), self.permitted.take());
+        self.coming.take();
+        self.permitted.take();
         {
             let (all, at) = &mut *self.history.borrow_mut();
             if !is_html && all.get(*at).is_none_or(|now| now != address) {
@@ -297,7 +298,8 @@ impl OneView {
 
     /// Where the engine wanted to go is not reached.
     pub fn fail(&self, why: &str) {
-        (self.coming.take(), self.permitted.take());
+        self.coming.take();
+        self.permitted.take();
         self.tell(|page| {
             page.stays();
             page.failed(why);
@@ -311,7 +313,8 @@ impl OneView {
 
     /// Somebody stops what is on its way.
     pub fn stop(&self) {
-        (self.coming.take(), self.permitted.take());
+        self.coming.take();
+        self.permitted.take();
         self.tell(|page| {
             page.stays();
             page.stopped();

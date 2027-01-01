@@ -69,7 +69,8 @@ A script in the HTML of the application has `nativane.send(text)`, which `on_mes
 | open a window | `on_new_window` gets the address, if it is one of the web |
 | download | refused, with an `on_error` |
 | ask for a name and a password (HTTP 401) | nobody is asked; the page of the server for that is shown, so a site with such a login does not work |
-| camera, microphone, screen, place, notifications | refused without a question to the user |
+| place, notifications | refused without a question to the user |
+| camera, microphone, screen | with GTK4 refused without a question to the user |
 | read the clipboard | with GTK4 refused; on macOS WebKit shows a small menu "Paste", and the page gets the text only if the user chooses that |
 | the whole screen, printing | nothing happens |
 | other addresses: `file:`, `mailto:`, those of other programs | refused, also behind a redirect. For the page itself with an `on_error` |
@@ -85,13 +86,10 @@ The user may choose a file for a page, or drop something into it, which a page g
 |---|---|---|
 | `alert`, `confirm`, `prompt` | shown in the view, once the page is shown; before that the answers are "no" and nothing | nothing is shown; the answers are "no" and nothing |
 | a page that asks for a `file:` address | the engine ignores it, and nobody hears of it | the same |
-| the camera, the microphone and the screen | WebKit asks the library, which refuses | the same, but macOS may ask the user first, see below |
 | the sound of a page that is not shown yet | muted | can be heard |
 | `navigator.permissions.query` for the place | "denied" | "prompt" on macOS 15, but nobody is asked and it is refused |
 | a PDF | shown by a page of the engine | refused as a download, also in an `<iframe>`, as the view for it has a button that writes the file and opens Preview |
 | Tab in the page | goes to all fields, buttons and links | to buttons and links only with the setting "Keyboard navigation" |
-
-**The camera, the microphone and speech on macOS.** An application that has the texts for these in its `Info.plist`, and was not allowed or refused them yet, can be made to ask: macOS then asks the user in the name of the application before WebKit asks the library. Whatever the user answers, the page gets nothing. A script takes the functions out of each page, but does not reach the empty frames in one. So such an application should ask the user itself first.
 
 **What is left on macOS:** a PDF that a page embeds with `<embed>` or `<object>` is shown, as WebKit asks nobody about it. If the user presses "Open with Preview" there, WebKit writes the file and starts Preview. No setting in the headers refuses that alone, and a rule for content cannot go by the type of a file.
 
@@ -118,4 +116,4 @@ With WKWebView, in the background on a Mac: all but what follows.
 
 ## Checks
 
-`scripts/check.sh core` tries the rules without an engine, `scripts/check.sh browser` with it, in an image with WebKitGTK that is 250 MB larger than that of `gtk`, or on a Mac. The tests get their pages from their own server on the loopback address. On a Mac that somebody works on, the tests for the camera and the like and for the dialog are left out.
+`scripts/check.sh core` tries the rules without an engine, `scripts/check.sh browser` with it, in an image with WebKitGTK that is 250 MB larger than that of `gtk`, or on a Mac. The tests get their pages from their own server on the loopback address. On a Mac that somebody works on, the tests that would disturb are left out.
