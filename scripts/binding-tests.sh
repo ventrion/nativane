@@ -299,8 +299,6 @@ suite() {
 test_csharp() {
     local build=$out/dotnet tests=$out/tests examples=$out/examples refused=bindings/csharp/tests/Refused
     local example built=(counter form tasks) conformance=$out/conformance
-    local example_tests=(the_counter_counts the_form_greets_whoever_accepts_the_terms
-        the_tasks_are_added_ticked_off_and_removed)
     export DOTNET_CLI_TELEMETRY_OPTOUT=1 DOTNET_NOLOGO=1
     dotnet build --artifacts-path "$build" -o "$tests" bindings/csharp/tests/Nativane.Tests
     # A program takes the library that is beside it.
@@ -323,18 +321,34 @@ test_csharp() {
         <(awk 'sub(/^.* \/\/ wrong: /, "") { for (i = 1; i <= NF; i++) print NR, $i }' \
             "$refused/Program.cs" | sort -u)
 
-    if [[ $backend != headless ]]; then
-        built+=(embedded)
-        example_tests+=(the_embedded_page_works_in_the_window_of_another_application)
-    fi
+    [[ $backend == headless ]] || built+=(embedded)
     for example in "${built[@]}"; do
         dotnet build --artifacts-path "$build" -o "$examples" "bindings/csharp/examples/$example"
     done
+    # All programs of the guides, also those that draw.
+    dotnet build --artifacts-path "$build" "-p:OutDir=$examples/" \
+        bindings/csharp/tests/Guides/Guides.proj
     cp "$library" "$examples"
-    examples "$examples" "${example_tests[@]}"
+    if [[ $backend != headless ]]; then
+        csharp_libraries "$examples"
+        examples "$examples" the_embedded_page_works_in_the_window_of_another_application
+    fi
+    examples "$examples"
     dotnet build --artifacts-path "$build" -o "$conformance" bindings/csharp/conformance
     cp "$library" "$conformance"
     suite "$conformance/conformance"
+}
+
+# The files in C of the guides that draw, as libraries beside the programs.
+csharp_libraries() {
+    local flags
+    flags=$(pkg-config --cflags --libs gtk4 epoxy)
+    # They are many words.
+    read -ra flags <<< "$flags"
+    "${CC:-cc}" -shared -fPIC -O2 docs/guides/own-control/stars_gtk.c -o "$1/libstars.so" \
+        "${flags[@]}" -lm
+    "${CC:-cc}" -shared -fPIC -O2 docs/guides/3d/solid_gtk.c -o "$1/libsolid.so" \
+        "${flags[@]}" -lm
 }
 
 test_cpp() {
