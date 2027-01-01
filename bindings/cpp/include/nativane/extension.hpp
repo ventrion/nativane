@@ -329,14 +329,14 @@ struct instance_of : std::enable_shared_from_this<instance_of<Library>> {
     }
 
     template <class T, class Set>
-    bool set(tracked& property, const T& to, Set set, const call& of)
+    bool set(tracked& property, const T& to, Set setter, const call& of)
     {
         // The widget has something newer, and the last event of it compares.
         if (property.queued > 0)
             return true;
         if (property.has != nullptr && *static_cast<const T*>(property.has.get()) == to)
             return true;
-        const std::int32_t status = foreign<T>::put(set, widget, to);
+        const std::int32_t status = foreign<T>::put(setter, widget, to);
         if (!succeeds(status, of))
             return false;
         // It has what the last event said, and an agent reads that already.
@@ -650,7 +650,7 @@ protected:
     /// was given before. While an event waits that tells of a change of it, a value waits too,
     /// and is dropped if the handler of an older one has given it.
     template <class T, class Set>
-    const Self& set(const char* name, const property<T>& value, Set set, where_t where) const
+    const Self& set(const char* name, const property<T>& value, Set setter, where_t where) const
     {
         const detail::call from{Self::kind_name, name, where};
         const auto held = reach(from);
@@ -661,27 +661,27 @@ protected:
             if (!value.is_text()) {
                 detail::complain(held->app, from, "the text is NULL");
             } else if (property.queued > 0 && !property.is_handled) {
-                property.waits = [weak = held_, &property, to = value.value(), set, from] {
+                property.waits = [weak = held_, &property, to = value.value(), setter, from] {
                     // One that the library refuses changes nothing, so the signal is still
                     // followed.
                     if (const auto alive = weak.lock();
-                        alive != nullptr && alive->set(property, to, set, from))
+                        alive != nullptr && alive->set(property, to, setter, from))
                         alive->end(property);
                 };
             // Also while a handler runs with events waiting: what it says of an edit, the next
             // edit makes out of date, so it is dropped.
-            } else if (held->set(property, value.value(), set, from)) {
+            } else if (held->set(property, value.value(), setter, from)) {
                 held->end(property);
             }
             return self();
         }
-        std::function<void()> show = [weak = held_, &property, read = value.read(), set, from] {
+        std::function<void()> show = [weak = held_, &property, read = value.read(), setter, from] {
             const auto alive = weak.lock();
             if (alive == nullptr || alive->has_ended)
                 return;
             T now{};
             if (read(now))
-                alive->set(property, now, set, from);
+                alive->set(property, now, setter, from);
         };
         const nva_effect follows
             = detail::make_effect(this->handle(), value.signal(), from, show);
@@ -773,7 +773,7 @@ private:
 
     /// Has the library do what an agent does.
     template <class On>
-    void act(const char* method, On on,
+    void act(const char* method, On subscribe,
         std::int32_t (*function)(instance*, const char*, std::size_t),
         const detail::call& made) const
     {
@@ -782,7 +782,7 @@ private:
             if (const auto alive = weak.lock(); alive != nullptr)
                 alive->succeeds(function(alive->widget, text.data(), text.size()), from);
         };
-        detail::handle(this->handle(), on, &detail::run_string_event<std::decay_t<decltype(run)>>,
+        detail::handle(this->handle(), subscribe, &detail::run_string_event<std::decay_t<decltype(run)>>,
             run, from);
     }
 
