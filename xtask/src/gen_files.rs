@@ -316,7 +316,7 @@ mod tests {
                 let link = link.split('#').next().unwrap_or_default();
                 let target = repository.join(directory).join(link);
                 let to = root.path().join(directory).join(link);
-                if link.contains("../skills") || link.is_empty() {
+                if link.contains("../skills") || link.contains("://") || link.is_empty() {
                     continue;
                 }
                 if target.is_dir() {
