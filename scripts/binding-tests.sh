@@ -298,7 +298,7 @@ suite() {
 
 test_csharp() {
     local build=$out/dotnet tests=$out/tests examples=$out/examples refused=bindings/csharp/tests/Refused
-    local example built=(counter form tasks) conformance=$out/conformance
+    local example built=(counter form tasks) fsharp=$out/fsharp conformance=$out/conformance
     export DOTNET_CLI_TELEMETRY_OPTOUT=1 DOTNET_NOLOGO=1
     dotnet build --artifacts-path "$build" -o "$tests" bindings/csharp/tests/Nativane.Tests
     # A program takes the library that is beside it.
@@ -320,6 +320,11 @@ test_csharp() {
         "$out/refused.log" | sort -u) \
         <(awk 'sub(/^.* \/\/ wrong: /, "") { for (i = 1; i <= NF; i++) print NR, $i }' \
             "$refused/Program.cs" | sort -u)
+
+    # A program in F#. Its library comes with the SDK.
+    dotnet build --artifacts-path "$build" -o "$fsharp" bindings/csharp/tests/FSharp
+    cp "$library" "$fsharp"
+    run 60 "$fsharp/fsharp"
 
     [[ $backend == headless ]] || built+=(embedded)
     for example in "${built[@]}"; do
