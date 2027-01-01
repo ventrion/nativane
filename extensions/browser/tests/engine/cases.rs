@@ -9,12 +9,20 @@ use nativane_browser::platform::Browser;
 use crate::desk::{self, Desk, Widget, wait_until};
 use crate::server::Server;
 
+/// Those that only macOS has.
+#[cfg(target_os = "macos")]
+#[path = "macos.rs"]
+mod macos;
+
 /// Runs the tests whose names have one of the words of the command line in them.
 macro_rules! tests {
     ($($name:ident),* $(,)?) => {
         pub fn run() {
             let words: Vec<String> = std::env::args().skip(1).filter(|a| !a.starts_with('-')).collect();
-            let all: &[(&str, fn())] = &[$((stringify!($name), $name)),*];
+            #[cfg_attr(not(target_os = "macos"), allow(unused_mut))]
+            let mut all: Vec<(&str, fn())> = vec![$((stringify!($name), $name)),*];
+            #[cfg(target_os = "macos")]
+            all.extend(macos::CASES);
             // Each has a program of its own on macOS: where the screen is locked, it stops the
             // one that opens its 61st window, with WebKit alone too.
             const ONE: &str = "NATIVANE_BROWSER_CASE";
@@ -33,7 +41,7 @@ macro_rules! tests {
             };
             desk::start();
             let (mut passed, mut failed) = (0, Vec::new());
-            for (name, test) in all {
+            for (name, test) in &all {
                 if words.is_empty() || words.iter().any(|word| name.contains(&**word)) {
                     println!("test {name} ...");
                     match run(name, *test) {
@@ -1887,8 +1895,15 @@ fn nothing_of_the_user_is_given() {
         "NotAllowedError"
     };
     let frame = format!("place refused 1, camera {no}, microphone {no}, state not granted");
+    // On macOS a page can ask to recognise speech, which the library refuses:
+    // `a_page_cannot_hear_the_user` in `macos.rs` holds that.
+    let speech = if cfg!(target_os = "macos") {
+        "function"
+    } else {
+        "undefined"
+    };
     let page = format!(
-        "screen {no}, {frame}, secure true, fullscreen false, speech undefined, notes denied"
+        "screen {no}, {frame}, secure true, fullscreen false, speech {speech}, notes denied"
     );
     let all = [
         ("page", &page),
