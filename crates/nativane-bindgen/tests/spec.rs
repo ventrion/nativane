@@ -356,7 +356,8 @@ fn the_spec_holds_the_first_widget_set() {
             "screenshot",
             "native_host",
             "menus",
-            "file_dialogs"
+            "file_dialogs",
+            "host_input"
         ]
     );
 }
