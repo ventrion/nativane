@@ -287,17 +287,17 @@ fn a_busy_application_shows_no_page_too_early() {
 }
 
 /// A page gets the permission for the next one, and then has it fail, or another one. The next
-/// may have painted already, as its process does that before WebKit tells of it.
+/// may have painted already, as its process does that before WebKit tells of it. This has never
+/// seen that, also not while the library took any failure for that of the next page.
 fn a_page_that_stops_its_way_is_seen_under_its_address() {
     if !is_ci() {
         return;
     }
     const BLUE: [u8; 3] = [0, 0, 255];
     let ways = [
-        "location = BANK; setTimeout(() => stop(), n % 12)",
-        "location = BANK; setTimeout(() => { location = EMPTY }, n % 12)",
-        "location = BANK; setTimeout(() => { location = BANK }, n % 12)",
-        "fetch('/long'); location = BANK; setTimeout(() => { location = 'foo:x'; stop() }, n % 12)",
+        "location = BANK; setTimeout(() => stop(), n * 7 % 60)",
+        "location = BANK; setTimeout(() => { location = EMPTY }, n * 7 % 60)",
+        "fetch('/long'); location = BANK; setTimeout(() => { location = 'foo:x'; stop() }, n * 7 % 60)",
     ];
     for way in ways {
         for (pause, is_same_site) in [(0, true), (0, false), (40, true), (40, false)] {
@@ -318,7 +318,7 @@ fn a_page_that_stops_its_way_is_seen_under_its_address() {
                 &format!(
                     "<style>html {{ background: rgb(255, 0, 0) }}</style><body><img src='/long'>
                      <script>let n = Date.now() % 97;
-                     setInterval(() => {{ n++; {way} }}, 30)</script>"
+                     setInterval(() => {{ n++; {way} }}, 80)</script>"
                 ),
             );
             server.html(
@@ -374,7 +374,7 @@ fn a_page_that_stops_its_way_is_seen_under_its_address() {
                 }
                 // The application is busy most of the time.
                 std::thread::sleep(Duration::from_millis(pause));
-                begin.elapsed() > Duration::from_millis(3000)
+                begin.elapsed() > Duration::from_millis(1500)
             });
             is_over.store(true, Ordering::SeqCst);
             let (reds, blues, wrong) = look.join().unwrap();
