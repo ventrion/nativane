@@ -1054,7 +1054,10 @@ impl Page {
     pub fn address_heard(&self) {
         {
             let mut state = self.state.borrow_mut();
-            state.heard = (state.heard + 1).min(state.events);
+            if state.heard == state.events {
+                return;
+            }
+            state.heard += 1;
             state.is_unsure = state.known_by == 0;
         }
         self.go_on();
