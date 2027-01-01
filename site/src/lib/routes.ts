@@ -12,6 +12,7 @@ const routes: [RegExp, (found: RegExpExecArray) => string][] = [
   [/^docs\/guides\/([a-z0-9-]+)\.md$/, (m) => `/docs/guides/${m[1]}/`],
   [/^docs\/state\.md$/, () => '/docs/state/'],
   [/^docs\/canvas\.md$/, () => '/docs/canvas/'],
+  [/^extensions\/browser\/skills\/nativane-browser\/using\.md$/, () => '/docs/browser/'],
   [/^docs\/install-cpp\.md$/, () => '/docs/install-cpp/'],
   [/^docs\/extensions\.md$/, () => '/docs/extensions/'],
   [/^docs\/inspection\.schema\.json$/, () => '/docs/inspect/protocol/'],

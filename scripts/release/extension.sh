@@ -43,6 +43,15 @@ nativane_version=$(cd "$root" && cargo --quiet --locked xtask version | tr -d '\
 described=$(python "$root/scripts/release/extension.py" describe "$directory" "$nativane_version" | tr -d '\r')
 eval "$described"
 
+# An extension that a system does not have yet has no packages there.
+here=linux
+[[ ! $is_macos ]] || here=macos
+[[ ! $is_windows ]] || here=windows
+if [[ " $platforms " != *" $here "* ]]; then
+    echo "$name has no packages for $here: its Cargo.toml names $platforms"
+    exit 0
+fi
+
 quick=''
 [[ ${NATIVANE_PACKAGES:-} != quick ]] || quick=yes
 library=$prefix$prefixed.$extension
