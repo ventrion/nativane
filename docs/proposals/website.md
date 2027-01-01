@@ -107,7 +107,7 @@ A workflow `site.yml`:
 New pictures, after a change of a control or of Tremor:
 
 1. `scripts/site-pictures.sh` and `scripts/site-showcase.sh` on Linux, `gh workflow run site-pictures.yml` for Windows and macOS.
-2. `nativane-gallery merge` makes one `gallery.json`, and `site/showcase/publish.py` the files of Tremor.
+2. `nativane-gallery update <new directory> target/site-pictures` puts those of Windows and macOS among the others and keeps what the run lacks, such as the dialogs from a person's Mac, and `site/showcase/publish.py` the files of Tremor.
 3. `node site/showcase/preview.js` for the card that a chat shows for a link.
 4. `scripts/site-media.sh store`.
 
