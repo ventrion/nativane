@@ -192,8 +192,8 @@ jobs:
         timeout-minutes: 27
         run: |
           build() {
-            cargo test --locked -p nativane-win32 --test win32 --no-run --message-format=json 2>/dev/null |
-              grep -o '"executable":"[^"]*win32-[^"]*"' | tail -1 | cut -d'"' -f4 | sed 's/\\\\/\//g'
+            CARGO_TERM_COLOR=never cargo test --locked -p nativane-win32 --test win32 --no-run 2>&1 | tee build.txt
+            cp "$(sed -n 's/.*Executable.*(\(.*\))/\1/p' build.txt | tr '\\' /)" "$1"
           }
           repeat() {
             local name=$1 program=$2 count=$3 failed=0; shift 3
@@ -202,11 +202,11 @@ jobs:
             done
             echo "TRIAL $name ($*): $failed of $count failed"
           }
-          cp "$(build)" here.exe
+          build here.exe
           git fetch -q --depth 1 origin extensions
           rm -rf crates/nativane-win32/src crates/nativane-win32/tests
           git checkout FETCH_HEAD -- crates/nativane-win32
-          cp "$(build)" base.exe
+          build base.exe
           ls -l here.exe base.exe
           cd crates/nativane-win32
           for name in here base; do
