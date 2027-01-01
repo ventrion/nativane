@@ -784,7 +784,7 @@ class Extensions(unittest.TestCase):
         self.assertEqual(told[1].lineno, at)
         self.assertIsInstance(told[1].__cause__, ValueError)
 
-    def test_an_event_that_waits_does_not_run_after_an_internal_event_has_ended_its_node(
+    def test_a_waiting_event_is_dropped_when_an_internal_event_ends_its_node(
         self,
     ) -> None:
         told: list[Error] = []
