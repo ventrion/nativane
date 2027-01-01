@@ -340,42 +340,49 @@ fn rows_are_exact_at_the_end_of_all_pixels_that_there_may_be() {
 fn only_rows_near_the_view_have_views_and_none_is_left_of_the_others() {
     let scene = Scene::new(100_000, 5.0, WidgetKind::Button, Align::Center);
     let ui = &scene.ui;
-    scene.scroll_to(50_000);
-    // 40 rows are in view, with a margin of twice as many on both sides at most.
-    let there = autoreleasepool(|_| items(ui, scene.list).len());
-    assert!((40..=205).contains(&there), "{there}");
-    // Thousands of rows come and go, in steps, pages and jumps.
-    let mut seen: Vec<Weak<NSView>> = Vec::new();
-    let before = scene.records.built.borrow().len();
-    let mut n = 0;
-    while scene.records.built.borrow().len() - before < 2_000 {
+    // All that touches views is in a pool that ends before they are waited for: what AppKit
+    // autoreleases outside one, such as in the layout after the loop, lives as long as the
+    // test.
+    let seen = autoreleasepool(|_| {
+        scene.scroll_to(50_000);
+        // 40 rows are in view, with a margin of twice as many on both sides at most.
+        let there = autoreleasepool(|_| items(ui, scene.list).len());
+        assert!((40..=205).contains(&there), "{there}");
+        // Thousands of rows come and go, in steps, pages and jumps.
+        let mut seen: Vec<Weak<NSView>> = Vec::new();
+        let before = scene.records.built.borrow().len();
+        let mut n = 0;
+        while scene.records.built.borrow().len() - before < 2_000 {
+            autoreleasepool(|_| {
+                let at = scene.at();
+                match n % 3 {
+                    0 => scroll(ui, scene.list, at + 190.0),
+                    1 => scroll(ui, scene.list, at + 30.0),
+                    _ => scene.scroll_to((n * 7_919) % 90_000),
+                }
+                ui.settle();
+                let items = items(ui, scene.list);
+                assert!(items.len() <= 205, "{}", items.len());
+                for item in items {
+                    seen.extend(
+                        item.subviews()
+                            .iter()
+                            .map(|view| Weak::from_retained(&view)),
+                    );
+                    seen.push(Weak::from_retained(&item));
+                }
+            });
+            n += 1;
+        }
         autoreleasepool(|_| {
-            let at = scene.at();
-            match n % 3 {
-                0 => scroll(ui, scene.list, at + 190.0),
-                1 => scroll(ui, scene.list, at + 30.0),
-                _ => scene.scroll_to((n * 7_919) % 90_000),
-            }
+            handled(ui.app.reset_records(scene.list, 0));
             ui.settle();
-            let items = items(ui, scene.list);
-            assert!(items.len() <= 205, "{}", items.len());
-            for item in items {
-                seen.extend(
-                    item.subviews()
-                        .iter()
-                        .map(|view| Weak::from_retained(&view)),
-                );
-                seen.push(Weak::from_retained(&item));
-            }
+            assert_eq!(items(ui, scene.list).len(), 0);
         });
-        n += 1;
-    }
-    autoreleasepool(|_| {
-        handled(ui.app.reset_records(scene.list, 0));
-        ui.settle();
-        assert_eq!(items(ui, scene.list).len(), 0);
+        seen
     });
-    ui.wait_until_gone(&seen);
+    let left = || autoreleasepool(|_| seen.iter().filter(|view| view.load().is_some()).count());
+    ui.wait_for("all views are gone", || left() == 0);
 }
 
 fn the_keys_scroll_the_list_and_tab_passes_through_the_rows_in_view() {

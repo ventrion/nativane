@@ -8,7 +8,6 @@ use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Condvar, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
-use crate::native_host::parent;
 use block2::RcBlock;
 use nativane_appkit::objc2_app_kit::{
     NSApplication, NSControl, NSEvent, NSEventMask, NSEventModifierFlags, NSEventType, NSImage,
@@ -19,7 +18,7 @@ use nativane_core::{
     Application, EventKind, NodeId, Observed, PropertyId, UsageError, Value, WidgetKind,
 };
 use objc2::encode::{Encoding, RefEncode};
-use objc2::rc::{Retained, Weak, autoreleasepool};
+use objc2::rc::Retained;
 use objc2::runtime::{AnyClass, AnyObject, Bool, Imp, Sel};
 use objc2::{
     ClassType, DefinedClass, MainThreadMarker, MainThreadOnly, define_class, msg_send, sel,
@@ -31,17 +30,6 @@ use objc2_foundation::{
 };
 
 pub type Test = (&'static str, fn());
-
-fn describe(view: Retained<NSView>) -> String {
-    let parent = parent(&view).map(|parent| parent.class().name().to_owned());
-    // SAFETY: a method of every object, with its type.
-    let held: usize = unsafe { msg_send![&*view, retainCount] };
-    format!(
-        "{:?} in {parent:?}, in a window: {}, held {held} times",
-        view.class().name(),
-        view.window().is_some()
-    )
-}
 
 /// The tests of a module, by the names of their functions.
 #[macro_export]
@@ -325,78 +313,6 @@ impl Ui {
         });
         result.unwrap();
         assert!(!is_late, "never: {what}");
-    }
-
-    /// Runs the loop until none of the views is there any more. A failure says which are
-    /// left, and how often the loop has gone round.
-    #[track_caller]
-    pub fn wait_until_gone(&self, views: &[Weak<NSView>]) {
-        let began = Instant::now();
-        let mut passes = 0;
-        let mut left = Vec::new();
-        let result = run_until(&self.app, &self.appkit, || {
-            passes += 1;
-            left = autoreleasepool(|_| views.iter().filter_map(Weak::load).map(describe).collect());
-            left.is_empty() || began.elapsed() > PATIENCE
-        });
-        result.unwrap();
-        let took = began.elapsed();
-        if left.is_empty() && took <= PATIENCE {
-            return;
-        }
-        let count = || autoreleasepool(|_| views.iter().filter_map(Weak::load).count());
-        let which: Vec<usize> = autoreleasepool(|_| {
-            let all = views.iter().enumerate();
-            all.filter_map(|(at, view)| view.load().map(|_| at))
-                .collect()
-        });
-        let returned = count();
-        // Temporary.
-        {
-            let one = views.iter().find_map(Weak::load).unwrap();
-            let traced = Command::new("leaks")
-                .arg(format!("--trace={:p}", Retained::as_ptr(&one)))
-                .arg(std::process::id().to_string())
-                .output();
-            match traced {
-                Ok(found) => {
-                    let text = String::from_utf8_lossy(&found.stdout);
-                    text.lines()
-                        .take(150)
-                        .for_each(|line| println!("TRACE {line}"));
-                    println!("TRACE {}", String::from_utf8_lossy(&found.stderr));
-                }
-                Err(error) => println!("TRACE {error}"),
-            }
-            drop(one);
-            let windows = || {
-                let roots = self.app.roots();
-                roots
-                    .into_iter()
-                    .filter_map(|root| self.appkit.window(root))
-            };
-            windows().for_each(|window| window.layoutIfNeeded());
-            println!("TRACE after layout: {}", count());
-            windows().for_each(|window| window.displayIfNeeded());
-            println!("TRACE after display: {}", count());
-            let flush: &AnyClass = AnyClass::get(c"CATransaction").unwrap();
-            // SAFETY: a method of the class, with its type.
-            let () = autoreleasepool(|_| unsafe { msg_send![flush, flush] });
-            println!("TRACE after flush: {}", count());
-        }
-        let more = Instant::now();
-        run_until(&self.app, &self.appkit, || {
-            more.elapsed() > Duration::from_secs(2)
-        })
-        .unwrap();
-        panic!(
-            "{} of the views are left after {took:?} and {passes} passes, {returned} after \
-             `run_until` has returned, {} after more of the loop; of {} at {which:?}: {:?}",
-            left.len(),
-            count(),
-            views.len(),
-            &left[..left.len().min(4)]
-        );
     }
 
     /// Runs the loop until nothing is left to do.
