@@ -7,6 +7,7 @@ The order in which the gaps of [the state of Nativane](state.md) are closed. The
 - **The browser view,** experimental, with GTK4 and on macOS.
 - **Input for a NativeHost:** an agent tries a control that it has written with the mouse and the keys.
 - **TypeScript** for Node.
+- **C#,** experimental at first: in this repository and outside of the required checks, until it passes the suite for bindings on all three platforms. It comes with the version in which it is ready.
 - **Names of Columns and Rows** for screen readers on Windows and macOS.
 - **The texts of menu entries** such as Copy and Quit in the language of the user, with GTK4.
 - **C++:** all ways to install it are described in one place: the archive of a release with CMake or pkg-config, CMake's FetchContent, and the library built from the source. Recipes for vcpkg and Conan are in the repository, tried by our checks, for whoever wants them. They are not published there.
