@@ -2,6 +2,11 @@
 # nativane::gtk, for the header <nativane/gtk.hpp>. COMPONENTS win32 says that the
 # program needs <nativane/win32.hpp>, and COMPONENTS appkit <nativane/appkit.hpp>.
 # For both nativane::nativane is enough.
+
+# The lines below set PACKAGE_PREFIX_DIR, which CMake before 3.30 does not give back to a
+# config of somebody else's that has looked for this one. What it was is kept, and put back
+# at the end.
+set(nativane_callers_prefix "${PACKAGE_PREFIX_DIR}")
 @PACKAGE_INIT@
 
 set(nativane_library "@PACKAGE_library_dir@/@library_name@")
@@ -20,3 +25,5 @@ check_required_components(nativane)
 if(NOT DEFINED nativane_FOUND OR nativane_FOUND)
     include("${CMAKE_CURRENT_LIST_DIR}/nativane-targets.cmake")
 endif()
+
+set(PACKAGE_PREFIX_DIR "${nativane_callers_prefix}")
