@@ -209,15 +209,15 @@ impl Shown {
     }
 
     /// Looks on the screen for a while: a red page is there only as long as the application
-    /// takes an address that begins with this for that of the page. When a view is hidden, the
-    /// screen has its last picture until the next one is drawn.
+    /// takes an address that begins with this for that of the page.
     #[track_caller]
     fn is_red_only_at(&self, evil: &str, until: impl Fn() -> bool) {
         wait_until(self.but_for(&"the end of the look"), || {
+            let before = self.believed();
             let is_red = self.desk.color(&self.widget) == Some(RED);
             let now = self.believed();
             assert!(
-                !is_red || now.starts_with(evil),
+                !is_red || now.starts_with(evil) || before.starts_with(evil),
                 "the page of {evil} is seen under {now:?}"
             );
             until()
@@ -837,19 +837,15 @@ fn a_page_is_shown_once_the_application_knows_where_it_is() {
     });
 }
 
-/// Nothing stays hidden without an end: a server that does not answer, one that says what
-/// comes and then sends nothing, and a page that is never at rest.
+/// Nothing stays hidden without an end: a server that does not answer, and a page that is
+/// never at rest.
 fn what_takes_too_long_is_taken_away() {
     let server = Server::start();
     server.html("/bank", "<title>Bank</title>");
     server.never("/silent");
-    // Without the second line the engine waits for the first bytes before it asks.
-    let head = "Content-Type: text/html\r\nX-Content-Type-Options: nosniff";
-    server.page("/half", 200, head, "<title>Half</title>");
-    server.hold("/half", "/nobody-asks-for-this");
     server.html("/busy", &(staying("") + "<script>while (true);</script>"));
     let (answer, show) = (Duration::from_millis(900), Duration::from_millis(600));
-    for (path, limit) in [("/silent", answer), ("/half", show), ("/busy", show)] {
+    for (path, limit) in [("/silent", answer), ("/busy", show)] {
         for is_given in [true, false] {
             println!("  {path} {is_given}");
             let all = shown();

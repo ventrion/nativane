@@ -33,8 +33,10 @@ pub fn start() {
 pub fn wait_until(what: impl std::fmt::Display, mut is_so: impl FnMut() -> bool) {
     let deadline = Instant::now() + Duration::from_secs(20);
     let context = glib::MainContext::default();
-    // So that the loop looks again when nothing happens.
-    let tick = glib::timeout_add_local(Duration::from_millis(5), || glib::ControlFlow::Continue);
+    // So that the loop looks again when nothing happens, and only then, however long a look
+    // takes.
+    let (pause, low) = (Duration::from_millis(5), glib::Priority::LOW);
+    let tick = glib::timeout_add_local_full(pause, low, || glib::ControlFlow::Continue);
     let is_done = loop {
         if is_so() {
             break true;
@@ -211,11 +213,22 @@ impl Desk {
         presses
     }
 
-    /// The color in the middle of a view, on the screen.
+    /// The color in the middle of a view, on the screen, once the window has drawn what is so
+    /// now. With that comes all else in the window, as the address in a field.
     pub fn color(&self, view: &Widget) -> Option<[u8; 3]> {
         if std::env::var_os("WAYLAND_DISPLAY").is_some() {
             return None;
         }
+        let clock = self.window.frame_clock().unwrap();
+        let drawn = Rc::<Cell<u32>>::default();
+        let one_more = Rc::clone(&drawn);
+        let hear = clock.connect_after_paint(move |_| one_more.set(one_more.get() + 1));
+        self.window.queue_draw();
+        wait_until("the window to be drawn", || {
+            clock.request_phase(gtk4::gdk::FrameClockPhase::PAINT);
+            drawn.get() > 1
+        });
+        clock.disconnect(hear);
         let (x, root, _) = self.user();
         let (left, top) = self.middle(&x, view);
         let image = x.get_image(ImageFormat::Z_PIXMAP, root, left, top, 1, 1, !0);
