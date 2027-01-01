@@ -338,8 +338,16 @@ pub mod library {
         /// The number */ is "another"
         fn on_very_big_change(&self, tell: Box<dyn Fn(f64)>) -> Result<(), Error>;
 
+        /// Called once for each event that `on_very_big_change` has told, in their order, when the
+        /// application has handled it.
+        fn very_big_change_heard(&self) -> Result<(), Error>;
+
         /// URL ends with a backslash \.
         fn on_url_change(&self, tell: Box<dyn Fn(String)>) -> Result<(), Error>;
+
+        /// Called once for each event that `on_url_change` has told, in their order, when the
+        /// application has handled it.
+        fn url_change_heard(&self) -> Result<(), Error>;
 
         /// `is_very_bright` // is another
         fn on_bright_light_change(&self, tell: Box<dyn Fn(bool)>) -> Result<(), Error>;
@@ -347,11 +355,23 @@ pub mod library {
         /// 100% {other} %s
         fn on_which_one_change(&self, tell: Box<dyn Fn(ThreeWordEnum)>) -> Result<(), Error>;
 
+        /// Called once for each event that `on_which_one_change` has told, in their order, when the
+        /// application has handled it.
+        fn which_one_change_heard(&self) -> Result<(), Error>;
+
         /// The value has changed.
         fn on_address(&self, tell: Box<dyn Fn(String)>) -> Result<(), Error>;
 
+        /// Called once for each event that `on_address` has told, in their order, when the
+        /// application has handled it.
+        fn address_heard(&self) -> Result<(), Error>;
+
         /// C:\Users\.
         fn on_nothing_to_tell(&self, tell: Box<dyn Fn()>) -> Result<(), Error>;
+
+        /// Called once for each event that `on_nothing_to_tell` has told, in their order, when the
+        /// application has handled it.
+        fn nothing_to_tell_heard(&self) -> Result<(), Error>;
 
         /// */ "
         fn do_nothing_at_all(&self) -> Result<(), Error>;
@@ -666,7 +686,19 @@ mod binding {
                         "on_very_big_change",
                         Library_::on_very_big_change,
                     )
+                    .heard(
+                        "on_very_big_change",
+                        Library_::on_very_big_change,
+                        "very_big_change_heard",
+                        Library_::very_big_change_heard,
+                    )
                     .edits("url", "on_url_change", Library_::on_url_change)
+                    .heard(
+                        "on_url_change",
+                        Library_::on_url_change,
+                        "url_change_heard",
+                        Library_::url_change_heard,
+                    )
                     .edits(
                         "is_very_bright",
                         "on_bright_light_change",
@@ -677,7 +709,27 @@ mod binding {
                         "on_which_one_change",
                         Library_::on_which_one_change,
                     )
+                    .heard(
+                        "on_which_one_change",
+                        Library_::on_which_one_change,
+                        "which_one_change_heard",
+                        Library_::which_one_change_heard,
+                    )
                     .edits("address", "on_address", Library_::on_address)
+                    .heard(
+                        "on_address",
+                        Library_::on_address,
+                        "address_heard",
+                        Library_::address_heard,
+                    )
+                    .heard(
+                        "on_nothing_to_tell",
+                        |control_: &Control_, tell| {
+                            Library_::on_nothing_to_tell(control_, Box::new(move || tell(())))
+                        },
+                        "nothing_to_tell_heard",
+                        Library_::nothing_to_tell_heard,
+                    )
                     .parts(
                         |control_: &Control_| {
                             let parts = Library_::parts(control_).into_iter();
@@ -1501,6 +1553,11 @@ mod c_abi {
     }
 
     #[unsafe(no_mangle)]
+    extern "C" fn gauge2_gauge2_very_big_change_heard(of: *mut platform::Gauge2) -> i32 {
+        call(of, library::Gauge2::very_big_change_heard)
+    }
+
+    #[unsafe(no_mangle)]
     unsafe extern "C" fn gauge2_gauge2_on_url_change(
         of: *mut platform::Gauge2,
         function: Option<unsafe extern "C" fn(*mut c_void, *const c_char, usize)>,
@@ -1517,6 +1574,11 @@ mod c_abi {
                 }),
             )
         })
+    }
+
+    #[unsafe(no_mangle)]
+    extern "C" fn gauge2_gauge2_url_change_heard(of: *mut platform::Gauge2) -> i32 {
+        call(of, library::Gauge2::url_change_heard)
     }
 
     #[unsafe(no_mangle)]
@@ -1558,6 +1620,11 @@ mod c_abi {
     }
 
     #[unsafe(no_mangle)]
+    extern "C" fn gauge2_gauge2_which_one_change_heard(of: *mut platform::Gauge2) -> i32 {
+        call(of, library::Gauge2::which_one_change_heard)
+    }
+
+    #[unsafe(no_mangle)]
     unsafe extern "C" fn gauge2_gauge2_on_address(
         of: *mut platform::Gauge2,
         function: Option<unsafe extern "C" fn(*mut c_void, *const c_char, usize)>,
@@ -1577,6 +1644,11 @@ mod c_abi {
     }
 
     #[unsafe(no_mangle)]
+    extern "C" fn gauge2_gauge2_address_heard(of: *mut platform::Gauge2) -> i32 {
+        call(of, library::Gauge2::address_heard)
+    }
+
+    #[unsafe(no_mangle)]
     unsafe extern "C" fn gauge2_gauge2_on_nothing_to_tell(
         of: *mut platform::Gauge2,
         function: Option<unsafe extern "C" fn(*mut c_void)>,
@@ -1593,6 +1665,11 @@ mod c_abi {
                 }),
             )
         })
+    }
+
+    #[unsafe(no_mangle)]
+    extern "C" fn gauge2_gauge2_nothing_to_tell_heard(of: *mut platform::Gauge2) -> i32 {
+        call(of, library::Gauge2::nothing_to_tell_heard)
     }
 
     #[unsafe(no_mangle)]

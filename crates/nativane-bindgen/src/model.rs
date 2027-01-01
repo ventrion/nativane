@@ -331,6 +331,8 @@ pub struct KindEvent {
     pub name: String,
     /// The value the event carries, if any.
     pub payload: Option<Payload>,
+    /// Whether the library of an extension learns when the application has handled it.
+    pub heard: bool,
 }
 
 /// The value an event carries.

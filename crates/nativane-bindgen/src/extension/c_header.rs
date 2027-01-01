@@ -192,6 +192,14 @@ fn functions(out: &mut String, extension: &Extension, kind: &ExtensionKind) {
             let _ = write!(doc, "\n * {name}: {}", text::block(of));
         }
         function("int32_t", &method, &to(ty), &doc);
+        if event.heard {
+            let doc = format!(
+                "Called once for each event that on_{} has told, in their order, when the\n\
+                 \x20* application has handled it.",
+                event.name
+            );
+            function("int32_t", &format!("{}_heard", event.name), "", &doc);
+        }
     }
     for call in extension.kind_calls(kind) {
         let given = call.parameters.iter();

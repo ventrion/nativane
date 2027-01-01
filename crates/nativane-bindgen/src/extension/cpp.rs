@@ -222,18 +222,27 @@ fn class(out: &mut String, extension: &Extension, kind: &ExtensionKind) {
         );
     }
     for event in &kind.events {
-        let Some(payload) = &event.payload else {
-            continue;
-        };
-        let property = payload.property.as_ref();
+        let method = format!("on_{}", event.name);
+        let payload = event.payload.as_ref();
+        let ty = payload.map_or("nativane::nothing".to_owned(), |payload| {
+            value(extension, &payload.ty, true)
+        });
+        let property = payload.and_then(|payload| payload.property.as_ref());
         if let Some(property) = property.and_then(|key| extension.property(key)) {
-            let method = format!("on_{}", event.name);
             let _ = writeln!(
                 out,
-                "        extension::template edits<{}>(\n            {:?}, {method:?}, {});",
-                value(extension, &payload.ty, true),
+                "        extension::template edits<{ty}>(\n            {:?}, {method:?}, {});",
                 property.name,
                 function(&method)
+            );
+        }
+        if event.heard {
+            let heard = format!("{}_heard", event.name);
+            let _ = writeln!(
+                out,
+                "        extension::template heard<{ty}>({method:?}, {},\n            {heard:?}, {});",
+                function(&method),
+                function(&heard)
             );
         }
     }
@@ -278,7 +287,7 @@ fn class(out: &mut String, extension: &Extension, kind: &ExtensionKind) {
             Some(Type::String) => ", const std::string&".to_owned(),
             Some(_) => format!(", {kept}"),
         };
-        let on = match kind.is_heard(event) {
+        let on = match kind.is_answered(event) {
             true => "hear",
             false => "on",
         };

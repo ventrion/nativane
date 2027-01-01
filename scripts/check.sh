@@ -3,6 +3,8 @@
 #
 #   scripts/check.sh                  core, gtk and web, at the same time
 #   scripts/check.sh core|gtk|web     one part
+#   scripts/check.sh browser          the browser view with its engine, WebKitGTK or that of
+#                                     macOS; only by its name, as it needs a larger image
 #   scripts/check.sh site             the website; only by its name, as it shares
 #                                     the tools of web
 #   scripts/check.sh macos            the part for a Mac, on a Mac
@@ -29,7 +31,7 @@ cd "$root"
 export CARGO_INCREMENTAL=0
 
 usage() {
-    echo "usage: scripts/check.sh [core|gtk|web|site|macos]" >&2
+    echo "usage: scripts/check.sh [core|gtk|web|browser|site|macos]" >&2
     exit 2
 }
 
@@ -115,7 +117,7 @@ gtk_tests_ran() {
 # The crates that need no backend for the target but their own.
 others=(--workspace --exclude nativane --exclude nativane-gtk --exclude nativane-web
     --exclude nativane-conformance --exclude nativane-ffi --exclude nativane-showcase
-    --exclude nativane-sample --exclude nativane-canvas
+    --exclude nativane-sample --exclude nativane-canvas --exclude nativane-browser
     # The library in Rust of the extension for the tests, with its functions for C, and
     # those of the two descriptions of which what is generated only has to compile.
     --features nativane-extension-test/c-abi,bare/c-abi,gauge2/c-abi)
@@ -126,6 +128,12 @@ ffi=(-p nativane-ffi --no-default-features --features "headless inspect test-sup
 sample=(-p nativane-sample --no-default-features --features "nativane c-abi")
 # The canvas in the same way.
 canvas=(-p nativane-canvas --no-default-features --features "nativane c-abi")
+# The browser view, with a stand-in for the engine.
+browser=(-p nativane-browser --no-default-features --features "nativane c-abi")
+# The same with the engine of the platform.
+browser_clippy=(cargo clippy --locked -p nativane-browser --features c-abi --all-targets
+    -- -D warnings)
+browser_test=(timeout --kill-after=10 600 cargo test --locked --no-fail-fast -p nativane-browser)
 # The conformance suite without a screen. It always has the inspection.
 conformance_headless=(-p nativane-conformance --no-default-features --features headless)
 
@@ -134,7 +142,7 @@ check_target() {
     local target=$1 status libdir
     cargo check --locked -p nativane-core -p nativane-headless -p nativane-inspect \
         -p nativane-cli -p nativane -p nativane-ffi -p nativane-win32 -p nativane-appkit \
-        -p nativane-extension-test -p nativane-sample -p nativane-canvas \
+        -p nativane-extension-test -p nativane-sample -p nativane-canvas -p nativane-browser \
         --all-targets --all-features --target "$target" \
         && cargo check --locked "${conformance_headless[@]}" --all-targets --target "$target" \
         && return
@@ -170,6 +178,8 @@ steps_core() {
     step extension-packages scripts/extension-packages.sh
     step canvas-clippy cargo clippy --locked "${canvas[@]}" --all-targets -- -D warnings
     step canvas-test cargo test --locked "${canvas[@]}"
+    step browser-clippy cargo clippy --locked "${browser[@]}" --all-targets -- -D warnings
+    step browser-test cargo test --locked "${browser[@]}"
     step ffi-clippy cargo clippy --locked "${ffi[@]}" --all-targets -- -D warnings
     step ffi-test cargo test --locked "${ffi[@]}"
     step ffi-c-tests scripts/c-tests.sh headless
@@ -254,7 +264,14 @@ steps_gtk() {
     if ! podman image exists "$image"; then
         step image build_gtk_image "$image"
     fi
+    run_gtk_container gtk-inside
+}
 
+# run_gtk_container <steps> [option of podman...]: runs steps in a container of $image, for
+# steps_gtk and steps_browser.
+run_gtk_container() {
+    local steps=$1
+    shift
     # Root in a rootless container is the calling user, so files created in
     # the checkout belong to that user. label=disable instead of relabelling
     # the checkout for SELinux.
@@ -274,12 +291,46 @@ steps_gtk() {
         ${UPDATE_SESSION:+--env UPDATE_SESSION=1} \
         ${CARGO_BUILD_JOBS:+--env CARGO_BUILD_JOBS="$CARGO_BUILD_JOBS"} \
         --workdir /work \
+        ${@+"$@"} \
         "$image" \
         dbus-run-session -- \
         xvfb-run --auto-servernum --server-args="-screen 0 1280x1024x24 -noreset" \
-        /work/scripts/check.sh __steps gtk-inside \
+        /work/scripts/check.sh __steps "$steps" \
         2> >(tee "$logs/$part/container.log" >&2) || status=$?
     exit "$status"
+}
+
+# The same for the browser view, with an image that has WebKitGTK on top of that of gtk. On
+# a Mac it needs none.
+steps_browser() {
+    if [[ $(uname) == Darwin ]]; then
+        export NATIVANE_BACKGROUND=1
+        steps_browser_inside
+        return
+    fi
+    local image home build base
+    gtk_container
+    base=$image
+    podman image exists "$base" || step image build_gtk_image "$base"
+    image=localhost/nativane-webkit-check:$(cat containers/{gtk,webkit}/Containerfile \
+        | sha256sum | cut -c1-16)
+    podman image exists "$image" || step webkit-image podman build --build-arg BASE="$base" \
+        --tag "$image" --file containers/webkit/Containerfile containers/webkit
+    # For the sandbox of WebKit, which gives its processes namespaces and a /proc of their
+    # own. In a rootless container these rights reach no further than the container.
+    run_gtk_container browser-inside --security-opt "unmask=/proc/*" \
+        --cap-add SYS_ADMIN,NET_ADMIN
+}
+
+steps_browser_inside() {
+    step lock-file check_lock_file
+    step clippy "${browser_clippy[@]}"
+    step test-build cargo test --locked -p nativane-browser --no-run
+    step test "${browser_test[@]}"
+    step tests-ran some_tests_ran "$logs/browser/test.log"
+    # As a library for the other languages.
+    step library cargo build --locked -p nativane-browser --lib --no-default-features \
+        --features "c-abi widget"
 }
 
 # GTK watches the folders of a dialog for files with inotify, and ends a test with
@@ -774,6 +825,9 @@ steps_macos() {
         cargo test --locked --no-fail-fast -p nativane-conformance --test bindings
     step appkit-binding-test timeout --kill-after=10 300 \
         cargo test --locked --no-fail-fast -p nativane --features inspect
+    # The browser view, with pages of its own server.
+    $lint browser-clippy "${browser_clippy[@]}"
+    step browser-test "${browser_test[@]}"
     # What an application without a screen gets from the handles of the backend.
     step appkit-headless-test timeout --kill-after=10 300 \
         cargo test --locked --no-fail-fast -p nativane --features "headless inspect" \
@@ -881,12 +935,12 @@ run_part() {
         timeout --kill-after=15 "$limit" "$script" __steps "$part" \
         > >(tee "$logs/$part/output.log") 2>&1 &
     local child=$!
-    trap 'kill -TERM "$child" 2> /dev/null; [[ $part != gtk ]] || podman rm --force --ignore "$container" > /dev/null 2>&1; exit 130' INT TERM
+    trap 'kill -TERM "$child" 2> /dev/null; [[ $part != gtk && $part != browser ]] || podman rm --force --ignore "$container" > /dev/null 2>&1; exit 130' INT TERM
     wait "$child" || status=$?
     trap - INT TERM
 
     if ((status != 0)); then
-        [[ $part != gtk ]] || podman rm --force --ignore "$container" > /dev/null 2>&1 || true
+        [[ $part != gtk && $part != browser ]] || podman rm --force --ignore "$container" > /dev/null 2>&1 || true
         report_failure "$part" "$status" "$start" > "$logs/$part/report"
     fi
     echo "$((SECONDS - start))" > "$logs/$part/seconds"
@@ -930,6 +984,8 @@ case ${1:-} in
             core) part=core; steps_core ;;
             gtk) part=gtk; steps_gtk ;;
             gtk-inside) part=gtk; steps_gtk_inside ;;
+            browser) part=browser; steps_browser ;;
+            browser-inside) part=browser; steps_browser_inside ;;
             gtk-lane) part=gtk; goes_on=1; "gtk_lane_${3:?}" ;;
             web) part=web; steps_web ;;
             site) part=site; steps_site ;;
@@ -937,7 +993,7 @@ case ${1:-} in
             *) usage ;;
         esac
         ;;
-    core | gtk | web | site | macos)
+    core | gtk | web | browser | site | macos)
         (($# == 1)) || usage
         status=0
         run_part "$1" || status=$?

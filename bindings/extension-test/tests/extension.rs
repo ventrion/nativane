@@ -8,13 +8,14 @@
 use std::cell::{Cell, RefCell};
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::rc::Rc;
+use std::time::{Duration, Instant};
 
 use nativane::extension::Extension;
 use nativane::headless::Headless;
 use nativane::untyped::{Action, Application, PropertyId, Value};
 use nativane::{App, Column, Error, RunError, State, Ui};
 
-use nativane_extension_test::library::{ShapeColor, StepperShape};
+use nativane_extension_test::library::{self, ShapeColor, StepperShape};
 use nativane_extension_test::platform::{self, LIMIT, Widget, made};
 use nativane_extension_test::{Stepper, StepperDrawing, Tone, stepper};
 
@@ -277,7 +278,7 @@ fn a_handler_runs_in_the_turn_after_the_event_and_replaces_the_one_before() {
     widget.step(1.0);
     running.turn();
     assert_eq!(log.take(), ["held 1", "next 10"]);
-    assert_eq!(widget.functions_given.get(), 4, "each is given once");
+    assert_eq!(widget.functions_given.get(), 5, "each is given once");
     assert!(is_held.upgrade().is_none());
     assert_eq!(running.errors(), [""; 0]);
 }
@@ -452,6 +453,212 @@ fn a_handler_that_takes_over_what_the_widget_keeps_gives_nothing_back() {
     assert_eq!(widget.given.take(), [0.0; 0]);
     assert_eq!(widget.calls.get(), 3, "1 twice, and -1");
     assert_eq!(running.value(number), "8");
+}
+
+#[test]
+fn the_library_learns_that_an_event_was_handled_after_all_that_this_has_caused() {
+    let log: Rc<RefCell<Vec<String>>> = Rc::default();
+    let handled = Rc::clone(&log);
+    let (running, (ui, stepper)) = start(|ui| {
+        // The handler rounds the number, which comes to the widget by three states.
+        let (first, second, third) = (ui.state(0.0), ui.state(0.0), ui.state(0.0));
+        let new = stepper(ui).amount(third).on_change(move |now: f64| {
+            handled.borrow_mut().push(format!("handler {now}"));
+            first.set(now.round());
+        });
+        new.follow(first, move |now| second.set(*now));
+        new.follow(second, move |now| third.set(*now));
+        ui.window().child(new);
+        (ui, new)
+    });
+    let widget = made().remove(0);
+    let running = Rc::new(running);
+    let (heard, app) = (Rc::clone(&log), Rc::downgrade(&running));
+    let weak = Rc::downgrade(&widget);
+    widget.on_heard.replace(Some(Rc::new(move |event| {
+        let (amount, value) = (weak.upgrade().unwrap().amount.get(), app.upgrade().unwrap());
+        let value = value.value(stepper);
+        heard
+            .borrow_mut()
+            .push(format!("{event} heard {amount} {value}"));
+        Ok(())
+    })));
+    widget.step(2.4);
+    assert_eq!(log.take(), [""; 0], "the event waits");
+    running.turn();
+    assert_eq!(log.take(), ["handler 2.4", "change heard 2 2"]);
+
+    // What the application has taken over stays, and an agent reads it.
+    widget.step(3.0);
+    running.turn();
+    assert_eq!(log.take(), ["handler 5", "change heard 5 5"]);
+
+    // What the handler itself has posted comes before it too.
+    let sent = Rc::clone(&log);
+    let sender = ui.sender(move |text: &str| sent.borrow_mut().push(text.into()));
+    stepper.on_change(move |_| sender.send("posted").unwrap());
+    widget.step(1.0);
+    running.turn();
+    assert_eq!(log.take(), ["posted", "change heard 5 5"]);
+    assert_eq!(running.errors(), [""; 0]);
+}
+
+#[test]
+fn the_library_learns_of_each_event_once_and_without_a_handler() {
+    let (running, stepper) = start(|ui| {
+        let new = stepper(ui);
+        ui.window().child(new);
+        new
+    });
+    let widget = made().remove(0);
+    widget.step(60.0);
+    widget.step(LIMIT - 60.0);
+    widget.step(-1.0);
+    running.turn();
+    let all = [
+        ("change", 99.0),
+        ("change", 99.0),
+        ("limit", 99.0),
+        ("change", 99.0),
+    ];
+    assert_eq!(widget.heard.take(), all);
+    // Others have no such function, and a value that is set is no event.
+    stepper
+        .amount(3)
+        .rename("kg")
+        .wrap(true)
+        .paint(Tone::Strong);
+    running.turn();
+    assert_eq!(widget.heard.take(), []);
+
+    // A handler that replaces itself takes none away.
+    stepper.on_change(move |_| _ = stepper.on_change(|_| {}));
+    widget.step(1.0);
+    widget.step(1.0);
+    widget.step(1.0);
+    running.turn();
+    assert_eq!(widget.heard.take(), [("change", 6.0); 3]);
+
+    // Nor does one that fails, here or in the comparison.
+    stepper.on_change(|_| panic!("no"));
+    widget.step(1.0);
+    assert!(catch_unwind(AssertUnwindSafe(|| running.turn())).is_err());
+    running.turn();
+    assert_eq!(widget.heard.take(), [("change", 7.0)]);
+    assert_eq!(running.errors(), [""; 0]);
+}
+
+#[test]
+fn much_that_is_posted_does_not_bring_the_library_word_before_the_handler() {
+    let log: Rc<RefCell<Vec<&str>>> = Rc::default();
+    let (handled, posted, heard) = (Rc::clone(&log), Rc::clone(&log), Rc::clone(&log));
+    let (running, sender) = start(|ui| {
+        ui.window()
+            .child(stepper(ui).on_change(move |_| handled.borrow_mut().push("handler")));
+        ui.sender(move |text| {
+            // Each takes more than all of a turn has.
+            let begun = Instant::now();
+            while begun.elapsed() <= Duration::from_millis(8) {
+                std::hint::spin_loop();
+            }
+            posted.borrow_mut().push(text);
+        })
+    });
+    let widget = made().remove(0);
+    widget.on_heard.replace(Some(Rc::new(move |_| {
+        heard.borrow_mut().push("heard");
+        Ok(())
+    })));
+    sender.send("before").unwrap();
+    sender.send("before").unwrap();
+    widget.step(1.0);
+    sender.send("after").unwrap();
+    sender.send("after").unwrap();
+    running.app.run_turn().unwrap();
+    assert_eq!(*log.borrow(), ["before"], "one for each turn");
+    running.turn();
+    let all = ["before", "before", "handler", "after", "after", "heard"];
+    assert_eq!(*log.borrow(), all);
+}
+
+#[test]
+fn the_library_does_not_learn_of_an_event_once_the_node_has_ended() {
+    // Its handler ends the node, or the application, or something does before the library
+    // would learn of it.
+    for which in 0..3 {
+        let (running, stepper) = start(|ui| {
+            let new = stepper(ui);
+            new.on_change(move |_| match which {
+                0 => new.destroy(),
+                1 => ui.quit(),
+                _ => {}
+            });
+            ui.window().child(ui.column().child(new));
+            new
+        });
+        let widget = made().pop().unwrap();
+        widget.step(1.0);
+        running.app.run_turn().unwrap();
+        if which == 2 {
+            stepper.destroy();
+        }
+        running.turn();
+        assert_eq!(widget.heard.take(), []);
+        assert!(widget.is_freed.get());
+        assert_eq!(running.errors(), [""; 0]);
+    }
+
+    // The instance is there for a while when a function of its own has ended the node.
+    let (running, (library, _)) = start(|ui| asking(ui, |node, _| node.host().destroy()));
+    library.tell();
+    running.turn();
+    assert_eq!(library.heard.get(), 1);
+    library.tell();
+    running.app.run_turn().unwrap();
+    library.ask();
+    assert_eq!(library.freed_within.get(), None);
+    running.turn();
+    assert_eq!(library.heard.get(), 1);
+    assert_eq!(library.freed_within.get(), Some(false));
+}
+
+#[test]
+fn the_library_may_be_called_when_it_learns_of_an_event() {
+    let ((running, stepper), line) = (
+        start(|ui| {
+            let new = stepper(ui);
+            ui.window().child(new);
+            new
+        }),
+        line!() - 4,
+    );
+    let widget = made().remove(0);
+    let count = Cell::new(0);
+    widget.on_heard.replace(Some(Rc::new(move |_| {
+        count.set(count.get() + 1);
+        match count.get() {
+            // It tells of another event within it, and is given a value.
+            1 => _ = stepper.step(2.0, 1.0),
+            2 => _ = stepper.amount(20),
+            _ => return Err(library::Error::State("it has ended".into())),
+        }
+        Ok(())
+    })));
+    widget.step(1.0);
+    running.turn();
+    assert_eq!(widget.heard.take(), [("change", 1.0), ("change", 3.0)]);
+    assert_eq!(running.value(stepper), "20");
+    assert_eq!(running.errors(), [""; 0]);
+    widget.step(1.0);
+    running.turn();
+    let errors = running.errors.take();
+    assert_eq!(errors.len(), 1);
+    assert!(
+        errors[0]
+            .to_string()
+            .ends_with("Stepper.change_heard: it has ended")
+    );
+    assert_eq!(errors[0].location.line(), line);
 }
 
 #[test]
@@ -644,6 +851,9 @@ type Tell = Box<dyn Fn(())>;
 #[derive(Default)]
 struct Asking {
     ask: RefCell<Option<Tell>>,
+    done: RefCell<Option<Tell>>,
+    /// How often the application has handled `done`.
+    heard: Cell<usize>,
     is_asking: Cell<bool>,
     /// Whether `free` came within that, once it has come.
     freed_within: Cell<Option<bool>>,
@@ -652,6 +862,12 @@ struct Asking {
 struct Asks(Rc<Asking>);
 
 impl Asking {
+    fn tell(&self) {
+        if let Some(done) = &*self.done.borrow() {
+            done(());
+        }
+    }
+
     fn ask(&self) {
         self.is_asking.set(true);
         if let Some(ask) = &*self.ask.borrow() {
@@ -665,6 +881,7 @@ impl Asking {
 impl Drop for Asks {
     fn drop(&mut self) {
         self.0.freed_within.set(Some(self.0.is_asking.get()));
+        self.0.done.take();
         // As a library does, which calls nobody any more.
         if !self.0.is_asking.get() {
             self.0.ask.take();
@@ -686,6 +903,18 @@ fn asking(
         move |()| answer(node, around),
         |own, tell| {
             own.0.ask.replace(Some(tell));
+            Ok::<_, String>(())
+        },
+    );
+    node.heard(
+        "on_done",
+        |own, tell| {
+            own.0.done.replace(Some(tell));
+            Ok::<_, String>(())
+        },
+        "done_heard",
+        |own| {
+            own.0.heard.set(own.0.heard.get() + 1);
             Ok::<_, String>(())
         },
     );
@@ -747,5 +976,47 @@ fn an_instance_is_never_freed_within_an_internal_event() {
         Ok::<_, String>(())
     });
     assert_eq!(library.freed_within.get(), Some(false));
+    assert_eq!(running.errors(), [""; 0]);
+}
+
+#[test]
+fn an_internal_event_does_not_run_after_it_has_ended_its_node() {
+    let calls: Rc<Cell<usize>> = Rc::default();
+    let called = Rc::clone(&calls);
+    let (running, (_, node)) = start(|ui| {
+        asking(ui, move |node, _| {
+            called.set(called.get() + 1);
+            node.host().destroy();
+        })
+    });
+    // The library has not returned from its call when it asks again.
+    node.call("ask", |own| {
+        own.0.ask();
+        own.0.ask();
+        Ok::<_, String>(())
+    });
+    assert_eq!(calls.get(), 1);
+    assert_eq!(running.errors(), [""; 0]);
+}
+
+#[test]
+fn an_event_that_waits_does_not_run_after_an_internal_event_has_ended_its_node() {
+    let log: Rc<Cell<usize>> = Rc::default();
+    let heard = Rc::clone(&log);
+    let (running, (library, _)) = start(|ui| {
+        let (library, node) = asking(ui, |node, _| node.host().destroy());
+        node.on(
+            "on_done",
+            move |()| heard.set(heard.get() + 1),
+            // The library has its function already.
+            |_, _| Ok::<_, String>(()),
+        );
+        (library, node)
+    });
+    // It waits for its turn when the code of the package ends the node.
+    library.tell();
+    library.ask();
+    running.turn();
+    assert_eq!(log.get(), 0);
     assert_eq!(running.errors(), [""; 0]);
 }

@@ -468,6 +468,12 @@ fn affects_size_is_a_bool() {
 }
 
 #[test]
+fn no_event_of_our_own_kinds_has_a_library_that_learns_of_it() {
+    let text = error("name = \"click\" }", "name = \"click\", heard = true }");
+    assert!(text.contains("`heard` is for an extension"), "{text}");
+}
+
+#[test]
 fn no_property_of_our_own_kinds_keeps_what_it_shows() {
     let text = error("default = 0", "default = 0\nkeeps = true");
     assert!(text.contains("`keeps` is for an extension"), "{text}");
