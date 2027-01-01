@@ -165,7 +165,7 @@ impl Page {
                 Told::Address(address) => {
                     let mut state = self.state.borrow_mut();
                     state.events += 1;
-                    state.known_by = state.events;
+                    state.is_given = false;
                     state.known.clone_from(address);
                 }
                 Told::Title(title) => self.state.borrow_mut().title.clone_from(title),

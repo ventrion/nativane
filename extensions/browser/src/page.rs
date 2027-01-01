@@ -191,8 +191,8 @@ struct State {
     address: String,
     /// The property as the application knows it: what it has given last, or was told.
     known: String,
-    /// The number of the event that has told it, or 0 if the application has given it.
-    known_by: u64,
+    /// The application has given it, so no event has told it.
+    is_given: bool,
     /// An older event was handled after the application has given this, so it may take that
     /// address for the one of the page, and is told once more.
     is_unsure: bool,
@@ -796,7 +796,7 @@ impl Now {
                     early = std::mem::take(&mut state.early);
                 }
                 state.stage = Stage::Telling;
-                if state.known_by == 0 && (state.is_unsure || state.heard < state.events) {
+                if state.is_given && (state.is_unsure || state.heard < state.events) {
                     is_news = true;
                 }
             } else {
@@ -917,7 +917,7 @@ impl State {
 
     /// The application has given this address, or HTML.
     fn takes(&mut self, address: &str) {
-        (self.known, self.known_by, self.is_unsure) = (address.into(), 0, false);
+        (self.known, self.is_given, self.is_unsure) = (address.into(), true, false);
     }
 
     /// Whether the application knows the address of the document that is there, and has handled
@@ -1058,7 +1058,7 @@ impl Page {
                 return;
             }
             state.heard += 1;
-            state.is_unsure = state.known_by == 0;
+            state.is_unsure = state.is_given;
         }
         self.go_on();
     }

@@ -86,7 +86,7 @@ NATIVANE_BROWSER_API int32_t nativane_browser_browser_set_address(
 NATIVANE_BROWSER_API int32_t nativane_browser_browser_set_html(
         nativane_browser_browser *self, const char *html, size_t html_len);
 
-/* Another page is shown, because the user has followed a link for example. The address is empty for HTML of the application. */
+/* Another page is there, because the user has followed a link for example. It is shown once this was handled; a program in C says so with address_heard after each event. The address is empty for HTML of the application. */
 NATIVANE_BROWSER_API int32_t nativane_browser_browser_on_address(
         nativane_browser_browser *self, nativane_browser_string_fn function, void *user_data);
 

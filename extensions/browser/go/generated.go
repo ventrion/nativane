@@ -87,7 +87,7 @@ func (s Browser) setHtml(value string) int32 {
 	return int32(C.nativane_browser_browser_set_html(s.of, start_(value), C.size_t(len(value))))
 }
 
-// OnAddress sets the handler of an event: another page is shown, because the user has followed a link for example. The address is empty for HTML of the application.
+// OnAddress sets the handler of an event: another page is there, because the user has followed a link for example. It is shown once this was handled; a program in C says so with address_heard after each event. The address is empty for HTML of the application.
 //
 // It replaces the handler set before.
 func (s Browser) OnAddress(handler func(address string)) Browser {

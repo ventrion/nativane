@@ -642,18 +642,18 @@ protected:
                 slot->property = &held->property(property);
     }
 
-    /// Has the library learn, by `heard` with the name `name`, when the application has
+    /// Has the library learn, by `function` with the name `name`, when the application has
     /// handled an event of the method `method`: once for each, in their order, in the turn
     /// after that of the handler. So all that the handler has caused is done, and the widget
     /// has the value of a signal that says something else than the event. It does not learn
     /// of it once the node has ended.
     template <class T, class Tell>
     void heard(const char* method, Tell tell, const char* name,
-        std::int32_t (*heard)(instance*)) const
+        std::int32_t (*function)(instance*)) const
     {
         if (const auto held = held_.lock(); held != nullptr)
             if (auto* const slot = held->template slot_for<T>(method, tell, held->from)) {
-                slot->heard = heard;
+                slot->heard = function;
                 slot->heard_name = name;
             }
     }

@@ -37,6 +37,7 @@ const NAMES: &[&str] = &[
     "ExtensionCall",
     "ExtensionEdits",
     "ExtensionHandle",
+    "ExtensionHeard",
     "ExtensionHear",
     "ExtensionHearEvent",
     "ExtensionHere",
