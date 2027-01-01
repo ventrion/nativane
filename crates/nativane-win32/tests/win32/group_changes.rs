@@ -607,7 +607,6 @@ fn every_key_does_the_same_in_a_group() {
         assert_eq!(group_windows(ui.handle(window)).len(), 3);
         let after = what_keys_do(&ui, &controls);
         let pairs = before.iter().zip(&after);
-        println!("TRIAL {before:#?}");
         let differing: Vec<_> = pairs.filter(|(before, after)| before != after).collect();
         assert!(
             differing.is_empty(),
