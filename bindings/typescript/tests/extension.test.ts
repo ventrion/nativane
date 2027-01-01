@@ -15,7 +15,7 @@ import "./packages.ts";
 
 import { Application } from "../src/application.ts";
 import { type NativaneError, InterfaceError } from "../src/errors.ts";
-import { Computed, Extension, held, Library, report } from "../src/extension.ts";
+import { Computed, enumeration, Extension, held, Library, report } from "../src/extension.ts";
 import type { Ui } from "../src/generated.ts";
 import { native } from "../src/native.ts";
 import type { Node } from "../src/node.ts";
@@ -1204,6 +1204,16 @@ describe("the library of an extension", () => {
 
   test("is not needed to import the binding", () => {
     assert.equal(library_.name, "nativane_extension_test");
+  });
+});
+
+describe("a value of an enum", () => {
+  // As in every language, and as the library takes it from the agent.
+  test("is for an agent what it is in the description", () => {
+    const look = enumeration<"plain" | "very-bright">({ "plain": 1, "very-bright": 2 });
+    assert.equal(look.text(1), "plain");
+    assert.equal(look.text(2), "very_bright");
+    assert.equal(look.text(7), "7");
   });
 });
 

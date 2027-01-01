@@ -404,8 +404,9 @@ export function enumeration<T extends string>(
     parameter: "i32",
     argument: (value) => type.arguments(value as T)[0],
     value: (told) => names.get(told as number),
-    // A newer library may tell of a value that the binding does not know.
-    text: (told) => names.get(told as number) ?? String(told),
+    // As the description has it, which is the same in every language. A newer library may tell
+    // of a value that the binding does not know.
+    text: (told) => names.get(told as number)?.replaceAll("-", "_") ?? String(told),
     zero: names.values().next().value as T,
   };
 }
