@@ -8,6 +8,9 @@ namespace Nativane.Gtk;
 /// <remarks>
 /// A widget is the address of a <c>GtkWidget</c>, which every binding of GTK4 for .NET and every
 /// library in C can give. It has to be right, as with a wrong one the program crashes.
+/// <para>Use one of the namespaces <c>Nativane.Gtk</c>, <c>Nativane.Win32</c> and
+/// <c>Nativane.AppKit</c> in a file, with a file for each platform, as all have <c>Content</c> and
+/// <c>Widget</c>. Or name the class: <c>GtkExtensions.Content(host, …)</c>.</para>
 /// </remarks>
 public static unsafe class GtkExtensions
 {

@@ -9,6 +9,9 @@ namespace Nativane.AppKit;
 /// <remarks>
 /// A view is the address of an <c>NSView</c>, which in the libraries of .NET for macOS is the
 /// <c>Handle</c> of the object. It has to be right, as with a wrong one the program crashes.
+/// <para>Use one of the namespaces <c>Nativane.Gtk</c>, <c>Nativane.Win32</c> and
+/// <c>Nativane.AppKit</c> in a file, with a file for each platform, as all have <c>Content</c> and
+/// <c>Widget</c>. Or name the class: <c>AppKitExtensions.Content(host, …)</c>.</para>
 /// </remarks>
 public static unsafe class AppKitExtensions
 {

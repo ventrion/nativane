@@ -151,6 +151,63 @@ internal static class HostTests
         }
     }
 
+    public static void Follow_takes_a_signal_that_could_not_be_made()
+    {
+        State<int>? ended = null;
+        new App(Id).Run(ui =>
+        {
+            ended = ui.State(1);
+            ui.Window();
+            ui.Quit();
+        });
+        var seen = new List<string>();
+        var errors = new List<Exception>();
+        Run(Follows, errors.Add);
+        Check.Lines(["sum 3"], seen);
+        // Those of the signals alone.
+        Check.Lines(["Signal.Combine", "Signal.Map"],
+            errors.Select(error => ((NativaneException)error).Method));
+
+        IEnumerable Follows(Ui ui)
+        {
+            var level = ui.State(2);
+            var host = ui.NativeHost();
+            ui.Window().Child(host);
+            yield return null;
+            // It never changes, but has a value.
+            host.Follow(level.Combine(ended!, (a, b) => a + b), sum => seen.Add($"sum {sum}"));
+            // This has none.
+            host.Follow(level.Map((Func<int, int>)null!), _ => seen.Add("not made"));
+            yield return null;
+            level.Value = 3;
+            yield return null;
+        }
+    }
+
+    public static void A_node_that_could_not_be_made_is_one_error()
+    {
+        var errors = new List<Exception>();
+        Run(Uses, errors.Add);
+        Check.Lines(
+            ["Ui.NativeHost", "Ui.Window"],
+            errors.Select(error => ((NativaneException)error).Method));
+
+        IEnumerable Uses(Ui ui)
+        {
+            NativeHost? host = null;
+            Window? window = null;
+            ui.Window();
+            yield return null;
+            OnThread(() => (host, window) = (ui.NativeHost(), ui.Window()));
+            host!.Follow(ui.State(1), _ => { }).Follow(ui.State(1), (Action<int>)null!)
+                .Parts(() => []).Parts(null!);
+            GtkExtensions.Content(host, 0);
+            GtkExtensions.RemoveContent(host);
+            Check.Equal(0, GtkExtensions.Widget(window!));
+            yield return Until(() => errors.Count >= 2);
+        }
+    }
+
     public static void Errors_of_a_follower_have_the_line_of_Follow()
     {
         var errors = new List<Exception>();
@@ -251,15 +308,16 @@ internal static class HostTests
         Check.Lines(
             [
                 "NativeHost.Parts 0", "NativeHost.Parts 0", "NativeHost.Parts 0",
-                "State.Set 5", "NativeHost.Parts 3", "NativeHost.Parts 9", "NativeHost.Parts 11",
+                "State.Set 5", "NativeHost.Parts 3", "NativeHost.Parts 10", "NativeHost.Parts 12",
+                "NativeHost.Parts 14",
             ],
             Places(errors, first));
         Check.Equal("NativeHost.Parts: takes a text, not null", Without(errors[0]));
         Check.Contains("half of a surrogate pair", errors[1].Message);
         Check.Contains("nothing can be changed", errors[3].Message);
         Check.That(errors[4].InnerException is TimeoutException);
-        Check.Contains("null in place of parts", errors[5].Message);
-        Check.Contains("takes a function, not null", errors[6].Message);
+        Check.Contains("null in place of parts", errors[6].Message);
+        Check.Contains("takes a function, not null", errors[7].Message);
 
         IEnumerable Tells(Ui ui)
         {
@@ -277,10 +335,19 @@ internal static class HostTests
                 throw new TimeoutException();
             });
             Check.Equal("", Looks());
+            // Not even those from before it fails.
+            host.Parts(Half);
+            Check.Equal("", Looks());
             host.Parts(() => null!);
             Check.Equal("", Looks());
             host.Parts((Func<IEnumerable<Part>>)null!);
-            yield return Until(() => errors.Count == 7);
+            yield return Until(() => errors.Count == 8);
+
+            IEnumerable<Part> Half()
+            {
+                yield return new("half", "", here);
+                throw new TimeoutException();
+            }
 
             string Looks()
             {

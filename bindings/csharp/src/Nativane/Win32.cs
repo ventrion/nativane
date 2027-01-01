@@ -5,8 +5,12 @@ namespace Nativane.Win32;
 
 /// <summary>Windows and controls of Win32 inside an interface of Nativane, and a page of Nativane in
 /// a program of Windows.</summary>
-/// <remarks>A window is its <c>HWND</c>, which is the <c>Handle</c> of a control of Windows
-/// Forms.</remarks>
+/// <remarks>
+/// A window is its <c>HWND</c>, which is the <c>Handle</c> of a control of Windows Forms.
+/// <para>Use one of the namespaces <c>Nativane.Gtk</c>, <c>Nativane.Win32</c> and
+/// <c>Nativane.AppKit</c> in a file, with a file for each platform, as all have <c>Content</c> and
+/// <c>Widget</c>. Or name the class: <c>Win32Extensions.Content(host, …)</c>.</para>
+/// </remarks>
 public static unsafe class Win32Extensions
 {
     /// <summary>Makes a control of Windows for <see cref="Content"/>: a window of a class that is
@@ -71,6 +75,9 @@ public static unsafe class Win32Extensions
     /// parent is <c>HWND_MESSAGE</c> and that the thread of the application has made. It belongs to the
     /// application, as do its messages, its focus and its looks. The host keeps it until it gets another
     /// one, until <see cref="RemoveContent"/>, or until the node is destroyed.
+    /// <para>Windows Forms gives a control without a parent one that is hidden. Call
+    /// <c>SetParent(control.Handle, HWND_MESSAGE)</c> before this, where <c>HWND_MESSAGE</c> is
+    /// -3.</para>
     /// <para>It is an error to give it a window that has another parent, belongs to another thread, or is
     /// no child window.</para>
     /// </remarks>

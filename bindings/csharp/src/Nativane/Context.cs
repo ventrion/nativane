@@ -53,23 +53,25 @@ internal sealed class Context(Ui ui) : SynchronizationContext
             return default;
         }
         SetSynchronizationContext(this);
-        return new Scope(before);
+        return new Scope(this, before);
     }
 
     internal readonly ref struct Scope
     {
+        private readonly Context? own;
         private readonly SynchronizationContext? before;
-        private readonly bool isChanged;
 
-        internal Scope(SynchronizationContext? before)
+        internal Scope(Context own, SynchronizationContext? before)
         {
+            this.own = own;
             this.before = before;
-            isChanged = true;
         }
 
         public void Dispose()
         {
-            if (isChanged)
+            // A handler may have set that of the program, as Windows Forms does with the first
+            // control.
+            if (own is not null && ReferenceEquals(Current, own))
             {
                 SetSynchronizationContext(before);
             }

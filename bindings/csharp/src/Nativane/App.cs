@@ -124,6 +124,15 @@ public sealed unsafe class App(string id)
     /// thread of the application, as with <see cref="Run(Action{Ui})"/>. That is for functions that
     /// Nativane calls: an <c>async</c> handler of a widget of the program is its own affair, and may
     /// use <see cref="Ui.Post(Func{System.Threading.Tasks.Task}, string, int)"/>.</para>
+    /// <para>After the end, which the loop of the program may outlive, what follows an <c>await</c>
+    /// in a handler runs on a thread of the pool, and must not touch a widget of GTK or AppKit. A
+    /// program that sets a <c>SynchronizationContext</c> for its loop before it calls this gets it on
+    /// its own thread then too.</para>
+    /// <para>In a loop that a handler runs itself, as for a modal dialog, what follows an <c>await</c>
+    /// goes on only after the handler has returned, if the program has no context. Open such a loop
+    /// from an idle function of the program, such as <c>g_idle_add</c>, and not in the handler.</para>
+    /// <para>In a project for WPF, <c>App</c> is also the class of the program: write
+    /// <c>Nativane.App</c>.</para>
     /// <para>Ctrl-C is left to the program, and ends the process without <c>OnClosed</c> if that does
     /// nothing. To save something, set <c>Cancel</c> in <c>Console.CancelKeyPress</c> and have the loop
     /// end.</para>

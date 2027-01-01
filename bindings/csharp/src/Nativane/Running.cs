@@ -22,6 +22,10 @@ public sealed class Running
     /// loop ends it. Not for an event of a widget in one of its native hosts, which would go within
     /// its own event: call <see cref="Ui.Quit"/> there. Once the application has ended, it does
     /// nothing.
+    /// <para>What then still follows an <c>await</c> in a handler runs on a thread of the pool, where
+    /// it must not touch a widget of the platform, unless the program has set a
+    /// <c>SynchronizationContext</c> for its loop before <see cref="App.Start(System.Action{Ui})"/>.
+    /// </para>
     /// </remarks>
     public void Quit()
     {

@@ -29,6 +29,9 @@ internal static class StartTests
 
         internal Window? Window { get; private set; }
 
+        // The context while the interface was built.
+        internal SynchronizationContext? BuiltWith { get; private set; }
+
         internal int Clicks { get; private set; }
 
         internal int Closed { get; private set; }
@@ -45,6 +48,7 @@ internal static class StartTests
             return App.Start(ui =>
             {
                 Ui = ui;
+                BuiltWith = SynchronizationContext.Current;
                 button = ui.Button().Text("Save").OnClick(() =>
                 {
                     Clicks++;
@@ -316,12 +320,15 @@ internal static class StartTests
         {
             second = other.Start(beside);
             contexts.Add(SynchronizationContext.Current);
+            Check.That(other.BuiltWith is not null);
+            Check.That(!ReferenceEquals(contexts[0], other.BuiltWith));
         };
         page.Click();
         Check.That(ReferenceEquals(contexts[0], contexts[2]));
         other.Act = () => contexts.Add(SynchronizationContext.Current);
         other.Click();
-        Check.That(contexts[3] is not null && !ReferenceEquals(contexts[0], contexts[3]));
+        Check.That(ReferenceEquals(other.BuiltWith, contexts[3]));
+        Check.Equal(0, page.Errors.Count);
         running.Quit();
         second!.Quit();
     }
@@ -397,8 +404,22 @@ internal static class StartTests
             Check.That(mine.Waiting.TryDequeue(out var run));
             run!();
             Check.Equal("after", seen[^1]);
+
+            // Also after the end.
+            var gate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            page.ActLater = async () =>
+            {
+                await gate.Task;
+                Look("rest");
+            };
+            page.Click();
             running.Quit();
             Look("ended");
+            gate.SetResult();
+            LoopUntil(() => !mine.Waiting.IsEmpty);
+            Check.That(mine.Waiting.TryDequeue(out run));
+            run!();
+            Check.Equal("rest", seen[^1]);
         }
         finally
         {
@@ -406,8 +427,61 @@ internal static class StartTests
         }
     }
 
+    // An `await` takes one of the base class for none.
     [Only(Platform.Gtk)]
-    public static void What_follows_an_await_runs_after_the_end_too()
+    public static void One_of_the_base_class_is_none()
+    {
+        Begin();
+        using var around = new Around();
+        var page = new Page();
+        var (own, after) = (Thread, 0);
+        var mine = new SynchronizationContext();
+        SynchronizationContext.SetSynchronizationContext(mine);
+        try
+        {
+            var running = page.Start(around);
+            page.ActLater = async () =>
+            {
+                await Task.Delay(1);
+                after = Thread;
+            };
+            page.Click();
+            LoopUntil(() => after != 0);
+            Check.Equal(own, after);
+            Check.That(ReferenceEquals(mine, SynchronizationContext.Current));
+            running.Quit();
+        }
+        finally
+        {
+            SynchronizationContext.SetSynchronizationContext(null);
+        }
+    }
+
+    // As Windows Forms does with its first control, which a handler may make.
+    [Only(Platform.Gtk)]
+    public static void One_that_a_handler_sets_stays()
+    {
+        Begin();
+        using var around = new Around();
+        var page = new Page();
+        var mine = new OfTheProgram();
+        var running = page.Start(around);
+        page.Act = () => SynchronizationContext.SetSynchronizationContext(mine);
+        try
+        {
+            page.Click();
+            Check.That(ReferenceEquals(mine, SynchronizationContext.Current));
+            running.Quit();
+        }
+        finally
+        {
+            SynchronizationContext.SetSynchronizationContext(null);
+        }
+    }
+
+    // On the pool, as the loop need not go on.
+    [Only(Platform.Gtk)]
+    public static void What_follows_an_await_runs_after_the_end_on_the_pool()
     {
         Begin();
         using var around = new Around();
@@ -421,7 +495,11 @@ internal static class StartTests
         gate.SetResult();
         Check.That(rest!.Wait(10_000));
 
-        async Task Waits() => await gate.Task;
+        async Task Waits()
+        {
+            await gate.Task;
+            Check.That(System.Threading.Thread.CurrentThread.IsThreadPoolThread);
+        }
     }
 
     [Only(Platform.Gtk)]
@@ -433,17 +511,41 @@ internal static class StartTests
         LoopUntil(() =>
         {
             Collect();
-            return !left.IsAlive;
+            return !left.Any(one => one.IsAlive);
         });
 
         [MethodImpl(MethodImplOptions.NoInlining)]
-        static WeakReference Runs(Around around)
+        static WeakReference[] Runs(Around around)
         {
             var page = new Page();
             var running = page.Start(around);
             page.Click();
             running.Quit();
-            return new WeakReference(page);
+            return [new(page), new(page.Ui)];
+        }
+    }
+
+    [Only(Platform.Gtk)]
+    public static void Nothing_is_left_of_one_that_does_not_start()
+    {
+        Begin();
+        var left = Fails();
+        LoopUntil(() =>
+        {
+            Collect();
+            return !left.Any(one => one.IsAlive);
+        });
+
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        static WeakReference[] Fails()
+        {
+            var (thing, made) = (new object(), (Ui?)null);
+            Check.Throws<InterfaceException>(() => new App(Id).Start(ui =>
+            {
+                made = ui;
+                ui.Window().OnClosed(() => GC.KeepAlive(thing)).Width(-1);
+            }));
+            return [new(thing), new(made)];
         }
     }
 }
