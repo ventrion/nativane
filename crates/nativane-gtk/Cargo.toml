@@ -20,7 +20,7 @@ harness = false
 workspace = true
 
 [features]
-# The pointer and keys for the widget in a NativeHost, which the inspection asks for. ADR 0039.
+# The pointer and keys for the widget in a NativeHost, which the inspection asks for. ADR 0040.
 host-input = ["dep:libc"]
 
 [dependencies]

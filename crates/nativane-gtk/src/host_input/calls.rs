@@ -1,5 +1,5 @@
 //! The way into GDK: what the compositor and the X server do when the user moves the pointer
-//! or presses a key, done for this process alone. ADR 0039.
+//! or presses a key, done for this process alone. ADR 0040.
 //!
 //! GTK 4 has no function for it, so this goes in one step earlier, by public functions of the
 //! libraries below GDK:
