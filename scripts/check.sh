@@ -328,9 +328,10 @@ steps_browser_inside() {
     step test-build cargo test --locked -p nativane-browser --no-run
     step test "${browser_test[@]}"
     step tests-ran some_tests_ran "$logs/browser/test.log"
-    # As a library for the other languages.
-    step library cargo build --locked -p nativane-browser --lib --no-default-features \
-        --features "c-abi widget"
+    # The program in the other languages, each operated as the one in Rust is.
+    local backend=gtk
+    [[ $(uname) != Darwin ]] || backend=appkit
+    step programs scripts/binding-tests.sh browser "$backend"
 }
 
 # GTK watches the folders of a dialog for files with inotify, and ends a test with
@@ -481,6 +482,9 @@ gtk_lane_rust() {
     step bindings timeout --kill-after=10 120 \
         cargo test --locked -p nativane-conformance --test bindings
     step bindings-ran some_tests_ran "$logs/gtk/bindings.log"
+    # Here, as this lane ends first. One after the other, as both install the same packages of npm.
+    step typescript-binding scripts/binding-tests.sh typescript gtk
+    step typescript-binding-address scripts/binding-tests.sh typescript gtk address
 }
 
 # Each binding: its tests, its examples and the suite for bindings.
@@ -748,10 +752,18 @@ macos_go() {
     step go-binding-headless scripts/binding-tests.sh go headless
 }
 macos_typescript() {
-    # Nothing is installed for it on the Mac of somebody.
-    if [[ -z ${CI:-} ]] && ! command -v node > /dev/null; then
-        echo "[$part] typescript-binding: skipped, as there is no Node"
-        return
+    # On the Mac of somebody nothing is installed for it, and nothing fetched.
+    if [[ -z ${CI:-} ]]; then
+        local lacks='' headers='path.resolve(process.execPath, "../../include/node/uv.h")'
+        [[ -f $(node -p "$headers" 2> /dev/null) ]] ||
+            lacks="the headers of its Node, which would come from nodejs.org"
+        [[ -d bindings/typescript/node_modules ]] ||
+            lacks="its packages, which \`npm ci\` in bindings/typescript would fetch"
+        command -v node > /dev/null || lacks=Node
+        if [[ $lacks ]]; then
+            echo "[$part] typescript-binding: skipped, as this Mac does not have $lacks"
+            return
+        fi
     fi
     step typescript-binding scripts/binding-tests.sh typescript appkit
     step typescript-binding-headless scripts/binding-tests.sh typescript headless
@@ -828,6 +840,7 @@ steps_macos() {
     # The browser view, with pages of its own server.
     $lint browser-clippy "${browser_clippy[@]}"
     step browser-test "${browser_test[@]}"
+    step browser-programs scripts/binding-tests.sh browser appkit
     # What an application without a screen gets from the handles of the backend.
     step appkit-headless-test timeout --kill-after=10 300 \
         cargo test --locked --no-fail-fast -p nativane --features "headless inspect" \

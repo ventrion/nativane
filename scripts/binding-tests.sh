@@ -8,6 +8,7 @@
 #   scripts/binding-tests.sh typescript headless|gtk|win32|appkit [address]
 #   scripts/binding-tests.sh blood headless|gtk|appkit [address]
 #   scripts/binding-tests.sh csharp headless|gtk
+#   scripts/binding-tests.sh browser gtk|appkit
 #
 # With `address` everything runs with AddressSanitizer, which on Linux also finds
 # what is not released, and with `race` with the race detector of Go.
@@ -15,6 +16,9 @@
 # On Windows this runs in Git Bash: C++ with the compiler of Visual Studio, and Go
 # with a GCC for Windows, such as MinGW-w64. On macOS all are built with the command
 # line tools of Xcode.
+#
+# `browser` is no language: it is the program of extensions/browser in C++, Python and Go,
+# with the engine, which the part `browser` of scripts/check.sh runs.
 #
 # The binding for Blood is experimental, so no part of scripts/check.sh and no job runs it.
 # It needs `blood` in the version of bindings/blood/workspace.blood, and Clang.
@@ -52,10 +56,13 @@ usage() {
     echo "       scripts/binding-tests.sh typescript headless|gtk|win32|appkit [address]" >&2
     echo "       scripts/binding-tests.sh blood headless|gtk|appkit [address]" >&2
     echo "       scripts/binding-tests.sh csharp headless|gtk" >&2
+    echo "       scripts/binding-tests.sh browser gtk|appkit" >&2
     exit 2
 }
 [[ $language-$backend != blood-win32 ]] || usage
 [[ $language != csharp || $backend == headless || $backend == gtk ]] || usage
+# The browser view has an engine only for these, and its stand-in has no programs.
+[[ $language != browser || $backend == gtk || $backend == appkit ]] || usage
 # The binding for TypeScript is not whole yet: it has no examples and no program for the suite.
 case $language-$sanitizer in
     *- | cpp-address | go-race | typescript-address | blood-address) ;;
@@ -188,6 +195,28 @@ canvas_programs() {
         -- --exact "${names[@]}" | tee "$out/canvas.log"
     [[ $is_windows ]] || unlock_builds
     grep -q "^test result: ok. $expected passed" "$out/canvas.log"
+}
+
+# The library of the browser view, with its engine.
+browser=${library/nativane_ffi/nativane_browser}
+build_browser() {
+    build_shared "$browser" -p nativane-browser --lib --features "c-abi widget"
+}
+
+# browser_program <word...>: operates the program of the browser view with this command line,
+# as an agent does it.
+browser_program() {
+    local program
+    program=$(IFS='|' && echo "$*")
+    # Cargo puts another library of the browser view where `build_shared` takes one from. On
+    # macOS a program that was linked with that one loads it from there, so it has the
+    # functions for C too.
+    lock_builds "$target"
+    NATIVANE_BROWSER_PROGRAM=$program timeout --kill-after=10 300 \
+        cargo test --locked -p nativane-browser --features c-abi --test program \
+        | tee "$out/browser.log"
+    unlock_builds
+    grep -q "^test result: ok. 1 passed" "$out/browser.log"
 }
 
 # The library in whose hand a test has the clock of the canvas, for the tests of the pens.
@@ -441,6 +470,41 @@ cpp_pkg_config() {
     examples "$with" the_counter_counts
 }
 
+# The browser view in the other languages than Rust, each with the binding as somebody has
+# it who uses it from a checkout.
+test_browser() {
+    local files=$root/extensions/browser
+    build_browser
+
+    # C++, with the installed binding.
+    local gtk=OFF appkit=OFF prefix=$out/prefix
+    [[ $backend == gtk ]] && gtk=ON || appkit=ON
+    rm -rf "$prefix"
+    cmake -S bindings/cpp -B "$out/binding" "-DNATIVANE_LIBRARY=$library" \
+        "-DNATIVANE_GTK=$gtk" "-DNATIVANE_APPKIT=$appkit"
+    cmake --install "$out/binding" --prefix "$prefix"
+    cmake -S "$files" -B "$out/cpp" -DCMAKE_BUILD_TYPE=Debug "-DCMAKE_PREFIX_PATH=$prefix" \
+        "-DNATIVANE_BROWSER_LIBRARY=$browser"
+    cmake --build "$out/cpp" --parallel
+    browser_program "$out/cpp/browser"
+
+    local python
+    if is_new_enough python3; then
+        python=$(command -v python3)
+    else
+        find_python 3.14+gil
+    fi
+    NATIVANE_LIBRARY=$library NATIVANE_BROWSER_LIBRARY=$browser \
+        PYTHONPATH=$root/bindings/python/src:$files/python/src \
+        PYTHONPYCACHEPREFIX=$out/pycache \
+        browser_program "$python" "$files/examples/browser.py"
+
+    export GOCACHE=$target/go-cache GOTOOLCHAIN=local GOFLAGS=-mod=readonly GOPROXY=off
+    export CGO_LDFLAGS="'-L$out' '-Wl,-rpath,$out'"
+    go -C extensions/browser/go build -o "$out/programs/browser" ./examples/browser
+    browser_program "$out/programs/browser"
+}
+
 # On the host with versions of Python that uv installs, and in the container with
 # the one that is there, which has PyGObject.
 test_python() {
@@ -597,8 +661,10 @@ python_checks() (
     python_tool ruff@0.17.8 check --config pyproject.toml --extend-ignore I001 \
         ../../extensions/sample/examples
     # The pen of the canvas, with its tests and programs, in the same way.
-    # Not the whole directory, whose page for agents has parts of these files.
-    local of_canvas=(../../extensions/canvas/{python,examples,tests})
+    # Not the whole directory, whose page for agents has parts of these files. The browser
+    # view has its program there too.
+    local of_canvas=(../../extensions/canvas/{python,examples,tests}
+        ../../extensions/browser/{python,examples})
     python_tool ruff@0.17.8 format --check --config pyproject.toml "${of_canvas[@]}"
     python_tool ruff@0.17.8 check --config pyproject.toml --extend-ignore I001 "${of_canvas[@]}"
     python_tool mypy@2.5.0
@@ -647,7 +713,8 @@ test_go() {
     diff <(sed -n '/^```go$/,/^```$/p' bindings/go/README.md | sed '1d;$d') \
         <(sed 1d bindings/go/examples/counter/main.go)
     local unformatted
-    unformatted=$(gofmt -l bindings/go docs/guides extensions/sample/go extensions/canvas/go)
+    unformatted=$(gofmt -l bindings/go docs/guides extensions/sample/go extensions/canvas/go \
+        extensions/browser/go)
     [[ -z $unformatted ]] || { echo "not as gofmt wants it: $unformatted" >&2; return 1; }
     if [[ -z $sanitizer ]]; then
         go -C bindings/go vet ${flags[@]+"${flags[@]}"} ./...
@@ -689,6 +756,8 @@ test_go() {
     go -C extensions/sample/go build ${sanitizer:+-race} -o "$programs/number$suffix" ./examples/number
     sample_program "$programs/number$suffix"
     go_canvas "$programs"
+    # The program of the browser view, which `browser` builds and runs with its engine.
+    [[ $is_windows ]] || go -C extensions/browser/go vet ./...
     suite "$programs/conformance"
 }
 
@@ -774,16 +843,21 @@ END
 }
 
 # node_files: prints where the headers of this version of Node are, and on Windows its import
-# library. Only there they do not come with Node, which says where they are.
+# library. Where they have not come with Node, as on Windows and with the packages of some
+# distributions, they are fetched, once, from where Node says they are. With
+# NATIVANE_FETCH_NODE_FILES they are fetched in any case, which tries that way.
 node_files() {
     local beside directory
     beside=$(node -p 'path.resolve(process.execPath, "../../include/node")')
-    [[ ! -f $beside/uv.h ]] || { echo "$beside"; return; }
+    if [[ -z ${NATIVANE_FETCH_NODE_FILES:-} && -f $beside/uv.h ]]; then
+        echo "$beside"
+        return
+    fi
     directory=$target/node-files/$(node -p process.version)
     if [[ ! -f $directory/uv.h ]]; then
         rm -rf "$directory" "$directory.new"
         mkdir -p "$directory.new"
-        node scripts/windows/node-files.mjs "$directory.new" >&2 || return 1
+        node scripts/node-files.mjs "$directory.new" >&2 || return 1
         # From within, as `tar` takes the `D:` of a path for a computer.
         (cd "$directory.new" && tar -xzf headers.tar.gz --strip-components=3) || return 1
         mv "$directory.new" "$directory"
@@ -798,7 +872,10 @@ test_typescript() {
     local flags=() tests=() beside=()
     headers=$(node_files) || return 1
     cd "$files"
-    npm ci --no-audit --no-fund
+    # On somebody's Mac nothing is fetched without them: what is there has to do.
+    if [[ ! $is_macos || -n ${CI:-} || ! -d node_modules ]]; then
+        npm ci --no-audit --no-fund
+    fi
     local sources=(native/calls.c native/loop.c native/nested.c native/generated.c)
     flags=(-DNATIVANE_TEST_SUPPORT "-DNATIVANE_TEST_$(tr 'a-z' 'A-Z' <<< "$backend")"
         -I "$files/node_modules/node-api-headers/include" -I "$root/crates/nativane-ffi/include")
@@ -844,6 +921,25 @@ test_typescript() {
     NATIVANE_TEST_BACKEND=$backend NATIVANE_ADDON=$addon \
         run 240 ${beside[@]+"${beside[@]}"} node --test "${tests[@]}"
     cd "$root"
+    # The text that everyone reads first is the example that is tested.
+    [[ $backend != headless ]] ||
+        diff <(sed -n '/^```ts$/,/^```$/p' "$files/README.md" | sed '1d;$d') \
+            "$files/examples/counter.ts"
+    export NATIVANE_ADDON=$addon
+    # A script and not a command line: the test of the examples starts one program. It ends
+    # with `exec`, so the process that it has started is the one that runs the application.
+    local node=node
+    if ((${#beside[@]})); then
+        node=$out/node
+        printf '#!/bin/sh\nexec env %s node "$@"\n' \
+            "$(printf '"%s" ' "${beside[@]:1}")" > "$node"
+        chmod +x "$node"
+    fi
+    NATIVANE_NODE=$node examples "$files/examples" the_counter_counts \
+        the_form_greets_whoever_accepts_the_terms the_tasks_are_added_ticked_off_and_removed
+    # It has no function for a widget of the platform yet. Without a screen there are none.
+    [[ $backend == headless ]] || left_out=(--skip content)
+    suite "$node" "$files/conformance/main.ts"
 }
 
 test_blood() {

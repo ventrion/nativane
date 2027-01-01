@@ -414,7 +414,7 @@ fn reported(text: &str) -> Vec<Reported> {
                 && rest[method.len()..].starts_with(": ");
             is_one.then(|| Reported {
                 name: normal(&format!("{receiver}.{method}")),
-                place: place(&line[..start]),
+                place: place(&line[..start]).or_else(|| place_after(line)),
             })
         })
     };
@@ -432,6 +432,14 @@ fn place(before: &str) -> Option<(String, u32)> {
     Some(with_column.unwrap_or_else(|| (rest.trim().to_owned(), last)))
 }
 
+/// `(<file>:<line>)` after an error, where TypeScript has it.
+fn place_after(line: &str) -> Option<(String, u32)> {
+    // Node adds a brace if it prints properties of the error after it.
+    let line = line.trim_end().trim_end_matches('{').trim_end();
+    let (_, inside) = line.strip_suffix(')')?.rsplit_once('(')?;
+    place(inside)
+}
+
 /// The text has these errors and no others, each with its place.
 #[track_caller]
 fn expect_reported(text: &str, expected: &[&str]) -> Vec<Reported> {
@@ -442,7 +450,7 @@ fn expect_reported(text: &str, expected: &[&str]) -> Vec<Reported> {
     let is_placed = found.iter().all(|r| r.place.is_some());
     assert!(
         is_placed || !needs_places,
-        "an error without `<file>:<line>` before it:\n{text}"
+        "an error without `<file>:<line>` before or after it:\n{text}"
     );
     found
 }

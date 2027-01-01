@@ -9,7 +9,7 @@ use nativane_bindgen::extension::Extension;
 use nativane_bindgen::{
     Spec, blood, blood_every, c_header, c_tests, cpp, cpp_every, csharp, go, go_every, guides,
     notes, own_control, python, python_every, reference, rust_binding, rust_core, rust_every,
-    rust_ffi, typescript, update,
+    rust_ffi, typescript, typescript_every, update,
 };
 
 const SPEC: &str = "spec/nativane.toml";
@@ -34,6 +34,7 @@ const GO_HEADER: &str = "bindings/go/nativane.h";
 const GO_EVERY: &str = "bindings/go/conformance/every.go";
 const TYPESCRIPT: &str = "bindings/typescript/src/generated.ts";
 const TYPESCRIPT_ADDON: &str = "bindings/typescript/native/generated.c";
+const TYPESCRIPT_EVERY: &str = "bindings/typescript/conformance/every.ts";
 const CSHARP_ABI: &str = "bindings/csharp/src/Nativane/Native.g.cs";
 const CSHARP: &str = "bindings/csharp/src/Nativane/Generated.g.cs";
 const BLOOD: &str = "bindings/blood/generated.blood";
@@ -114,6 +115,7 @@ pub fn run(root: &Path, check: bool) -> Result<Vec<String>, Box<dyn Error>> {
         (GO_EVERY, go_every::generate(&spec)),
         (TYPESCRIPT, typescript::generate(&spec)),
         (TYPESCRIPT_ADDON, typescript::generate_table(&spec)),
+        (TYPESCRIPT_EVERY, typescript_every::generate(&spec)),
         (CSHARP_ABI, csharp::generate_native(&spec)),
         (CSHARP, csharp::generate(&spec)),
         (BLOOD, blood::generate(&spec)),
@@ -246,7 +248,7 @@ fn guides(
 mod tests {
     use super::*;
 
-    const ALL: [&str; 46] = [
+    const ALL: [&str; 47] = [
         CORE,
         RUST,
         FFI,
@@ -266,6 +268,7 @@ mod tests {
         GO_EVERY,
         TYPESCRIPT,
         TYPESCRIPT_ADDON,
+        TYPESCRIPT_EVERY,
         CSHARP_ABI,
         CSHARP,
         BLOOD,
