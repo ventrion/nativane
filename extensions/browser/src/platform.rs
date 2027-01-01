@@ -2,13 +2,29 @@
 
 use std::ffi::c_void;
 use std::rc::Rc;
+use std::time::Duration;
 
-use crate::library::{self, Error};
-use crate::page::Page;
+use crate::library::{self, Error, Given};
+use crate::page::{Limits, Page};
 use crate::view::Widget;
 
 /// An instance. When it is dropped, the engine ends and nobody is called any more.
 pub struct Browser(Rc<Page>);
+
+impl Browser {
+    /// Other limits for how long something may be hidden, for tests.
+    #[doc(hidden)]
+    pub fn set_limits(&self, answer: Duration, show: Duration) {
+        self.0.set_limits(Limits { answer, show });
+    }
+
+    /// The application has handled an event `on_address`.
+    #[doc(hidden)]
+    pub fn address_heard(&self) -> Result<(), Error> {
+        self.0.address_heard();
+        Ok(())
+    }
+}
 
 impl library::Browser for Browser {
     type Widget = Widget;
@@ -25,7 +41,7 @@ impl library::Browser for Browser {
         self.0.view().address()
     }
 
-    fn set_address(&self, address: &str) -> Result<(), Error> {
+    fn set_address(&self, address: &str) -> Result<Given, Error> {
         self.0.set_address(address)
     }
 

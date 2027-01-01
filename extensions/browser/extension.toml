@@ -10,6 +10,7 @@ go = "github.com/ventrion/nativane/extensions/browser/go"
 name = "address"
 type = "string"
 default = ""
+keeps = true
 doc = "The page, which begins with http:// or https://. Empty while there is none, or HTML of the application."
 
 [[property]]

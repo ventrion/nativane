@@ -7,7 +7,7 @@ use std::rc::{Rc, Weak};
 use std::time::Duration;
 
 use crate::library::Error;
-use crate::page::{FromView, History, Now, Page, Place, Show, WHERE, Way};
+use crate::page::{FromView, History, Now, Page, Place, Show, Then, Way};
 
 /// It has no widget.
 pub type Widget = ();
@@ -15,7 +15,20 @@ pub type Widget = ();
 /// The engine of an instance.
 pub struct View(Rc<Engine>);
 
-type Later = Box<dyn FnOnce()>;
+/// When it is due, and how many there were before it.
+type Later = (Duration, u64, Box<dyn FnOnce()>);
+
+/// What the user sees of a view.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub enum Seen {
+    /// Nothing, and the page does not paint.
+    #[default]
+    Hidden,
+    /// Nothing, but the page paints.
+    Veiled,
+    /// The page.
+    Shown,
+}
 
 /// What a test sees of an instance.
 #[derive(Default)]
@@ -27,8 +40,11 @@ pub struct Engine {
     pub got: RefCell<Vec<String>>,
     /// All views so far. The last one is shown.
     views: RefCell<Vec<Rc<OneView>>>,
-    later: RefCell<Vec<(Duration, Later)>>,
+    later: RefCell<Vec<Later>>,
+    count: Cell<u64>,
     time: Cell<Duration>,
+    /// The window is not drawn.
+    is_covered: Cell<bool>,
 }
 
 /// A view of the engine. An engine tells of one also when it is no longer shown.
@@ -41,10 +57,9 @@ pub struct OneView {
     /// what was given last is there.
     now: RefCell<(String, String)>,
     history: RefCell<(Vec<String>, usize)>,
-    /// The page was asked where it is.
-    is_asked: Cell<bool>,
-    /// Where it has said last that it is.
-    said: RefCell<String>,
+    /// What the page was asked and has not answered: where it is, and to paint.
+    asked: RefCell<Vec<(bool, Then)>>,
+    seen: Cell<Seen>,
 }
 
 thread_local! {
@@ -63,7 +78,6 @@ pub fn take_made() -> Vec<Rc<Engine>> {
 
 impl View {
     pub(crate) fn new() -> Result<View, Error> {
-        assert!(WHERE.contains(r#"["here", location.href]"#));
         let engine = Rc::<Engine>::default();
         MADE.with_borrow_mut(|made| made.push(engine.clone()));
         Ok(View(engine))
@@ -125,11 +139,29 @@ impl View {
     }
 
     pub(crate) fn run(&self, script: &str) {
-        if script.contains("location.href") {
-            self.0.view().is_asked.set(true);
-        } else {
-            self.0.got.borrow_mut().push(script.into());
-        }
+        self.0.got.borrow_mut().push(script.into());
+    }
+
+    /// The document that is there gets the question, however late it answers.
+    pub(crate) fn ask(&self, script: &str, then: Then) {
+        let is_paint = script.contains("requestAnimationFrame");
+        self.0.view().asked.borrow_mut().push((is_paint, then));
+    }
+
+    pub(crate) fn hide(&self) {
+        self.0.view().seen.set(Seen::Hidden);
+    }
+
+    pub(crate) fn veil(&self) {
+        self.0.view().seen.set(Seen::Veiled);
+    }
+
+    pub(crate) fn reveal(&self) {
+        self.0.view().seen.set(Seen::Shown);
+    }
+
+    pub(crate) fn is_drawn(&self) -> bool {
+        !self.0.is_covered.get()
     }
 
     pub(crate) fn now(&self) -> Duration {
@@ -137,7 +169,9 @@ impl View {
     }
 
     pub(crate) fn later(&self, after: Duration, run: impl FnOnce() + 'static) {
-        self.0.later.borrow_mut().push((after, Box::new(run)));
+        let count = self.0.count.replace(self.0.count.get() + 1);
+        let due = self.0.time.get() + after;
+        self.0.later.borrow_mut().push((due, count, Box::new(run)));
     }
 }
 
@@ -166,12 +200,18 @@ impl OneView {
         self.tell(Now::redirected);
     }
 
-    /// A page is there. The engine `claims` where, which is wrong if another load has begun.
-    pub fn commit(&self, address: &str, claims: &str) {
-        self.commit_as(address, claims, false);
+    /// The server answers for the page itself. Whether the engine may show what comes.
+    pub fn permit(&self, address: &str) -> bool {
+        self.from.now().is_some_and(|page| page.permits(address))
     }
 
-    fn commit_as(&self, address: &str, claims: &str, is_html: bool) {
+    /// Another document is there, whether that was permitted or not. It has answered nothing
+    /// yet, and the one before never will.
+    pub fn commit(&self, address: &str) {
+        self.commit_as(address, false);
+    }
+
+    fn commit_as(&self, address: &str, is_html: bool) {
         self.coming.take();
         {
             let (all, at) = &mut *self.history.borrow_mut();
@@ -183,16 +223,47 @@ impl OneView {
         }
         let html = if is_html { address } else { "" };
         self.now.replace((address.into(), html.into()));
-        self.is_asked.set(false);
-        self.tell(|page| page.arrived(claims));
+        for (_, then) in self.asked.take() {
+            self.tell(|page| then(page, None));
+        }
+        self.tell(Now::arrived);
     }
 
-    /// The page says where it is, before all else that it does.
-    pub fn first_word(&self) {
-        self.say(&["here", &self.address()]);
+    /// The page answers the oldest question, to which it cannot say but where it is. The
+    /// answer is whether there was one.
+    pub fn answer(&self) -> bool {
+        self.answer_with(Some(self.address()))
     }
 
-    /// The page gives itself another address, without another page.
+    /// The same with another answer, as if it could lie.
+    pub fn answer_with(&self, here: Option<String>) -> bool {
+        let first = match self.asked.borrow_mut() {
+            asked if asked.is_empty() => None,
+            mut asked => Some(asked.remove(0)),
+        };
+        let is_asked = first.is_some();
+        if let Some((_, then)) = first {
+            self.tell(|page| then(page, here));
+        }
+        is_asked
+    }
+
+    /// The same, if the question is not to paint.
+    pub fn says_where(&self) -> bool {
+        let is_where = self
+            .asked
+            .borrow()
+            .first()
+            .is_some_and(|(is_paint, _)| !is_paint);
+        is_where && self.answer()
+    }
+
+    /// What the user sees of it.
+    pub fn seen(&self) -> Seen {
+        self.seen.get()
+    }
+
+    /// The page gives itself another address, without another document.
     pub fn push(&self, address: &str) {
         self.now.borrow_mut().0 = address.into();
         self.tell(Now::changed);
@@ -201,21 +272,6 @@ impl OneView {
     /// The engine has another address for a moment, to which the page only wants.
     pub fn wants(&self) {
         self.tell(Now::changed);
-    }
-
-    /// The page answers, if it was asked where it is.
-    pub fn answer(&self) {
-        if self.is_asked.take() && !self.address().is_empty() {
-            self.say(&["moved", &self.address()]);
-        }
-    }
-
-    /// A message of a script of the library.
-    pub fn say(&self, parts: &[&str]) {
-        if let ["here" | "moved", here] = parts {
-            self.said.replace((*here).into());
-        }
-        self.tell(|page| page.heard(&serde_json::json!(parts).to_string()));
     }
 
     /// Where the engine wanted to go is not reached.
@@ -241,11 +297,6 @@ impl OneView {
         });
     }
 
-    /// All of the page is there.
-    pub fn finish(&self) {
-        self.tell(Now::finished);
-    }
-
     /// The process of the page ends.
     pub fn crash(&self) {
         self.tell(Now::crashed);
@@ -264,11 +315,6 @@ impl OneView {
     /// The address of the page that is shown, also that of HTML.
     pub fn address(&self) -> String {
         self.now.borrow().0.clone()
-    }
-
-    /// Where the page has said last that it is.
-    pub fn said(&self) -> String {
-        self.said.borrow().clone()
     }
 
     /// Whether there is a page, which can do something.
@@ -314,35 +360,73 @@ impl Engine {
         self.pass(Duration::ZERO);
     }
 
-    /// So much time passes, and all is done that waits for less.
+    /// So much time passes, and all is done that is due in it.
     pub fn pass(&self, time: Duration) {
-        self.time.set(self.time.get() + time);
-        let (due, rest) = self.later.take().into_iter().partition(|one| one.0 <= time);
-        self.later.replace(rest);
-        let due: Vec<(Duration, Later)> = due;
-        for (_, run) in due {
+        let end = self.time.get() + time;
+        let known = self.count.get();
+        loop {
+            let next = {
+                let mut all = self.later.borrow_mut();
+                // What only now waits for the end comes with the next turn.
+                let due = |(due, count, _): &Later| *due < end || *due == end && *count < known;
+                let first = all.iter().enumerate().filter(|(_, one)| due(one));
+                let first = first.min_by_key(|(_, one)| (one.0, one.1));
+                let first = first.map(|(place, _)| place);
+                first.map(|place| all.remove(place))
+            };
+            let Some((due, _, run)) = next else {
+                break;
+            };
+            self.time.set(due.max(self.time.get()));
             run();
+        }
+        self.time.set(end);
+    }
+
+    /// The window is not drawn from now on, or it is.
+    pub fn cover(&self, is_covered: bool) {
+        self.is_covered.set(is_covered);
+    }
+
+    /// The application has handled all that it was told, as long as it is there.
+    pub fn handle(&self) {
+        if let Some(page) = self.page.get().and_then(Weak::upgrade) {
+            page.address_heard();
+        }
+    }
+
+    /// An honest page and a quick application: all that is asked and told is done, but for what
+    /// waits for the pause between two addresses.
+    pub fn settle(&self) {
+        for _ in 0..3 {
+            self.idle();
+            self.view().answer();
+            self.idle();
+            self.handle();
         }
     }
 
     /// What it was told to load is there. HTML of the application gets its script.
     pub fn arrive(&self) {
         let view = self.view();
-        let Some((address, html)) = view.coming.take() else {
+        let coming = view.coming.borrow().clone();
+        let Some((address, html)) = coming else {
             return;
         };
-        let address = if html.is_some() {
-            address
-        } else {
-            written(&address)
-        };
-        view.commit_as(&address, &address, html.is_some());
-        view.first_word();
-        if html.is_some_and(|html| !html.is_empty()) {
-            self.tell(&address, None);
+        match html {
+            Some(html) => {
+                view.commit_as(&address, true);
+                if !html.is_empty() {
+                    self.tell(&address, None);
+                }
+            }
+            None => {
+                let address = written(&address);
+                assert!(view.permit(&address));
+                view.commit(&address);
+            }
         }
-        view.finish();
-        self.idle();
+        self.settle();
     }
 
     /// Another address than the one that was asked for, and the server has led there.
@@ -354,15 +438,14 @@ impl Engine {
     /// Another address than the one that was asked for. The engine does not say why.
     pub fn arrive_at(&self, address: &str) {
         self.come(address);
-        self.idle();
+        self.settle();
     }
 
     fn come(&self, address: &str) {
         let view = self.view();
         view.begin();
-        view.commit(address, address);
-        view.first_word();
-        view.finish();
+        assert!(view.permit(address));
+        view.commit(address);
     }
 
     /// The page goes to an address by itself. The answer is whether it may.
@@ -374,7 +457,7 @@ impl Engine {
         } else {
             self.view().refuse(address);
         }
-        self.idle();
+        self.settle();
         may
     }
 
@@ -402,14 +485,12 @@ impl Engine {
         self.page().allows(address, Way::New, Place::Frame)
     }
 
-    /// The page goes back in the history of the engine.
-    pub fn go_back_to(&self, address: &str) -> bool {
-        let may = self.page().allows(address, Way::History, Place::Page);
-        if may {
-            self.come(address);
-            self.idle();
-        }
-        may
+    /// The user or the page goes back or forward to another page in the list of the engine,
+    /// which that may not do itself.
+    pub fn steps(&self, address: &str) {
+        assert!(!self.page().allows(address, Way::History, Place::Page));
+        self.page().steps(address);
+        self.idle();
     }
 
     /// The page asks for itself once more.

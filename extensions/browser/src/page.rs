@@ -1,68 +1,93 @@
 //! The rules, which are the same with every engine: what a page may do, what the
 //! application hears of it, and what `address` and `html` mean while the user goes from
-//! page to page. The engine asks [`Now::allows`] before it goes anywhere, and tells what
-//! has happened. Whoever changes something here changes a boundary of security: a page can
+//! page to page. Whoever changes something here changes a boundary of security: a page can
 //! be written by anybody.
 //!
-//! What `address` says is what is shown, or an error came after it. Three principles hold
-//! this, whatever a page does, each in one place:
+//! **A page is shown only once its address is known and has been told. Otherwise it is taken
+//! away, with an error.** Three sentences hold this, whatever a page does:
 //!
-//! 1. **A page itself says where it is** ([`Now::is_at`]). What the engine calls its address
-//!    is at times the one to which it only wants, and a page can choose that time. So the
-//!    engine only tells that a page has come ([`Now::arrived`]) or may have another address
-//!    ([`Now::changed`]). Where that is, a script in the page says, before all scripts of the
-//!    page and in a world that these cannot reach. Without its word nothing is told, and if
-//!    it says something else than the engine, or nothing, the page is taken away.
-//! 2. **Each event belongs to a view** ([`FromView::now`]). All that the application gives
-//!    ends in [`Page::turn`], which raises the number of the view and forgets what waits for
-//!    the application. What comes from a view with another number ends where it is received.
-//! 3. **What the application gives is always done** ([`Page::set_address`]), or answered by
-//!    an error. It gets a new view of the engine, in which there is no page yet that could
-//!    hold up the load, go elsewhere or be busy. The one before is given up with its process,
-//!    and is not asked. Until what is given is there, or if it never comes, nothing is shown.
-//!    An address counts as there while the page is shown with which the server itself has
-//!    answered it ([`Given`]).
+//! 1. No other document comes without a permission, and [`Page::permit`] hides the view of the
+//!    engine before it gives one. So nobody has to notice a new document in time.
+//! 2. Each permission has a number, and only the answer to a question with the newest number
+//!    leads on to [`Page::reveal`], which alone shows the view: the document says itself where
+//!    it is, and the application handles the event for that.
+//! 3. One clock runs while something is hidden. When it ends, the page is taken away.
+//!
+//! | [`Stage`] | Seen, takes input | Leads on | Ends at the latest |
+//! |---|---|---|---|
+//! | `Nothing` | no | something is given: `Coming` | rest: nothing is on its way |
+//! | `Coming`, in a new view | no | permission: `Asked`; a refusal, a failure: `Nothing` and an error | [`Limits::answer`] |
+//! | `Asked`: permission given, the old document may still be there | no | it has come and says where it is: `Telling`; it says something else or nothing: `Nothing` and an error; it does not come: the one before, if it was shown, is asked | [`Limits::show`] |
+//! | `Telling`: the application is told | no | it has handled that, or knew it: `Painting` | the same |
+//! | `Painting`: the engine paints, where nobody sees it | no | it has painted: `Shown` | the same, but for the time in which the window is not drawn |
+//! | `Shown` | yes | permission: `Asked` | rest |
+//!
+//! From each of them a document without a permission and the end of the process lead to
+//! `Nothing` with an error, a permission to `Asked`, and what the application gives to
+//! `Coming`. That always gets a new view of the engine ([`Page::turn`]), in which there is no
+//! page yet that could hold it up. The one before is given up with its process, and what still
+//! comes from it ends at [`FromView::now`].
+//!
+//! Another address in the same document, as with `history.pushState`, is of the same origin.
+//! It is told a moment later.
 
 use std::cell::{Cell, RefCell};
 use std::collections::VecDeque;
-use std::hash::{BuildHasher, RandomState};
 use std::rc::{Rc, Weak};
 use std::time::Duration;
 
-use crate::library::Error;
+use crate::library::{Error, Given};
 use crate::view::View;
 
-/// HTML of the application has an address of its own, another one each time that it is
-/// loaded. Nobody else can load such an address, so a page that has it is that HTML.
-const HTML: &str = "nativane-html://";
-const BLANK: &str = "about:blank";
+/// Addresses, and the scripts for HTML of the application.
+mod address;
+/// Where back and forward lead.
+mod history;
+/// What the application hears.
+mod tell;
+
+use address::{
+    HTML, MESSAGE, checked, html_address, is_made_safe, is_same_origin, is_too_long, is_web,
+    page_of, receive, scheme, scripts, short, whole,
+};
+pub use history::History;
+use history::is_once_more_too_often;
+use tell::{Tells, Told};
+
 /// How much is kept of each event for a function that has not been given yet, and how many
 /// addresses for `back`.
 const KEPT: usize = 100;
-/// How many errors and how many new windows a page can cause until the user does something
-/// in it, or the application gives something.
-const LIMIT: usize = 10;
-/// How long nothing is told of an address or a title after the last ones. Then comes the
-/// newest.
-const REST: Duration = Duration::from_millis(100);
 /// How often the application can give the same address one after the other in [`AGAIN`]. If it
 /// leads elsewhere by itself and nobody follows `on_address`, the two would else take turns
 /// without end.
 const TIMES: usize = 5;
 const AGAIN: Duration = Duration::from_secs(10);
-/// The characters of a title that are told.
-const TITLE: usize = 1000;
-/// The characters of a message in each direction, as JavaScript counts them.
-const MESSAGE: usize = 10_000_000;
-
-/// Why a page is taken away that does not say where it is, or not what the engine says.
+/// Why a page is taken away that does not say where it is, or not what its permission says.
 const LOST: &str = "The engine does not say for certain which page this is, so it is not shown";
 
-/// Runs first in every page, in the world of `bridge.js`, and says where the page is.
-pub const WHERE: &str = include_str!("where.js");
-/// Asks the page that is there the same once more.
-const ASK: &str = r#"window.webkit.messageHandlers.nativane
-    .postMessage(JSON.stringify(["moved", location.href]))"#;
+/// What a document is asked, in the world of `bridge.js`, which no script of a page reaches.
+const WHERE: &str = "return location.href";
+/// Ends once the page has painted twice: what it had painted before that is the picture of the
+/// document before, or none.
+const PAINT: &str = "await new Promise((done) => \
+    requestAnimationFrame(() => requestAnimationFrame(done))); return ''";
+
+/// How long something may be hidden, before it is taken away.
+#[derive(Clone, Copy, Debug)]
+pub struct Limits {
+    /// Until the server has answered for what was given.
+    pub answer: Duration,
+    /// From the first permission until a page is shown, whatever comes in between.
+    pub show: Duration,
+}
+
+const LIMITS: Limits = Limits {
+    answer: Duration::from_secs(60),
+    show: Duration::from_secs(30),
+};
+
+/// Gets the answer of a document, or nothing if it cannot answer.
+pub type Then = Box<dyn FnOnce(&Now, Option<String>)>;
 
 /// How the engine goes to an address.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -102,26 +127,30 @@ pub enum Show<'a> {
     Html(&'a str, &'a str, Scripts),
 }
 
-/// The other addresses in the history of the engine, which begins with what the application
-/// has given last. The nearest comes first.
-#[derive(Default)]
-pub struct History {
-    pub back: Vec<String>,
-    pub forward: Vec<String>,
-}
-
-/// What the view shows.
+/// Where a page is on its way to the screen: see the table at the top.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 enum Stage {
-    /// Nothing, as nothing was given, or it could not be loaded or has ended.
     #[default]
     Nothing,
-    /// Nothing yet: what was given is on its way.
     Coming,
-    /// A page, which has not said yet where it is.
-    Arrived,
-    /// A page, at `State::here`.
-    There,
+    Asked,
+    Telling,
+    Painting,
+    Shown,
+}
+
+/// A document of the engine, and the permission for it.
+#[derive(Default)]
+struct Document {
+    /// That of the permission.
+    number: u64,
+    /// The address from which the server has answered, or that of HTML. The document has to be
+    /// of the same origin.
+    address: String,
+    /// It is the first one of what the application has given.
+    is_first: bool,
+    /// The engine has it.
+    has_come: bool,
 }
 
 /// The way for messages.
@@ -146,7 +175,7 @@ enum Messages {
 /// before any page or script had a say, and only until something happens to it. A page that
 /// goes elsewhere itself, by a script, a `Refresh` or a link, has gone elsewhere.
 #[derive(Default)]
-struct Given {
+struct Answer {
     address: String,
     /// How the engine writes it.
     written: Option<String>,
@@ -162,10 +191,19 @@ struct State {
     address: String,
     /// The property as the application knows it: what it has given last, or was told.
     known: String,
+    /// The number of the event that has told it, or 0 if the application has given it.
+    known_by: u64,
+    /// How many events `on_address` there were, and how many the application has handled.
+    events: u64,
+    heard: u64,
+    /// The number of the document of which the application has handled the address.
+    told: u64,
     /// The address that the application has given for this view.
-    given: Option<Given>,
+    given: Option<Answer>,
     /// When the application has given this address, one time after the other.
     times: (String, VecDeque<Duration>),
+    /// When a page has gone back or forward by itself.
+    steps: VecDeque<Duration>,
     /// The property. It stays while the user looks at other pages.
     html: String,
     /// The HTML was given for this view, and the user has not gone on from it.
@@ -173,10 +211,10 @@ struct State {
     /// Whether HTML was given later than an address.
     has_messages: bool,
     stage: Stage,
-    /// What the engine calls the address of a page that has arrived.
-    claimed: String,
-    /// What the page has said itself, also that of HTML.
-    here: String,
+    /// The document that is there, or for which a permission was given last.
+    document: Document,
+    /// The one that was shown before the last permission, until the next one has come.
+    before: Option<Document>,
     /// The engine is on its way from the page that is there to another one.
     is_going: bool,
     /// The page was asked where it is, and has not answered.
@@ -184,47 +222,19 @@ struct State {
     messages: Messages,
     /// What the application has sent before the script was there.
     waiting: Vec<String>,
+    /// What the script has sent before the HTML has said where it is.
+    early: Vec<Option<String>>,
     /// Where `back` and `forward` lead from what was given last.
     history: History,
     /// The title that was told last.
     title: String,
+    /// That of the document that has not said yet where it is.
+    next_title: Option<String>,
     /// How many errors and how many new windows were told since the user did something.
     errors: usize,
     windows: usize,
-}
-
-/// What the application hears.
-#[derive(Debug, PartialEq)]
-enum Told {
-    Address(String),
-    Title(String),
-    Error(String),
-    NewWindow(String),
-    Message(String),
-}
-
-impl Told {
-    /// Whether only the last of its kind is of use.
-    fn is_replaced(&self) -> bool {
-        matches!(self, Told::Address(_) | Told::Title(_))
-    }
-}
-
-/// Whether they are of the same kind.
-fn same(one: &Told, other: &Told) -> bool {
-    std::mem::discriminant(one) == std::mem::discriminant(other)
-}
-
-type Tell = RefCell<Option<Rc<dyn Fn(String)>>>;
-
-/// The functions for the events.
-#[derive(Default)]
-pub struct Tells {
-    pub address: Tell,
-    pub title: Tell,
-    pub error: Tell,
-    pub new_window: Tell,
-    pub message: Tell,
+    /// The user has done something in this view.
+    is_used: bool,
 }
 
 /// The page of one instance.
@@ -233,6 +243,11 @@ pub struct Page {
     me: Weak<Page>,
     /// The number of the view that is shown.
     number: Cell<u64>,
+    /// How many permissions there were.
+    permissions: Cell<u64>,
+    limits: Cell<Limits>,
+    /// The number of the clock that runs.
+    clock: Cell<u64>,
     state: RefCell<State>,
     tells: Tells,
     told: RefCell<VecDeque<Told>>,
@@ -273,102 +288,6 @@ impl FromView {
 /// The page, for the view that is shown.
 pub struct Now(Rc<Page>);
 
-fn scheme(address: &str) -> String {
-    let scheme = address.split_once(':').map_or("", |(scheme, _)| scheme);
-    scheme.to_ascii_lowercase()
-}
-
-/// Whether it is an address of the web.
-fn is_web(address: &str) -> bool {
-    matches!(scheme(address).as_str(), "http" | "https")
-}
-
-/// Whether the engine has only taken `https` for `http`, without asking the server, as it does
-/// for a host that wants that.
-fn is_made_safe(http: &str, https: &str) -> bool {
-    let rest = http.strip_prefix("http://");
-    rest.is_some() && rest == https.strip_prefix("https://")
-}
-
-/// An address without the place in the page.
-fn page_of(address: &str) -> &str {
-    address.split_once('#').map_or(address, |(page, _)| page)
-}
-
-/// An address as a text for people, who do not want to see thousands of characters.
-fn short(address: &str) -> String {
-    match address.char_indices().nth(120) {
-        Some((end, _)) => format!("{}…", &address[..end]),
-        None => address.to_owned(),
-    }
-}
-
-/// The host of an address with its port, or all of one that has none, without a place in it.
-fn host(address: &str) -> &str {
-    let end = |text: &str, ends: &[char]| text.find(ends).unwrap_or(text.len());
-    let Some((_, rest)) = address.split_once("://") else {
-        return &address[..end(address, &['?', '#'])];
-    };
-    let host = &rest[..end(rest, &['/', '?', '#'])];
-    host.rsplit_once('@').map_or(host, |(_, host)| host)
-}
-
-/// Whether a page can go from one address to the other without another one being loaded.
-fn is_same_origin(one: &str, other: &str) -> bool {
-    scheme(one) == scheme(other) && host(one) == host(other)
-}
-
-/// A text of the application. The engine with GTK4 ends one at the first NUL.
-fn whole(text: &str) -> Result<&str, Error> {
-    match text.contains('\0') {
-        false => Ok(text),
-        true => Err(Error::Value("there is a NUL in the text".into())),
-    }
-}
-
-/// An address that the application or an agent has given.
-fn checked(address: &str) -> Result<&str, Error> {
-    match is_web(whole(address)?) {
-        true => Ok(address),
-        false => Err(Error::Value(format!(
-            "{:?} is no address of a page: it has to begin with http:// or https://",
-            short(address)
-        ))),
-    }
-}
-
-/// An address for HTML that nobody can guess. The HTML itself can read it, and a frame in it
-/// too (`location.ancestorOrigins`), so to know it gives no right to anything.
-fn html_address() -> String {
-    // Its keys are from the system for each thread, and others each time.
-    let random = || RandomState::new().hash_one(HTML);
-    format!("{HTML}{:016x}{:016x}/", random(), random())
-}
-
-/// The scripts for the HTML with this address, in which nothing has to be escaped for a
-/// string of JavaScript.
-fn scripts(html: &str) -> Scripts {
-    let fill = |script: &str| {
-        let script = script.replace("PAGE", &format!("\"{html}\""));
-        script.replace("LONGEST", &MESSAGE.to_string())
-    };
-    Scripts {
-        page: fill(include_str!("page.js")),
-        bridge: fill(include_str!("bridge.js")),
-    }
-}
-
-fn is_too_long(message: &str) -> bool {
-    message.len() > MESSAGE && message.encode_utf16().count() > MESSAGE
-}
-
-/// The script that gives a text to the HTML with this address. In any other page the
-/// function is not there, or has another address, so nobody gets it.
-fn receive(html: &str, text: &str) -> String {
-    let text = serde_json::Value::from(text);
-    format!("globalThis.nativaneReceive?.(\"{html}\", {text})")
-}
-
 impl Page {
     pub fn new() -> Result<Rc<Page>, Error> {
         let view = View::new()?;
@@ -376,6 +295,9 @@ impl Page {
             view,
             me: me.clone(),
             number: Cell::default(),
+            permissions: Cell::default(),
+            limits: Cell::new(LIMITS),
+            clock: Cell::default(),
             state: RefCell::default(),
             tells: Tells::default(),
             told: RefCell::default(),
@@ -405,14 +327,24 @@ impl Page {
         state.given = None;
         state.is_html = matches!(messages, Messages::Coming(_));
         state.stage = stage;
-        state.claimed.clear();
-        state.here.clear();
-        (state.is_going, state.is_asked) = (false, false);
+        // No answer to an older question counts any more.
+        state.document = Document {
+            number: self.next(),
+            ..Document::default()
+        };
+        state.before = None;
+        state.next_title = None;
+        (state.is_going, state.is_asked, state.is_used) = (false, false, false);
         state.messages = messages;
         state.waiting.clear();
+        state.early.clear();
         state.history = history;
         (state.errors, state.windows) = (0, 0);
         drop(state);
+        match stage {
+            Stage::Coming => self.start_clock(self.limits.get().answer),
+            _ => self.stop_clock(),
+        }
         self.titled("");
         number
     }
@@ -437,14 +369,16 @@ impl Page {
         self.view.show(number, what);
     }
 
-    /// Takes the page away because of something that the engine has told, and says why. The
-    /// engine is still at it, so its view goes a moment later. Nothing of it is heard any more.
+    /// Takes the page away because of something that the engine has told, or that it has not,
+    /// and says why. It is hidden at once. The engine may still be at it, so its view goes a
+    /// moment later. Nothing of it is heard any more.
     fn take_away(&self, why: &str) {
-        let (address, is_html) = {
-            let state = self.state.borrow();
-            (state.address.clone(), state.is_html)
+        self.view.hide();
+        let (address, is_html) = self.state.borrow().wanted();
+        let history = match *address == self.state.borrow().address {
+            true => self.history(),
+            false => self.history_after(&address),
         };
-        let history = self.history();
         let number = self.turn(Stage::Nothing, &address, Messages::Closed, history);
         // For `reload`.
         self.state.borrow_mut().is_html = is_html;
@@ -457,44 +391,20 @@ impl Page {
         self.tell(Told::Error(why.into()));
     }
 
-    /// Where `back` and `forward` lead from here. HTML of the application is left out: it
-    /// would come back without the application, and so without messages.
-    fn history(&self) -> History {
-        let History { back, forward } = self.view.history();
-        let before = &self.state.borrow().history;
-        // Whoever goes on from what was given leaves what came after that.
-        let after = match back.is_empty() && forward.is_empty() {
-            true => before.forward.clone(),
-            false => forward,
-        };
-        let all = back.into_iter().chain(before.back.iter().cloned());
-        let is_page = |address: &String| !address.starts_with(HTML);
-        History {
-            back: all.filter(is_page).take(KEPT).collect(),
-            forward: after.into_iter().filter(is_page).take(KEPT).collect(),
-        }
-    }
-
-    /// The same once something else is there.
-    fn history_after(&self, next: &str) -> History {
-        let mut back = self.history().back;
-        let here = self.state.borrow().address.clone();
-        if !here.is_empty() && here != next {
-            back.insert(0, here);
-        }
-        let forward = Vec::new();
-        History { back, forward }
-    }
-
     /// The property `address`. An address is loaded in a view of its own, always, but for two
     /// cases in which that is done already.
-    pub fn set_address(&self, address: &str) -> Result<(), Error> {
+    pub fn set_address(&self, address: &str) -> Result<Given, Error> {
         if address.is_empty() {
-            return self.set_no_address();
+            self.set_no_address();
+            return Ok(Given::Taken);
         }
         let address = checked(address)?;
         if self.is_done(address) {
-            return Ok(());
+            let state = self.state.borrow();
+            return Ok(match state.is_known() && state.address != address {
+                true => Given::Kept,
+                false => Given::Taken,
+            });
         }
         let is_too_often = self.is_too_often(address);
         let stage = match is_too_often {
@@ -505,10 +415,10 @@ impl Page {
         let number = self.turn(stage, address, Messages::Closed, history);
         {
             let mut state = self.state.borrow_mut();
-            state.known = address.into();
-            state.given = Some(Given {
+            (state.known, state.known_by) = (address.into(), 0);
+            state.given = Some(Answer {
                 address: address.into(),
-                ..Given::default()
+                ..Answer::default()
             });
             state.has_messages = false;
         }
@@ -524,7 +434,7 @@ impl Page {
                  failed. If it leads elsewhere by itself, take the address over in on_address"
             )));
         }
-        Ok(())
+        Ok(Given::Taken)
     }
 
     /// Whether this address is there now, or on its way as the application has given it. In
@@ -533,17 +443,18 @@ impl Page {
         let state = self.state.borrow();
         let given = state.given.as_ref().filter(|one| one.address == address);
         match state.stage {
+            Stage::Nothing => false,
             Stage::Coming => given.is_some(),
+            Stage::Asked => given.is_some() && state.document.is_first,
             // The engine writes `https://a.example` as `https://a.example/`.
-            Stage::There => {
-                let is_given = |given: &Given| {
+            Stage::Telling | Stage::Painting | Stage::Shown => {
+                let is_given = |given: &Answer| {
                     given.is_answered || given.written.as_ref() == Some(&state.address)
                 };
                 let is_there = state.address == address || given.is_some_and(is_given);
                 let is_known = state.known == address || state.known == state.address;
                 is_there && is_known && !state.is_going
             }
-            Stage::Arrived | Stage::Nothing => false,
         }
     }
 
@@ -555,16 +466,11 @@ impl Page {
             times.clear();
             *last = address.into();
         }
-        times.retain(|time| now.saturating_sub(*time) < AGAIN);
-        let is_too_often = times.len() >= TIMES;
-        if !is_too_often {
-            times.push_back(now);
-        }
-        is_too_often
+        is_once_more_too_often(times, now)
     }
 
     /// An empty address takes a page away, but no HTML.
-    fn set_no_address(&self) -> Result<(), Error> {
+    fn set_no_address(&self) {
         let (is_html, is_empty) = {
             let state = self.state.borrow();
             let is_empty = state.stage == Stage::Nothing && state.address.is_empty();
@@ -574,8 +480,8 @@ impl Page {
             self.show_nothing(self.history_after(""));
             self.state.borrow_mut().has_messages = false;
         }
-        self.state.borrow_mut().known.clear();
-        Ok(())
+        let mut state = self.state.borrow_mut();
+        (state.known, state.known_by) = (String::new(), 0);
     }
 
     /// The property `html`.
@@ -585,9 +491,10 @@ impl Page {
             let mut state = self.state.borrow_mut();
             // As with an address.
             let is_done = match state.stage {
+                Stage::Nothing => false,
                 Stage::Coming => true,
-                Stage::There => !state.is_going,
-                Stage::Arrived | Stage::Nothing => false,
+                Stage::Asked => state.document.is_first,
+                Stage::Telling | Stage::Painting | Stage::Shown => !state.is_going,
             };
             if is_done && state.is_html && state.html == html {
                 return Ok(());
@@ -598,41 +505,11 @@ impl Page {
                 return Ok(());
             }
             state.has_messages = true;
-            state.known.clear();
+            (state.known, state.known_by) = (String::new(), 0);
             state.times = Default::default();
         }
         self.show_html();
         Ok(())
-    }
-
-    /// Goes to the page before the one that is shown, if there is one.
-    pub fn back(&self) {
-        let History { back, forward } = self.history();
-        self.go(back, forward, |back, forward| History { back, forward });
-    }
-
-    pub fn forward(&self) {
-        let History { back, forward } = self.history();
-        self.go(forward, back, |forward, back| History { back, forward });
-    }
-
-    /// Goes to the first of the addresses `ahead`, after which this one is the first of those
-    /// `behind`. The application did not give it, so it hears of it once it is there.
-    fn go(
-        &self,
-        mut ahead: Vec<String>,
-        mut behind: Vec<String>,
-        history: fn(Vec<String>, Vec<String>) -> History,
-    ) {
-        if ahead.is_empty() {
-            return;
-        }
-        let address = ahead.remove(0);
-        let here = self.state.borrow().address.clone();
-        if !here.is_empty() {
-            behind.insert(0, here);
-        }
-        self.show_address(&address, history(ahead, behind));
     }
 
     pub fn reload(&self) {
@@ -689,7 +566,14 @@ impl Now {
         &self.0.view
     }
 
-    /// Whether the engine may go to an address.
+    /// Whether the user sees the page.
+    #[cfg_attr(not(feature = "widget"), allow(dead_code))]
+    pub fn is_shown(&self) -> bool {
+        self.0.state.borrow().stage == Stage::Shown
+    }
+
+    /// Whether the engine may go to an address. An answer of the server for the page itself
+    /// has to pass [`permits`](Now::permits) as well.
     pub fn allows(&self, address: &str, way: Way, place: Place) -> bool {
         let mut state = self.0.state.borrow_mut();
         // The first is what was given, before any answer or redirect.
@@ -698,30 +582,58 @@ impl Now {
         {
             given.written.get_or_insert_with(|| address.into());
         }
+        if way == Way::History && place != Place::Frame {
+            return false;
+        }
         match scheme(address).as_str() {
             "http" | "https" => true,
+            // For the page itself it would be a document that no server answers for.
             "about" => {
                 let page = address.split(['#', '?']).next();
-                matches!(page, Some("about:blank" | "about:srcdoc"))
+                place != Place::Page && matches!(page, Some("about:blank" | "about:srcdoc"))
             }
             // What a page has made itself, in a frame of its own.
             "data" | "blob" => place != Place::Page,
             // HTML of the application. If the page or the user asks for it once more,
-            // nothing happens. From the history it only comes if the engine has kept it.
-            _ if address.starts_with(HTML) => match way {
-                Way::New => place != Place::Frame && state.has_html(address),
-                Way::History => place != Place::Frame,
-                Way::Again => false,
-            },
+            // nothing happens.
+            _ if address.starts_with(HTML) => {
+                way == Way::New && place != Place::Frame && state.has_html(address)
+            }
             _ => false,
         }
     }
 
+    /// The server has answered for the page itself, from this address. If the answer is true,
+    /// the page that was there is hidden, and another one may come.
+    pub fn permits(&self, address: &str) -> bool {
+        let is_web = is_web(address);
+        match is_web {
+            true => self.0.permit(address),
+            false => self.refused(address),
+        }
+        is_web
+    }
+
+    /// The engine was refused to go back or forward to another page, in its own list. The
+    /// library does it, in a view of its own.
+    pub fn steps(&self, address: &str) {
+        if !is_web(address) {
+            return;
+        }
+        let (number, address) = (self.0.number.get(), address.to_owned());
+        self.0.later(Duration::ZERO, move |page| {
+            if page.number.get() == number {
+                page.step(&address);
+            }
+        });
+    }
+
     /// The page wanted to go to an address to which it may not.
     pub fn refused(&self, address: &str) {
-        if !address.starts_with(HTML) {
+        // To load HTML of the application once more does nothing, but for a server.
+        if !address.starts_with(HTML) || self.is_coming() {
             let address = short(address);
-            self.failed(&format!(
+            self.refuses(&format!(
                 "{address} is not shown here, only pages with http:// or https://"
             ));
         }
@@ -730,47 +642,64 @@ impl Now {
     /// What was asked for is a file, or nothing that the engine can show.
     pub fn is_file(&self, address: &str) {
         let address = short(address);
-        self.failed(&format!(
+        self.refuses(&format!(
             "{address} is a file to download, which is not done here"
         ));
     }
 
-    /// The answer has no page in it, which is only of interest to who has asked for one.
+    /// Whether what was given is on its way, and there is no page yet.
+    pub fn is_coming(&self) -> bool {
+        self.0.state.borrow().stage == Stage::Coming
+    }
+
+    fn refuses(&self, why: &str) {
+        match self.is_coming() {
+            true => self.0.take_away(why),
+            false => self.0.tell(Told::Error(why.into())),
+        }
+    }
+
+    /// The answer has no page in it, which is only of interest if nothing is there now.
     pub fn is_nothing(&self) {
         self.never_comes("There is no page at");
     }
 
-    /// Somebody has stopped it, which is only of interest if nothing is there now.
+    /// Somebody has stopped it, which is the same.
     pub fn stopped(&self) {
         self.never_comes("Somebody has stopped the way to");
     }
 
     fn never_comes(&self, why: &str) {
-        let coming = {
-            let state = self.0.state.borrow();
-            (state.stage == Stage::Coming).then(|| short(&state.address))
-        };
-        if let Some(address) = coming {
-            self.failed(&format!("{why} {address}"));
-        }
+        let address = short(&self.0.state.borrow().wanted().0);
+        self.ends(&format!("{why} {address}"), false);
     }
 
     /// Where the engine wanted to go is not reached. If that was given by the application,
     /// nothing is shown, and it can be given again. Else the page stays.
     pub fn failed(&self, why: &str) {
-        let stage = self.0.state.borrow().stage;
-        match stage {
-            Stage::Coming => {
-                let mut state = self.0.state.borrow_mut();
-                state.stage = Stage::Nothing;
-                state.messages = Messages::Closed;
-                state.waiting.clear();
-            }
-            // Its beginning has come and has not even said where it is.
-            Stage::Arrived => return self.0.take_away(why),
-            Stage::There | Stage::Nothing => {}
+        self.ends(why, true);
+    }
+
+    /// What was on its way does not come.
+    fn ends(&self, why: &str, is_told: bool) {
+        let (is_wanted, before) = {
+            let mut state = self.0.state.borrow_mut();
+            let is_permitted = state.stage == Stage::Asked && !state.document.has_come;
+            let before = state.before.take();
+            (state.stage == Stage::Coming || is_permitted, before)
+        };
+        if is_wanted && before.is_none() {
+            return self.0.take_away(why);
         }
-        self.0.tell(Told::Error(why.into()));
+        if is_told {
+            self.0.tell(Told::Error(why.into()));
+        }
+        // The page before is still there. It says once more where it is, and is then shown.
+        if let Some(before) = before {
+            let number = self.0.next();
+            self.0.state.borrow_mut().document = Document { number, ..before };
+            self.0.ask();
+        }
     }
 
     /// The engine is on its way to another page.
@@ -792,112 +721,127 @@ impl Now {
         self.0.state.borrow_mut().is_going = false;
     }
 
-    /// Another page is there, and none of its scripts has run yet. The engine says that this
-    /// is its address, which is only believed if the page says so too.
-    pub fn arrived(&self, claimed: &str) {
-        let is_wanted = {
+    /// The engine has another document. Without a permission it is taken away; else it is
+    /// asked where it is.
+    pub fn arrived(&self) {
+        let is_permitted = {
             let mut state = self.0.state.borrow_mut();
-            // The first is what was given, or where that leads. Whatever has brought another
-            // one, it is not the HTML that was given.
-            if state.stage != Stage::Coming {
+            let is_html = match &state.messages {
+                // No server answers for it, but it is the only thing that this view loads.
+                Messages::Coming(html) if state.stage == Stage::Coming => Some(html.clone()),
+                _ => None,
+            };
+            if let Some(address) = is_html {
+                state.stage = Stage::Asked;
+                state.document = Document {
+                    number: self.0.next(),
+                    address,
+                    is_first: true,
+                    has_come: false,
+                };
+                self.0.start_clock(self.0.limits.get().show);
+            }
+            let is_permitted = state.stage == Stage::Asked && !state.document.has_come;
+            state.document.has_come = true;
+            state.before = None;
+            if !state.document.is_first {
                 state.messages = Messages::Closed;
                 state.waiting.clear();
+                state.early.clear();
                 state.is_html = false;
             }
-            let is_first = state.stage == Stage::Coming;
-            if let Some(given) = &mut state.given {
-                let written = given.written.as_deref().unwrap_or_default();
-                let is_led = given.is_led || is_made_safe(page_of(written), page_of(claimed));
-                given.is_answered = is_first && is_led;
-            }
-            state.claimed = claimed.into();
-            (state.is_going, state.is_asked) = (false, false);
-            // After an error nothing is on its way any more.
-            std::mem::replace(&mut state.stage, Stage::Arrived) != Stage::Nothing
+            state.is_going = false;
+            state.next_title = Some(String::new());
+            is_permitted
         };
+        if !is_permitted {
+            return self.0.take_away(LOST);
+        }
         // It is older than this page.
         self.0.drop_told(&Told::Address(String::new()));
-        if !is_wanted {
-            self.0.take_away("A page has come after an error");
-        }
+        self.0.ask();
     }
 
-    /// All of the page is there, or of the one that stays.
-    pub fn finished(&self) {
-        // Its script would have run by now.
-        if self.0.state.borrow().stage == Stage::Arrived {
-            self.0.take_away(LOST);
-        }
-    }
-
-    /// A page says where it is, which no script of a page can do. The engine may be at another
-    /// one by now, so it counts only if it is the answer to what the engine has told.
-    fn is_at(&self, here: &str, is_first_word: bool) {
-        let messages = {
+    /// The document for which this permission was given says where it is, or nothing, as it
+    /// was not possible to ask it.
+    fn is_at(&self, number: u64, here: Option<String>) {
+        let (mut early, mut is_news) = (Vec::new(), false);
+        let (address, here) = {
             let mut state = self.0.state.borrow_mut();
-            if !is_first_word {
-                state.is_asked = false;
+            if state.document.number != number {
+                return;
             }
-            match state.stage {
-                Stage::Arrived if is_first_word => {
-                    let is_shown = is_web(here) || here.starts_with(HTML) || host(here) == BLANK;
-                    if !is_shown || host(here) != host(&state.claimed) {
-                        drop(state);
-                        return self.0.take_away(LOST);
-                    }
-                    // For the answer to an address that was given, it has to be certain.
-                    if !is_web(here) || page_of(here) != page_of(&state.claimed) {
-                        state.has_gone_on();
-                    }
-                    match std::mem::take(&mut state.messages) {
-                        Messages::Coming(html) if html == here => Messages::Shown(html),
-                        _ => Messages::Closed,
-                    }
+            state.is_asked = false;
+            let is_first_word = state.stage == Stage::Asked;
+            let here = match here {
+                Some(here) if is_same_origin(&here, &state.document.address) => here,
+                // It has come and was asked already, and is now about to go.
+                None if !is_first_word => return,
+                _ => {
+                    drop(state);
+                    return self.0.take_away(LOST);
                 }
-                // It has another address, or has written another page over itself.
-                Stage::There if is_same_origin(here, &state.here) => {
-                    state.has_gone_on();
-                    std::mem::take(&mut state.messages)
+            };
+            let address = match here.starts_with(HTML) {
+                true => "",
+                false => &here,
+            };
+            if is_first_word {
+                state.is_answer(&here);
+                if let Messages::Coming(html) = &state.messages {
+                    state.messages = Messages::Shown(html.clone());
+                    early = std::mem::take(&mut state.early);
                 }
-                _ => return,
+                state.stage = Stage::Telling;
+                // An event that it handles after it has given this address leaves it with that.
+                if state.known_by == 0 && (1..state.events).contains(&state.heard) {
+                    is_news = true;
+                }
+            } else {
+                state.has_gone_on();
             }
-        };
-        let address = match here.starts_with(HTML) {
-            true => "",
-            false => here,
-        };
-        let is_news = {
-            let mut state = self.0.state.borrow_mut();
-            if matches!(messages, Messages::Closed) {
-                state.waiting.clear();
-            }
-            state.messages = messages;
-            state.stage = Stage::There;
-            state.here = here.into();
             state.address = address.into();
-            state.known != address
+            is_news |= state.known != address;
+            (address.to_owned(), here)
         };
         self.0.drop_told(&Told::Address(String::new()));
         if is_news {
-            self.0.tell(Told::Address(address.into()));
+            self.0.tell(Told::Address(address));
         }
+        let title = self.0.state.borrow_mut().next_title.take();
+        if let Some(title) = title {
+            self.0.titled(&title);
+        }
+        for text in early {
+            self.says(&here, text.as_deref());
+        }
+        self.0.go_on();
     }
 
-    /// The engine has another address without another page. It may only want to go there, so
-    /// the page is asked.
+    /// The engine has another address without another document. It may only want to go there,
+    /// so the page is asked.
     pub fn changed(&self) {
         let is_asked = {
             let mut state = self.0.state.borrow_mut();
+            if !state.is_known() {
+                return;
+            }
             state.has_gone_on();
             std::mem::replace(&mut state.is_asked, true)
         };
         if !is_asked {
-            self.0.view.run(ASK);
+            self.0.ask();
         }
     }
 
     pub fn titled(&self, title: &str) {
-        self.0.titled(title);
+        let mut state = self.0.state.borrow_mut();
+        if state.is_known() {
+            drop(state);
+            self.0.titled(title);
+        } else if state.document.has_come {
+            state.next_title = Some(title.into());
+        }
     }
 
     /// The process of the page has ended, of which the engine may still show a picture.
@@ -908,7 +852,7 @@ impl Now {
     /// The user wants a page in a window of its own.
     pub fn wants_window(&self, address: &str) {
         // The application may hand it to another program, which would open anything.
-        if is_web(address) {
+        if is_web(address) && self.0.state.borrow().is_known() {
             self.0.tell(Told::NewWindow(address.into()));
         }
     }
@@ -916,21 +860,18 @@ impl Now {
     /// The user has clicked in the page, typed, or dropped something into it.
     pub fn used(&self) {
         let mut state = self.0.state.borrow_mut();
-        (state.errors, state.windows) = (0, 0);
+        if state.stage == Stage::Shown {
+            (state.errors, state.windows, state.is_used) = (0, 0, true);
+        }
     }
 
-    /// A script of the library in the page tells something.
+    /// A script of the library in the HTML of the application tells something.
     pub fn heard(&self, message: &str) {
-        let Ok(parts) = serde_json::from_str::<Vec<Option<String>>>(message) else {
-            return;
-        };
-        match parts.as_slice() {
-            [Some(what), Some(here)] if what == "here" => self.is_at(here, true),
-            [Some(what), Some(here)] if what == "moved" => self.is_at(here, false),
-            [Some(what), Some(html), text] if what == "html" => {
-                self.says(html, text.as_deref());
-            }
-            _ => {}
+        let parts = serde_json::from_str::<Vec<Option<String>>>(message);
+        if let Ok([Some(what), Some(html), text]) = parts.as_deref()
+            && what == "html"
+        {
+            self.says(html, text.as_deref());
         }
     }
 
@@ -944,6 +885,11 @@ impl Now {
         {
             let mut state = self.0.state.borrow_mut();
             match &state.messages {
+                // It has not been asked yet where it is.
+                Messages::Coming(html) if *html == from => {
+                    state.early.push(text.map(str::to_owned));
+                    return;
+                }
                 Messages::Shown(html) if *html == from && text.is_none() => {
                     state.messages = Messages::Open(from.into());
                     waiting = std::mem::take(&mut state.waiting);
@@ -962,6 +908,40 @@ impl Now {
 }
 
 impl State {
+    /// Whether the document that is there has said where it is.
+    fn is_known(&self) -> bool {
+        matches!(self.stage, Stage::Telling | Stage::Painting | Stage::Shown)
+    }
+
+    /// Whether the application knows the address of the document that is there, and has handled
+    /// all events that say so. While one waits, a binding may still give another address. What
+    /// the application has given itself it knows, also if it is a program that never says that
+    /// it has handled an event.
+    fn is_told(&self) -> bool {
+        let is_handled = self.heard == self.events || self.heard == 0 && self.known_by == 0;
+        self.known == self.address && is_handled
+    }
+
+    /// What is on its way or shown, and whether that is HTML of the application.
+    fn wanted(&self) -> (String, bool) {
+        match self.stage == Stage::Asked && !self.document.is_first {
+            true => (self.document.address.clone(), false),
+            false => (self.address.clone(), self.is_html),
+        }
+    }
+
+    /// The document has said that it is here. Notes whether it is the answer of the server to
+    /// the address that was given, for which that has to be certain.
+    fn is_answer(&mut self, here: &str) {
+        let (is_first, address) = (self.document.is_first, &self.document.address);
+        if let Some(given) = &mut self.given {
+            let written = given.written.as_deref().unwrap_or_default();
+            let is_led = given.is_led || is_made_safe(page_of(written), page_of(address));
+            let is_same = page_of(here) == page_of(address);
+            given.is_answered = is_first && is_led && is_same && !self.is_going;
+        }
+    }
+
     /// Something has happened to the page, so it no longer counts as the answer of the server
     /// to the address that was given.
     fn has_gone_on(&mut self) {
@@ -983,131 +963,129 @@ impl State {
     }
 }
 
-/// What goes to the application.
+/// From the permission to the page on the screen.
 impl Page {
-    /// Gives the function for an event, which also gets what was kept for it.
-    pub fn hear(&self, tell: impl Fn(&Tells) -> &Tell, function: Box<dyn Fn(String)>) {
-        tell(&self.tells).replace(Some(function.into()));
-        self.wake();
+    fn next(&self) -> u64 {
+        self.permissions.set(self.permissions.get() + 1);
+        self.permissions.get()
     }
 
-    fn titled(&self, title: &str) {
-        // GTK ends a text at the first NUL.
-        let title = title.split('\0').next().unwrap_or_default();
-        let title: String = title.chars().take(TITLE).collect();
-        self.drop_told(&Told::Title(String::new()));
-        if self.state.borrow().title != title {
-            self.tell(Told::Title(title));
-        }
-    }
-
-    /// Forgets what waits of the same kind, as there is something newer.
-    fn drop_told(&self, kind: &Told) {
-        self.told.borrow_mut().retain(|one| !same(one, kind));
-    }
-
-    fn tell(&self, told: Told) {
-        {
+    /// Gives the permission for another document: the only function that does. It hides first.
+    fn permit(&self, address: &str) {
+        self.view.hide();
+        let begins = {
             let mut state = self.state.borrow_mut();
-            let count = match told {
-                Told::Error(_) => Some(&mut state.errors),
-                Told::NewWindow(_) => Some(&mut state.windows),
-                _ => None,
+            let new = Document {
+                number: self.next(),
+                address: address.into(),
+                is_first: state.stage == Stage::Coming
+                    || state.stage == Stage::Asked
+                        && state.document.is_first
+                        && !state.document.has_come,
+                has_come: false,
             };
-            if let Some(count) = count {
-                if *count == LIMIT {
-                    return;
-                }
-                *count += 1;
+            let old = std::mem::replace(&mut state.document, new);
+            let stage = std::mem::replace(&mut state.stage, Stage::Asked);
+            state.is_asked = false;
+            match stage {
+                Stage::Shown => state.before = Some(old),
+                // That one has not come, so the one before it may still be there.
+                Stage::Asked if !old.has_come => {}
+                _ => state.before = None,
             }
-        }
-        self.told.borrow_mut().push_back(told);
-        self.wake();
-    }
-
-    /// Has the loop come back here, as nobody is called while the application calls.
-    fn wake(&self) {
-        let is_due = {
-            let told = self.told.borrow();
-            let mut told = told.iter();
-            told.any(|one| !one.is_replaced() || !self.is_resting.get())
+            matches!(stage, Stage::Coming | Stage::Shown)
         };
-        if is_due && !self.is_waking.replace(true) {
-            self.later(Duration::ZERO, |page| {
-                page.is_waking.set(false);
-                page.give();
-            });
+        if begins {
+            self.start_clock(self.limits.get().show);
         }
     }
 
-    fn later(&self, after: Duration, run: impl FnOnce(&Page) + 'static) {
-        let page = self.me.clone();
-        self.view.later(after, move || {
-            if let Some(page) = page.upgrade() {
-                run(&page);
-            }
-        });
+    /// Asks the document that is there where it is. The engine gives the answer to this very
+    /// question, so no page can make one up, and a later document has another number.
+    fn ask(&self) {
+        let number = self.state.borrow().document.number;
+        let then = move |now: &Now, here| now.is_at(number, here);
+        self.view.ask(WHERE, Box::new(then));
     }
 
-    /// An address or a title was told.
-    fn rest(&self) {
-        if !self.is_resting.replace(true) {
-            self.later(REST, |page| {
-                page.is_resting.set(false);
-                page.wake();
-            });
-        }
-    }
-
-    fn give(&self) {
-        let number = self.number.get();
-        let mut kept = VecDeque::new();
-        let is_resting = self.is_resting.get();
-        // What is told meanwhile comes with the next turn of the loop.
-        for told in self.told.take() {
-            if is_resting && told.is_replaced() {
-                kept.push_back(told);
-                continue;
-            }
-            let tell = match &told {
-                Told::Address(_) => &self.tells.address,
-                Told::Title(_) => &self.tells.title,
-                Told::Error(_) => &self.tells.error,
-                Told::NewWindow(_) => &self.tells.new_window,
-                Told::Message(_) => &self.tells.message,
-            };
-            let Some(tell) = tell.borrow().clone() else {
-                let is_same = |one: &Told| same(one, &told);
-                if kept.iter().filter(|one| is_same(one)).count() == KEPT {
-                    let oldest = kept.iter().position(is_same);
-                    oldest.and_then(|oldest| kept.remove(oldest));
-                }
-                kept.push_back(told);
-                continue;
-            };
-            if told.is_replaced() {
-                self.rest();
-            }
-            match &told {
-                Told::Address(address) => self.state.borrow_mut().known.clone_from(address),
-                Told::Title(title) => self.state.borrow_mut().title.clone_from(title),
-                _ => {}
-            }
-            let (Told::Address(text)
-            | Told::Title(text)
-            | Told::Error(text)
-            | Told::NewWindow(text)
-            | Told::Message(text)) = told;
-            tell(text);
-            // The application has given something, so all of this is of a view before.
-            if self.number.get() != number {
+    /// Has the page paint where nobody sees it, once the application has handled what it was
+    /// told. Until then the engine has the picture of the document before.
+    fn go_on(&self) {
+        let number = {
+            let mut state = self.state.borrow_mut();
+            if state.stage != Stage::Telling || !state.is_told() || self.has_news() {
                 return;
             }
+            state.stage = Stage::Painting;
+            state.told = state.document.number;
+            state.told
+        };
+        self.view.veil();
+        let then = move |now: &Now, painted: Option<String>| {
+            if painted.is_some() {
+                now.0.reveal(number);
+            }
+        };
+        self.view.ask(PAINT, Box::new(then));
+    }
+
+    /// Shows the page: the only function that does. The document is the one for which the last
+    /// permission was given, it has said that it is there, the application has handled that,
+    /// and it has painted.
+    fn reveal(&self, number: u64) {
+        {
+            let mut state = self.state.borrow_mut();
+            let is_last = state.document.number == number && state.document.has_come;
+            if state.stage != Stage::Painting || !is_last || state.told != number {
+                return;
+            }
+            state.stage = Stage::Shown;
         }
-        let mut told = self.told.borrow_mut();
-        // Of an address and a title only the newest is told, also if it came just now.
-        kept.retain(|one: &Told| !one.is_replaced() || !told.iter().any(|new| same(one, new)));
-        kept.append(&mut told);
-        *told = kept;
+        self.stop_clock();
+        self.view.reveal();
+    }
+
+    /// The application has handled the oldest event `on_address` that it has not yet handled.
+    pub fn address_heard(&self) {
+        {
+            let mut state = self.state.borrow_mut();
+            state.heard = (state.heard + 1).min(state.events);
+        }
+        self.go_on();
+    }
+
+    /// Other limits, for tests.
+    pub fn set_limits(&self, limits: Limits) {
+        self.limits.set(limits);
+    }
+
+    fn stop_clock(&self) {
+        self.clock.set(self.clock.get() + 1);
+    }
+
+    /// Takes the page away after so much time, if it is not shown by then. Nothing that a page
+    /// does stops this or begins it anew.
+    fn start_clock(&self, limit: Duration) {
+        self.stop_clock();
+        self.tick(self.clock.get(), limit, limit / 10);
+    }
+
+    fn tick(&self, clock: u64, left: Duration, step: Duration) {
+        self.later(step, move |page| {
+            if page.clock.get() != clock {
+                return;
+            }
+            // No page paints in a window that is not drawn, which the platform says.
+            let is_painting = page.state.borrow().stage == Stage::Painting;
+            let left = match is_painting && !page.view.is_drawn() {
+                true => left,
+                false => left.saturating_sub(step),
+            };
+            if left > step / 2 {
+                page.tick(clock, left, step);
+            } else {
+                page.take_away("The page has taken too long, so it is not shown");
+            }
+        });
     }
 }

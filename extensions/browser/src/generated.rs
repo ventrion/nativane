@@ -46,6 +46,16 @@ pub mod library {
 
     impl std::error::Error for Error {}
 
+    /// What a widget has done with a value of a property that it has understood.
+    #[derive(Clone, Copy, Debug, Eq, PartialEq)]
+    pub enum Given {
+        /// It has the value now.
+        Taken,
+        /// It keeps what it shows, the other value that its last event for this property
+        /// has told, and which an agent goes on to read.
+        Kept,
+    }
+
     /// A page of the web, or HTML of the application.
     pub trait Browser: Sized + 'static {
         /// What the Rust binding shows: `gtk4::Widget`, `HWND`, `Retained<NSView>`, or `()`
@@ -63,7 +73,7 @@ pub mod library {
         fn widget_address(&self) -> *mut std::ffi::c_void;
 
         /// The page, which begins with http:// or https://. Empty while there is none, or HTML of the application.
-        fn set_address(&self, address: &str) -> Result<(), Error>;
+        fn set_address(&self, address: &str) -> Result<Given, Error>;
 
         /// HTML to show instead of a page. Its scripts have nativane.send(text) and nativane.onmessage = (text) => {}.
         fn set_html(&self, html: &str) -> Result<(), Error>;
@@ -117,6 +127,15 @@ pub use binding::*;
 #[cfg(feature = "nativane")]
 mod binding {
     use super::*;
+
+    impl From<library::Given> for nativane::extension::Given {
+        fn from(given: library::Given) -> Self {
+            match given {
+                library::Given::Taken => Self::Taken,
+                library::Given::Kept => Self::Kept,
+            }
+        }
+    }
 
     pub use of_browser::*;
 
@@ -349,6 +368,19 @@ mod c_abi {
         };
         std::str::from_utf8(bytes).map_err(|_| Error::Value("the text is not UTF-8".into()))
     }
+
+    fn give<T: 'static>(
+        of: *mut T,
+        function: impl FnOnce(&T) -> Result<library::Given, Error>,
+    ) -> i32 {
+        match find(of).and_then(|one| run(|| function(&one))) {
+            Ok(library::Given::Taken) => 0,
+            Ok(library::Given::Kept) => KEPT,
+            Err(status) => status,
+        }
+    }
+
+    const KEPT: i32 = 1;
     const INTERNAL: i32 = -1;
     const PLATFORM: i32 = -3;
     const HANDLE: i32 = -6;
@@ -386,7 +418,7 @@ mod c_abi {
         given_address_len: usize,
     ) -> i32 {
         // SAFETY: the header demands texts and functions as they are used here.
-        call(of, |control| {
+        give(of, |control| {
             library::Browser::set_address(control, unsafe {
                 utf8(given_address, given_address_len)
             }?)
