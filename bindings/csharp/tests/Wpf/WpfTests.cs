@@ -151,15 +151,7 @@ internal static class WpfTests
                 await Task.Delay(1);
                 threads.Add(Environment.CurrentManagedThreadId);
             };
-            // A window for it, as a child of HWND_MESSAGE, with WS_CHILD and WS_TABSTOP.
-            using var source = new HwndSource(new HwndSourceParameters("Inner", 120, 30)
-            {
-                ParentWindow = -3,
-                WindowStyle = 0x40010000,
-            })
-            {
-                RootVisual = button,
-            };
+            using var source = Within(button);
             var label = ui.Label().Text(clicks.Map(n => $"{n}"));
             var host = ui.NativeHost().Content(source.Handle).Follow(
                 clicks, n => button.Content = $"Clicked {n} times");
@@ -177,4 +169,41 @@ internal static class WpfTests
             Check.Equal(0, IsWindowVisible(source.Handle));
         }
     }
+
+    public static void One_reads_keys_with_the_loop_of_Nativane()
+    {
+        Support.RunApart(Types);
+
+        static IEnumerable Types(Ui ui)
+        {
+            var text = ui.State("");
+            var box = new TextBox();
+            box.TextChanged += (_, _) => text.Value = box.Text;
+            using var source = Within(box);
+            var host = ui.NativeHost().Content(source.Handle);
+            ui.Window().Child(host);
+            yield return null;
+            yield return Support.Until(() => box.IsVisible);
+            host.Focus();
+            yield return Support.Until(() => GetFocus() == source.Handle);
+            Check.That(box.Focus());
+            // WM_KEYDOWN and WM_KEYUP of the key A.
+            Check.That(PostMessageW(source.Handle, 0x0100, 0x41, 0x001E0001) != 0);
+            Check.That(PostMessageW(source.Handle, 0x0101, 0x41, unchecked((int)0xC01E0001)) != 0);
+            yield return Support.Until(() => text.Value.Length > 0);
+            Check.Equal("a", text.Value);
+        }
+    }
+
+    // A window for an element, as a child of HWND_MESSAGE, with WS_CHILD, WS_VISIBLE and
+    // WS_TABSTOP.
+    private static HwndSource Within(Visual element) =>
+        new(new HwndSourceParameters("Inner", 120, 30)
+        {
+            ParentWindow = -3,
+            WindowStyle = 0x50010000,
+        })
+        {
+            RootVisual = element,
+        };
 }

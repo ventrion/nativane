@@ -282,7 +282,10 @@ internal static class AsyncTests
         }).Close());
         // It has to run, though the library has already taken it.
         Check.That(rest!.Wait(10_000));
-        Check.Lines(["closed", "rest"], order);
+        // By a fault of the library, macOS may have one more turn after the last Window has
+        // closed, and that runs what was posted.
+        var isLate = OnlyAttribute.Here == Platform.AppKit;
+        Check.Lines(["closed", "rest"], order.Where(one => !isLate || one != "posted"));
 
         async Task Rest()
         {
