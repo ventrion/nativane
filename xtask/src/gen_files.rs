@@ -7,9 +7,9 @@ use std::path::Path;
 
 use nativane_bindgen::extension::Extension;
 use nativane_bindgen::{
-    Spec, blood, blood_every, c_header, c_tests, cpp, cpp_every, csharp, go, go_every, guides,
-    notes, own_control, python, python_every, reference, rust_binding, rust_core, rust_every,
-    rust_ffi, typescript, typescript_every, update,
+    Spec, blood, blood_every, c_header, c_tests, cpp, cpp_every, csharp, csharp_every, go,
+    go_every, guides, notes, own_control, python, python_every, reference, rust_binding, rust_core,
+    rust_every, rust_ffi, typescript, typescript_every, update,
 };
 
 const SPEC: &str = "spec/nativane.toml";
@@ -37,6 +37,7 @@ const TYPESCRIPT_ADDON: &str = "bindings/typescript/native/generated.c";
 const TYPESCRIPT_EVERY: &str = "bindings/typescript/conformance/every.ts";
 const CSHARP_ABI: &str = "bindings/csharp/src/Nativane/Native.g.cs";
 const CSHARP: &str = "bindings/csharp/src/Nativane/Generated.g.cs";
+const CSHARP_EVERY: &str = "bindings/csharp/conformance/Every.g.cs";
 const BLOOD: &str = "bindings/blood/generated.blood";
 /// A package of Blood is fetched without what is outside of its directory.
 const BLOOD_HEADER: &str = "bindings/blood/nativane.h";
@@ -118,6 +119,7 @@ pub fn run(root: &Path, check: bool) -> Result<Vec<String>, Box<dyn Error>> {
         (TYPESCRIPT_EVERY, typescript_every::generate(&spec)),
         (CSHARP_ABI, csharp::generate_native(&spec)),
         (CSHARP, csharp::generate(&spec)),
+        (CSHARP_EVERY, csharp_every::generate(&spec)),
         (BLOOD, blood::generate(&spec)),
         (BLOOD_HEADER, c_header::generate(&spec)),
         (BLOOD_EVERY, blood_every::generate(&spec)),
@@ -248,7 +250,7 @@ fn guides(
 mod tests {
     use super::*;
 
-    const ALL: [&str; 47] = [
+    const ALL: [&str; 48] = [
         CORE,
         RUST,
         FFI,
@@ -271,6 +273,7 @@ mod tests {
         TYPESCRIPT_EVERY,
         CSHARP_ABI,
         CSHARP,
+        CSHARP_EVERY,
         BLOOD,
         BLOOD_HEADER,
         BLOOD_EVERY,

@@ -298,7 +298,7 @@ suite() {
 
 test_csharp() {
     local build=$out/dotnet tests=$out/tests examples=$out/examples refused=bindings/csharp/tests/Refused
-    local example built=(counter form tasks)
+    local example built=(counter form tasks) conformance=$out/conformance
     local example_tests=(the_counter_counts the_form_greets_whoever_accepts_the_terms
         the_tasks_are_added_ticked_off_and_removed)
     export DOTNET_CLI_TELEMETRY_OPTOUT=1 DOTNET_NOLOGO=1
@@ -332,6 +332,9 @@ test_csharp() {
     done
     cp "$library" "$examples"
     examples "$examples" "${example_tests[@]}"
+    dotnet build --artifacts-path "$build" -o "$conformance" bindings/csharp/conformance
+    cp "$library" "$conformance"
+    suite "$conformance/conformance"
 }
 
 test_cpp() {

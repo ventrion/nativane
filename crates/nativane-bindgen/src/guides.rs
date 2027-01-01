@@ -47,7 +47,8 @@ use crate::reference::{fence, snippet};
 pub const GUIDES: &str = "docs/guides";
 
 /// The languages in the order in which a guide shows them: the name, the
-/// extension of the program, and the language of its blocks.
+/// extension of the program, and the language of its blocks. Files of another language may be
+/// beside the programs, as those in C# are, and are not shown.
 const LANGUAGES: [(&str, &str, &str); 4] = [
     ("Rust", "rs", "rust"),
     ("C++", "cpp", "cpp"),
