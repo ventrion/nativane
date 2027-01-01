@@ -85,19 +85,21 @@ The user may choose a file for a page, or drop something into it, which a page g
 |---|---|---|
 | `alert`, `confirm`, `prompt` | shown in the view, once the page is shown; before that the answers are "no" and nothing | nothing is shown; the answers are "no" and nothing |
 | a page that asks for a `file:` address | the engine ignores it, and nobody hears of it | the same |
-| a page that the server sends with `Content-Security-Policy: sandbox`, without `allow-scripts` | shown | on macOS 15 it cannot say where it is, so it is not shown, with an `on_error` |
+| a page that the server sends with `Content-Security-Policy: sandbox`, without `allow-scripts` | shown | on macOS 15 no script runs there that could say where it is: not shown, with an `on_error` |
 | the sound of a page that is not shown yet | muted | can be heard |
 | `navigator.permissions.query` for the place | "denied" | "prompt" on macOS 15, but nobody is asked and it is refused |
 | a PDF | shown by a page of the engine | refused as a download, also in an `<iframe>`, as the view for it has a button that writes the file and opens Preview |
 | Tab in the page | goes to all fields, buttons and links | to buttons and links only with the setting "Keyboard navigation" |
 
-**One name that is not in the headers of WebKit.** On macOS the library switches the camera, the microphone and the screen off with the setting `mediaDevicesEnabled`, which its headers do not have. Whoever gives an application to the App Store should know that Apple may object to such a name. Speech recognition is refused when WebKit asks.
+**Camera, microphone and screen** are switched off on macOS with `mediaDevicesEnabled`, a setting of WebKit that Apple does not document. Whoever gives an application to the App Store should know that Apple may object to it. Without it a page could open the dialog of macOS for the screen, from an empty frame; the camera and the microphone would still be refused. A page there can also ask to recognise speech: WebKit asks the library, which refuses.
 
 **What is left on macOS:** a PDF that a page embeds with `<embed>` or `<object>` is shown, as WebKit asks nobody about it. If the user presses "Open with Preview" there, WebKit writes the file and starts Preview. No setting in the headers refuses that alone, and a rule for content cannot go by the type of a file.
 
-The process of a page that was taken away ends when WebKit likes to, as its headers have nothing for that. So a busy script may go on unseen for a while. And a link that an installed program claims may open there.
+The process of a page that was taken away ends when WebKit likes to, as its headers have nothing for that. So a busy script may go on unseen for more than 30 seconds. And a link that an installed program claims may open there.
 
 A menu that is open there, of the page or of a `<select>`, may stay until the user closes it, also when its page has been taken away. What is chosen in it then reaches nobody.
+
+**What is left with GTK4:** a page that floods the engine can keep the whole window from being drawn for 20 seconds and more on a busy machine. Page and address stand still together, so nothing wrong is seen.
 
 ## Tried
 
@@ -112,7 +114,9 @@ With WebKitGTK 2.54.5 and GTK 4.18, in the container of `scripts/check.sh browse
 
 With WKWebView, in the background on a Mac: all but what follows.
 
-- **Not tried on macOS:** input methods, the clipboard, the menu of a page, and a link that an installed program claims.
+- **Not tried on macOS:** input methods, the clipboard and the menu of a page.
+
+**Not tried on either:** Orca or VoiceOver on a page that is not shown yet (the tests look at the state of the widget), and links to installed programs.
 
 **A key that the page leaves** comes back to the window a little later with GTK4. If the focus has gone elsewhere meanwhile, it does there what it does there: an Enter may so press the primary button.
 
