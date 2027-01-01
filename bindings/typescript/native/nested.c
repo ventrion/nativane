@@ -1,6 +1,7 @@
 /* For the tests alone: has the platform run a loop of its own, as it does while a menu is
    open or the user drags the border of a window. What is compiled depends on the backend:
-   NATIVANE_TEST_GTK, NATIVANE_TEST_WIN32, NATIVANE_TEST_APPKIT, or none without a screen. */
+   NATIVANE_TEST_GTK, NATIVANE_TEST_WIN32 or NATIVANE_TEST_APPKIT. There is no such loop
+   without a screen. */
 #define NAPI_VERSION 9
 #include "loop.h"
 

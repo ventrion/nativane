@@ -983,8 +983,11 @@ const char *nva_test_describe(nva_node node);
 const char *nva_test_rows(nva_node table);
 const char *nva_test_parts(nva_node host);
 nva_node nva_test_child(nva_node node, size_t index);
+#ifdef NATIVANE_TEST_HEADLESS
+/* On a platform the clipboard is that of the user. */
 nva_status nva_test_set_clipboard(nva_app app, const char *text, const char *refusal);
 const char *nva_test_clipboard(nva_app app);
+#endif
 
 /* testStep(app): one step of the application, which waits for nothing. */
 static napi_value test_step(napi_env env, napi_callback_info info)
@@ -1064,6 +1067,7 @@ static napi_value test_property(napi_env env, napi_callback_info info)
     return from_message(env, value);
 }
 
+#ifdef NATIVANE_TEST_HEADLESS
 /* testSetClipboard(app, text, refusal): as another program does it. The platform refuses
    the clipboard from then on if `refusal` is not empty. */
 static napi_value test_set_clipboard(napi_env env, napi_callback_info info)
@@ -1083,6 +1087,7 @@ static napi_value test_set_clipboard(napi_env env, napi_callback_info info)
     free(text);
     return result;
 }
+#endif
 
 static napi_value test_child(napi_env env, napi_callback_info info)
 {
@@ -1103,7 +1108,9 @@ typedef struct {
 static const told test_describe = {nva_test_describe};
 static const told test_rows = {nva_test_rows};
 static const told test_parts = {nva_test_parts};
+#ifdef NATIVANE_TEST_HEADLESS
 static const told test_clipboard = {nva_test_clipboard};
+#endif
 
 static napi_value test_tell(napi_env env, napi_callback_info info)
 {
@@ -1157,11 +1164,13 @@ NAPI_MODULE_INIT()
             && add(env, exports, "testNoRoom", test_no_room, NULL)
             && add(env, exports, "testPerform", test_perform, NULL)
             && add(env, exports, "testProperty", test_property, NULL)
-            && add(env, exports, "testSetClipboard", test_set_clipboard, NULL)
             && add(env, exports, "testChild", test_child, NULL)
             && add(env, exports, "testDescribe", test_tell, &test_describe)
             && add(env, exports, "testRows", test_tell, &test_rows)
-            && add(env, exports, "testParts", test_tell, &test_parts)
+            && add(env, exports, "testParts", test_tell, &test_parts);
+#endif
+#ifdef NATIVANE_TEST_HEADLESS
+    is_good = is_good && add(env, exports, "testSetClipboard", test_set_clipboard, NULL)
             && add(env, exports, "testClipboard", test_tell, &test_clipboard);
 #endif
     for (size_t i = 0; is_good && i < nativane_entry_count; i++) {

@@ -758,9 +758,8 @@ test_typescript() {
     cd "$files"
     npm ci --no-audit --no-fund
     local sources=(native/calls.c native/loop.c native/nested.c native/generated.c)
-    flags=(-DNATIVANE_TEST_SUPPORT -I "$files/node_modules/node-api-headers/include"
-        -I "$root/crates/nativane-ffi/include")
-    [[ $backend == headless ]] || flags+=("-DNATIVANE_TEST_$(tr 'a-z' 'A-Z' <<< "$backend")")
+    flags=(-DNATIVANE_TEST_SUPPORT "-DNATIVANE_TEST_$(tr 'a-z' 'A-Z' <<< "$backend")"
+        -I "$files/node_modules/node-api-headers/include" -I "$root/crates/nativane-ffi/include")
     if [[ $is_windows ]]; then
         (
             # shellcheck source=scripts/windows/msvc.sh
