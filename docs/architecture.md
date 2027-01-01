@@ -111,7 +111,7 @@ A Label is a text to read. Two of its properties say what it is for ([ADR 0037](
 - **Without both nobody hears of a container.** What is in it is then in the next group around it, or in the window.
 - **The group follows the node:** its name and description may come, change and go at any time, a hidden container is not there, and a disabled one says that it is, also where something around it is disabled.
 - **The controls in it lose nothing by it,** neither the focus nor what the user has typed, and everything looks the same.
-- **On Windows** the group is a window of the class `Nativane.Group` around its controls. It is there only once somebody has asked the application what its windows are, as a screen reader does. Code that looks at the parent of a window of its own in a NativeHost still finds the host there, and the host may be in such a window.
+- **On Windows** the group is a window of the class `Nativane.Group` around its controls. It is there only once somebody has asked the application what its windows are, as a screen reader does, and the user holds nothing with the mouse. At a point between its controls is not the group but what is there without it. Code that looks at the parent of a window of its own in a NativeHost still finds the host there, and the host may be in such a window.
 
 A TextArea is a text field with several lines, which scrolls by itself ([ADR 0027](adr/0027-text-with-several-lines.md)). What section 3 says of a TextInput in the rules 3 to 5 holds for it as well.
 

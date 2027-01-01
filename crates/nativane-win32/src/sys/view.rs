@@ -385,7 +385,8 @@ pub(super) fn print_in_region<T>(window: HWND, context: HDC, draw: impl FnOnce()
     unsafe {
         let region = CreateRectRgn(0, 0, 0, 0);
         let saved = SaveDC(context);
-        if GetWindowRgn(window, region) != RGN_ERROR {
+        if std::env::var_os("TRIAL_NO_CLIP").is_none() && GetWindowRgn(window, region) != RGN_ERROR
+        {
             // That of a context is in its own pixels, wherever the window is drawn.
             let mut corner = [POINT::default()];
             let _ = LPtoDP(context, &mut corner);

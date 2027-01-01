@@ -18,17 +18,23 @@ A Column, a Row or a Grid is no control: it only places what is in it. With a na
 
 **A group is a window,** of the class `Nativane.Group`, with the role and the name by annotation, as the window around the buttons of a RadioGroup has them. All the rest comes from Windows: the order, the places, what is at a point, the events, and that a group is gone for whoever still holds it. No object of ours answers a screen reader, so none can be asked after its end.
 
-**It is made when somebody asks.** A window with a name costs 0.3 ms, and most applications are never asked. Who wants to know what a window or a control is sends it `WM_GETOBJECT`, and Windows itself sent none in the trial, which waited for that. With the first one that reaches a window of the application, or a control that can have the focus, the backend makes the groups, before it answers. So also the first answer is right, unless the backend is in the middle of a change: then it makes them at the end of that. From then on a group is made together with its controls.
+**It is made when somebody asks.** A window with a name costs 0.3 ms, and most applications are never asked. Who wants to know what a window or a control is sends it `WM_GETOBJECT`. Windows itself sends none: not on a Windows Server 2025 of GitHub with an application that starts, comes to the front, gets letters in a TextInput and a TextArea and opens the list of a Select, nor with the input methods for Chinese and Korean. That machine has no touch screen, so the touch keyboard was not tried. With the first question that reaches a window of the application, or a control that can have the focus, the backend makes the groups, before it answers. So also the first answer is right, unless they have to wait. From then on a group is made together with its controls.
+
+**They wait for two things.** One is a change that the backend is in the middle of: then they come at the end of that. The other is what the user holds: a Button that is pressed, the thumb of a Slider, a selection that is being drawn, the open list of a Select, a menu. Windows ends all of these when a control changes its window, and a click may be lost that way which has just brought the window to the front. So as long as a window of the thread has the mouse captured, nothing is made, by no turn either. `EVENT_SYSTEM_CAPTUREEND` tells when that is over.
 
 **Nothing else knows of the groups.** For the layout, the inspection and the ScrollViews a control is where it would be without them: in the window, the view, the page or the row that holds it. Only where Windows is told its place, the corner of its group is taken off (`groups.rs` in `nativane-win32`).
 
-- **What sticks out of its container** is seen in the window around it, and a window cuts off what is in it. So that of the group is as large as both, with a region that leaves out what belongs to neither.
+- **It looks as without the group,** as a container draws nothing itself. The window of the group is as large as the container and all controls in it, which may stick out, but its region has the places of these controls alone. So it cuts nothing off, and hides nothing that is in the gaps between them, such as a control of another container that sticks out of that. At a point in a gap one finds what is there without a group, in most cases the window around. The place that a screen reader is told is that of the whole group.
 - **In a ScrollView** a group may be longer than Windows can count, with 16 bits. Its window ends 16,384 pixels from the corner of the view.
 - **A group without a size** and without controls is not shown, as UI Automation leaves out such a window and MSAA does not.
 
 **A disabled group says so by annotation** (`PROPID_ACC_STATE`), which both interfaces read. Its window stays enabled, or a ScrollView in it would not scroll any more.
 
 **A control changes its window when the name of its container comes or goes,** as it does when the application moves it. It keeps its text, its selection, what can be undone and the focus. Windows tells of the focus once more, and an open list of a Select closes. A name that only changes moves nothing.
+
+**No control is lost with a group.** Windows destroys what is in a window with it. So a group whose name is gone, or that is destroyed, ends only after all controls of the turn are where they belong. And all windows of nodes end in one place (`ending.rs`), which looks at what is really in them: what belongs to a node that stays is taken out before, and put where it belongs.
+
+**The keys do the same as before.** `IsDialogMessage` moves the focus with Tab and with the arrows from one Button to the next, also into a group and out of it, and finds the letter with Alt there. A test compares each key in each control before and after the first question.
 
 **On macOS a group is an element** (`NSAccessibilityElement`) that asks the backend for everything when it is asked. It was there already. It says now whether it is disabled, and one whose name is gone says nothing and is reported as destroyed.
 
@@ -42,6 +48,8 @@ A Column, a Row or a Grid is no control: it only places what is in it. With a na
 
 - While a screen reader runs, a container with a name is one more window. In a List that is one for each row that has one.
 - The first question may come in the middle of typing. What an input method holds at that moment ends, as with every control that moves.
+- While the user holds the mouse button, a screen reader that has just come finds the controls without their groups. It hears of the groups as of everything that is new.
+- A name that comes or goes while the user drags a control in that container ends the drag.
 - Some programs for other things ask, too, such as password managers and tools for tests. Then the groups are made as well.
 - A Label asks for nothing. Who begins at one and goes up finds the group at the second question. A screen reader begins at a window or at the focus.
 - No real screen reader was tried yet. What NVDA does is read from its source.
