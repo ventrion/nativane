@@ -1,0 +1,127 @@
+# Install Nativane for C++
+
+Nativane for C++ is headers of C++20 on a shared library. Each [release](https://github.com/ventrion/nativane/releases) has both in an archive for Linux (x86_64 and ARM), Windows (x86_64) and macOS (both processors), so an application needs no Rust. The quickest way is to let CMake fetch the archive; the other ways are below it. Packages are not in the registries of vcpkg or Conan: the repository has [a port and a recipe](#vcpkg) for them.
+
+## What you need
+
+- **Linux:** a compiler with C++20, CMake 3.21 or later, and the development files of GTK 4.14 or later (`libgtk-4-dev` on Debian). The archives need glibc 2.39 or later, as in Ubuntu 24.04, Debian 13 and Fedora 40. Nativane brings no GTK: an application uses that of the desktop.
+- **Windows:** Visual Studio 2022 or later with "Desktop development with C++". Its CMake is on `PATH` only in the "Developer PowerShell for VS"; in another shell, use a CMake of its own.
+- **macOS:** the command line tools of Xcode (`xcode-select --install`) and CMake. macOS 11 or later.
+
+## CMake fetches the archive
+
+This `CMakeLists.txt` next to your `main.cpp` takes the archive of your platform, checks its checksum and builds against it:
+
+{{snippet docs/reference/apps/cpp-install/CMakeLists.txt fetch}}
+
+On Linux and macOS:
+
+{{snippet scripts/cpp-install-steps.sh fetch-build}}
+
+On Windows, in PowerShell:
+
+{{snippet scripts/windows/cpp-install.ps1 fetch-build-windows}}
+
+The program is `build/notes`, on Windows `build\Release\notes.exe`. [The reference for C++](../skills/nativane/reference/cpp.md#a-whole-application) has an application to put into `main.cpp`.
+
+## The archive and find_package
+
+Unpack the archive once, and use it for any number of applications. The `CMakeLists.txt` of the application:
+
+{{snippet docs/reference/apps/CMakeLists.txt manifest}}
+
+On Linux:
+
+{{snippet scripts/cpp-install-steps.sh get-linux}}
+
+{{snippet scripts/cpp-install-steps.sh build-linux}}
+
+On macOS:
+
+{{snippet scripts/cpp-install-steps.sh get-macos}}
+
+{{snippet scripts/cpp-install-steps.sh build-macos}}
+
+On Windows, in PowerShell:
+
+{{snippet scripts/windows/cpp-install.ps1 get-windows}}
+
+{{snippet scripts/windows/cpp-install.ps1 build-windows}}
+
+`find_package(nativane REQUIRED COMPONENTS gtk)` also gives `nativane::gtk`, for [widgets of GTK](../skills/nativane/reference/cpp.md#widgets-of-the-platform) in your interface. The headers for the widgets of Windows and macOS need no component.
+
+## pkg-config
+
+The archive for Linux has `nativane.pc` and `nativane-gtk.pc`. After the archive is unpacked as above:
+
+{{snippet scripts/cpp-install-steps.sh pkg-config}}
+
+The directory must have no space in its name, as the shell splits what pkg-config prints. Windows and macOS have no files for pkg-config.
+
+## vcpkg
+
+The repository has an overlay port, which takes the archive of the release by its checksum. With a checkout of the repository in `../nativane`, and `VCPKG_ROOT` naming your vcpkg, the application says in `vcpkg.json` what it needs:
+
+{{file docs/reference/apps/cpp-install/vcpkg.json}}
+
+Its `CMakeLists.txt` is the one with `find_package` above. On Linux and macOS:
+
+{{snippet scripts/cpp-install-steps.sh vcpkg}}
+
+On Windows:
+
+{{snippet scripts/windows/cpp-install.ps1 vcpkg-windows}}
+
+The port is not in the registry of vcpkg. The GTK of Linux comes from the system, not from vcpkg.
+
+## Conan
+
+The repository has a recipe for Conan 2, which takes the same archives. The application says in `conanfile.txt` what it needs:
+
+{{snippet docs/reference/apps/cpp-install/conanfile.txt all}}
+
+With the `CMakeLists.txt` with `find_package` above and a checkout in `../nativane`. On Linux and macOS:
+
+{{snippet scripts/cpp-install-steps.sh conan}}
+
+On Windows:
+
+{{snippet scripts/windows/cpp-install.ps1 conan-windows}}
+
+The recipe is not on Conan Center.
+
+## The library built from the source
+
+For what is not released yet, or a platform that has no archive, build the library from a checkout in `../nativane`, with Rust 1.92 or later, and install it. On Linux:
+
+{{snippet scripts/cpp-install-steps.sh source-linux}}
+
+On macOS:
+
+{{snippet scripts/cpp-install-steps.sh source-macos}}
+
+On Windows:
+
+{{snippet scripts/windows/cpp-install.ps1 source-windows}}
+
+## Ship an application
+
+An application takes the shared library with it. These lines, at the end of the `CMakeLists.txt`, have CMake put both together:
+
+{{snippet docs/reference/apps/cpp-install/ship.cmake ship}}
+
+Then, on Linux and macOS:
+
+{{snippet scripts/cpp-install-steps.sh ship-command}}
+
+On Windows:
+
+{{snippet scripts/windows/cpp-install.ps1 ship-command-windows}}
+
+`dist` can be moved and copied to another computer.
+
+- **Linux:** `bin/notes` and `lib/libnativane_ffi.so`. The computer needs GTK 4.14 or later and glibc 2.39 or later (for the released library).
+- **Windows:** `bin\notes.exe` with `nativane_ffi.dll` beside it. The computer needs the runtime of Visual C++ (`vcruntime140.dll`), which most have and the "Visual C++ Redistributable" brings.
+- **macOS:** `bin/notes` and `lib/libnativane_ffi.dylib`. For an application bundle, put the library into `Contents/Frameworks` and set `INSTALL_RPATH` to `@executable_path/../Frameworks`. Signing and notarising are yours, as for any program.
+
+Nativane is under Apache-2.0, and the library holds other software. Ship `LICENSE` and `THIRD-PARTY.txt` of the archive with your application; vcpkg has them in `share/nativane/copyright`, Conan in `licenses` of the package.

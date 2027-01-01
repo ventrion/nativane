@@ -1,0 +1,7 @@
+# snippet: all
+[requires]
+nativane/0.2.0
+
+[generators]
+CMakeToolchain
+# end: all

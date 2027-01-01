@@ -1,0 +1,18 @@
+---
+import Page from '../../layouts/Page.astro';
+import Contents from '../../components/Contents.astro';
+import { markdown } from '../../lib/markdown.ts';
+import { document } from '../../lib/repo.ts';
+
+const page = document('docs/install-cpp.md');
+const { html, headings } = await markdown(page.body.replace(/<!--[\s\S]*?-->/g, ''), { from: page.file });
+---
+
+<Page
+  title="Install Nativane for C++: CMake, pkg-config, vcpkg, Conan"
+  description="Every way to add native controls to a C++ application with Nativane on Linux, Windows and macOS, and how the application ships with the library."
+>
+  <h1>{page.title}</h1>
+  <Contents entries={headings.filter((h) => h.depth === 2).map((h) => ({ url: `#${h.slug}`, text: h.text }))} />
+  <div class="prose" set:html={html} />
+</Page>

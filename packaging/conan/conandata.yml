@@ -1,0 +1,15 @@
+# Written by scripts/release/recipes.py.
+sources:
+  "0.2.0":
+    linux-x86_64:
+      url: https://github.com/ventrion/nativane/releases/download/v0.2.0/nativane-0.2.0-linux-x86_64.tar.gz
+      sha256: 78f2e8d9befcdcf87ead50d37fc3e93f9cd03abbf003ae1018b7b25a39730ebe
+    linux-aarch64:
+      url: https://github.com/ventrion/nativane/releases/download/v0.2.0/nativane-0.2.0-linux-aarch64.tar.gz
+      sha256: 34b96db2023eb43124eba0bd557cf09346ae62cf3e9eff0926c058ed6a88e1b8
+    macos-universal:
+      url: https://github.com/ventrion/nativane/releases/download/v0.2.0/nativane-0.2.0-macos-universal.tar.gz
+      sha256: b08541ccdca8272ce684c779198f8a56b1d3b382f8bcbf678164766f9297b144
+    windows-x86_64:
+      url: https://github.com/ventrion/nativane/releases/download/v0.2.0/nativane-0.2.0-windows-x86_64.zip
+      sha256: beb386817a7c137fb3fc5ddcd83c2801e1aeac2df7ea068ef19645a807402902
