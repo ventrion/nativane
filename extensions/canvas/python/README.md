@@ -17,7 +17,6 @@ from dataclasses import dataclass, replace
 
 from nativane import App, State, Ui
 
-# snippet: chart
 from nativane_canvas import Color, Pen, Rect, canvas
 
 
@@ -41,7 +40,6 @@ def draw(pen: Pen, months: list[Month]) -> None:
         pen.fill(Color.TEXT).text(bar.x, 94, month.name)
 
 
-# end: chart
 
 
 def words(months: list[Month], chosen: str) -> str:
@@ -53,7 +51,6 @@ def build(ui: Ui) -> None:
     months = ui.state([Month(name, each) for name, each in sold])
     chosen: State[str] = ui.state("Mar")
 
-    # snippet: chart
     chart = (
         canvas(ui, months, draw)
         .id("sales")
@@ -63,7 +60,6 @@ def build(ui: Ui) -> None:
         .width(268)
         .height(112)
     )
-    # end: chart
 
     def halve() -> None:
         months.update(lambda all: [replace(one, sold=one.sold / 2) for one in all])

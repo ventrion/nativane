@@ -13,8 +13,19 @@ fn the_readmes_have_the_chart_of_the_examples() {
         ),
     ];
     for (readme, program) in shown {
-        // A checkout on Windows may have other line ends.
-        let plain = |text: &str| text.replace("\r\n", "\n");
-        assert!(plain(readme).contains(&format!("\n{}```\n", plain(program))));
+        // Without the marks of what the guide shows. A checkout on Windows may have other
+        // line ends, which `lines` takes away.
+        let is_mark = |line: &&str| {
+            let line = line.trim_start().trim_start_matches(['/', '#', ' ']);
+            line.starts_with("snippet: ") || line.starts_with("end: ")
+        };
+        let program: Vec<&str> = program.lines().filter(|line| !is_mark(line)).collect();
+        let readme: Vec<&str> = readme.lines().collect();
+        assert!(!readme.iter().any(is_mark));
+        assert!(
+            readme
+                .join("\n")
+                .contains(&format!("\n{}\n```\n", program.join("\n")))
+        );
     }
 }
