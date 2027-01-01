@@ -112,6 +112,12 @@ pub fn is_empty(widget: &Widget) -> bool {
     }
 }
 
+/// Whether the user sees the page, and can do something in it.
+pub fn is_page_shown(widget: &Widget) -> bool {
+    let web = widget.subviews().firstObject().unwrap();
+    !web.isHidden() && widget.alphaValue() == 1.0
+}
+
 /// Where the focus of a window is, seen from the view in it.
 pub fn focus(window: &NSWindow) -> &'static str {
     let holder = window.firstResponder();

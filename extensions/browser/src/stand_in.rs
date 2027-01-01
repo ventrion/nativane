@@ -60,6 +60,8 @@ pub struct OneView {
     /// What the page was asked and has not answered: where it is, and to paint.
     asked: RefCell<Vec<(bool, Then)>>,
     seen: Cell<Seen>,
+    /// For which the last permission was given, until something comes.
+    permitted: RefCell<Option<String>>,
 }
 
 thread_local! {
@@ -202,7 +204,21 @@ impl OneView {
 
     /// The server answers for the page itself. Whether the engine may show what comes.
     pub fn permit(&self, address: &str) -> bool {
-        self.from.now().is_some_and(|page| page.permits(address))
+        let may = self.from.now().is_some_and(|page| page.permits(address));
+        self.permitted.replace(may.then(|| address.into()));
+        may
+    }
+
+    /// What may come next.
+    pub fn permitted(&self) -> Option<String> {
+        self.permitted.borrow().clone()
+    }
+
+    /// The HTML is there that it was told to load.
+    pub fn commit_html(&self) {
+        if let Some(html) = self.coming() {
+            self.commit_as(&html, true);
+        }
     }
 
     /// Another document is there, whether that was permitted or not. It has answered nothing
@@ -212,7 +228,7 @@ impl OneView {
     }
 
     fn commit_as(&self, address: &str, is_html: bool) {
-        self.coming.take();
+        (self.coming.take(), self.permitted.take());
         {
             let (all, at) = &mut *self.history.borrow_mut();
             if !is_html && all.get(*at).is_none_or(|now| now != address) {
@@ -258,6 +274,11 @@ impl OneView {
         is_where && self.answer()
     }
 
+    /// Whether it has a question to answer.
+    pub fn is_asked(&self) -> bool {
+        !self.asked.borrow().is_empty()
+    }
+
     /// What the user sees of it.
     pub fn seen(&self) -> Seen {
         self.seen.get()
@@ -276,7 +297,7 @@ impl OneView {
 
     /// Where the engine wanted to go is not reached.
     pub fn fail(&self, why: &str) {
-        self.coming.take();
+        (self.coming.take(), self.permitted.take());
         self.tell(|page| {
             page.stays();
             page.failed(why);
@@ -290,7 +311,7 @@ impl OneView {
 
     /// Somebody stops what is on its way.
     pub fn stop(&self) {
-        self.coming.take();
+        (self.coming.take(), self.permitted.take());
         self.tell(|page| {
             page.stays();
             page.stopped();
@@ -488,8 +509,10 @@ impl Engine {
     /// The user or the page goes back or forward to another page in the list of the engine,
     /// which that may not do itself.
     pub fn steps(&self, address: &str) {
-        assert!(!self.page().allows(address, Way::History, Place::Page));
-        self.page().steps(address);
+        self.view().tell(|page| {
+            assert!(!page.allows(address, Way::History, Place::Page));
+            page.steps(address);
+        });
         self.idle();
     }
 

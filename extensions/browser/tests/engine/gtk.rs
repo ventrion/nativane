@@ -114,6 +114,12 @@ pub fn is_empty(widget: &Widget) -> bool {
     web.title().is_none_or(|title| title.is_empty()) && list.is_none()
 }
 
+/// Whether the user sees the page, and can do something in it.
+pub fn is_page_shown(widget: &Widget) -> bool {
+    let web = widget.first_child().unwrap();
+    web.is_visible() && web.can_target()
+}
+
 /// Where the focus of a window is, seen from the view in it.
 pub fn focus(window: &gtk4::Window) -> &'static str {
     let focus = gtk4::prelude::GtkWindowExt::focus(window);

@@ -193,6 +193,9 @@ struct State {
     known: String,
     /// The number of the event that has told it, or 0 if the application has given it.
     known_by: u64,
+    /// An older event was handled after the application has given this, so it may take that
+    /// address for the one of the page, and is told once more.
+    is_unsure: bool,
     /// How many events `on_address` there were, and how many the application has handled.
     events: u64,
     heard: u64,
@@ -415,7 +418,7 @@ impl Page {
         let number = self.turn(stage, address, Messages::Closed, history);
         {
             let mut state = self.state.borrow_mut();
-            (state.known, state.known_by) = (address.into(), 0);
+            state.takes(address);
             state.given = Some(Answer {
                 address: address.into(),
                 ..Answer::default()
@@ -481,7 +484,7 @@ impl Page {
             self.state.borrow_mut().has_messages = false;
         }
         let mut state = self.state.borrow_mut();
-        (state.known, state.known_by) = (String::new(), 0);
+        state.takes("");
     }
 
     /// The property `html`.
@@ -505,7 +508,7 @@ impl Page {
                 return Ok(());
             }
             state.has_messages = true;
-            (state.known, state.known_by) = (String::new(), 0);
+            state.takes("");
             state.times = Default::default();
         }
         self.show_html();
@@ -793,8 +796,7 @@ impl Now {
                     early = std::mem::take(&mut state.early);
                 }
                 state.stage = Stage::Telling;
-                // An event that it handles after it has given this address leaves it with that.
-                if state.known_by == 0 && (1..state.events).contains(&state.heard) {
+                if state.known_by == 0 && (state.is_unsure || state.heard < state.events) {
                     is_news = true;
                 }
             } else {
@@ -913,13 +915,16 @@ impl State {
         matches!(self.stage, Stage::Telling | Stage::Painting | Stage::Shown)
     }
 
+    /// The application has given this address, or HTML.
+    fn takes(&mut self, address: &str) {
+        (self.known, self.known_by, self.is_unsure) = (address.into(), 0, false);
+    }
+
     /// Whether the application knows the address of the document that is there, and has handled
-    /// all events that say so. While one waits, a binding may still give another address. What
-    /// the application has given itself it knows, also if it is a program that never says that
-    /// it has handled an event.
+    /// all events. While one waits, it may still take another address for that of the page, and
+    /// a binding may give one.
     fn is_told(&self) -> bool {
-        let is_handled = self.heard == self.events || self.heard == 0 && self.known_by == 0;
-        self.known == self.address && is_handled
+        self.known == self.address && self.heard == self.events
     }
 
     /// What is on its way or shown, and whether that is HTML of the application.
@@ -1050,6 +1055,7 @@ impl Page {
         {
             let mut state = self.state.borrow_mut();
             state.heard = (state.heard + 1).min(state.events);
+            state.is_unsure = state.known_by == 0;
         }
         self.go_on();
     }

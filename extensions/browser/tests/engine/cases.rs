@@ -187,7 +187,12 @@ impl Shown {
         self.told.borrow_mut().retain(|one| one != "message done");
     }
 
+    /// Clicks once the page is shown: before that it gets nothing.
+    #[track_caller]
     fn click(&self) {
+        wait_until(self.but_for(&"the page to be shown"), || {
+            desk::is_page_shown(&self.widget)
+        });
         self.desk.click(&self.widget);
     }
 }
@@ -390,10 +395,12 @@ fn a_busy_page_ends_with_all_that_is_given() {
     type Give = fn(&Shown, &str);
     let gives: [(&str, Give); 6] = [
         ("refused", |all, _| {
-            all.browser.set_address(&gone()).unwrap()
+            drop(all.browser.set_address(&gone()).unwrap())
         }),
         ("HTML", |all, _| all.browser.set_html(COMMANDS).unwrap()),
-        ("nothing", |all, _| all.browser.set_address("").unwrap()),
+        ("nothing", |all, _| {
+            drop(all.browser.set_address("").unwrap())
+        }),
         ("back", |all, _| all.browser.back().unwrap()),
         ("reload", |all, _| all.browser.reload().unwrap()),
         ("enter", |all, first| all.browser.enter(first).unwrap()),
@@ -699,13 +706,6 @@ fn each_kind_of_page_says_where_it_is() {
             begin.elapsed(),
             all.told.borrow()
         );
-        if name == "no-xml" {
-            // There is not even an element in it, so nothing that could say anything, or be
-            // seen.
-            assert_eq!(all.all_of("address"), [""; 0]);
-            assert!(desk::is_empty(&all.widget));
-            continue;
-        }
         assert!(all.has_told(&format!("address {}", server.elsewhere(&path))));
         // It stays when all of it is there, also if the address that leads here is given again.
         all.browser.set_address(&server.at("/leads")).unwrap();
@@ -1209,8 +1209,9 @@ fn another_page_gets_no_message() {
         }
         let mut sent = 0;
         if name == "no_page" {
-            // The script has ended with its page.
-            all.hears("address about:blank");
+            // No server answers for it, so it has no permission, and nothing is shown.
+            all.fails();
+            assert!(desk::is_empty(&all.widget));
             all.browser.send("a secret").unwrap();
             continue;
         }
@@ -1767,11 +1768,11 @@ fn back_and_forward() {
         all.hears(&format!("title {what}"));
     };
     go("One", &|| {
-        all.browser.set_address(&server.at("/One")).unwrap()
+        drop(all.browser.set_address(&server.at("/One")).unwrap())
     });
     all.browser.back().unwrap();
     go("Two", &|| {
-        all.browser.set_address(&server.at("/Two")).unwrap()
+        drop(all.browser.set_address(&server.at("/Two")).unwrap())
     });
     go("One", &|| all.browser.back().unwrap());
     assert_eq!(all.all_of("address"), [server.at("/One")]);
@@ -1851,7 +1852,7 @@ fn enter_presses_no_button_around_it() {
     drop(all);
     let all = shown();
     let presses = all.desk.add_default_button();
-    all.click();
+    all.desk.click(&all.widget);
     all.desk.press(desk::RETURN, false);
     all.browser.set_html(&keys()).unwrap();
     all.hears("message drawn");
