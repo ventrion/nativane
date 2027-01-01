@@ -693,10 +693,15 @@ fn no_page_comes_back_as_it_was() {
 
 /// The engine has the picture of the page before until the new one has painted.
 fn the_page_before_is_not_seen_under_the_new_address() {
-    // Also with an application that is busy most of the time.
-    for pause in [0, 60] {
+    // In the same process or in another one, and with an application that is busy most of the
+    // time.
+    for (pause, is_same_site) in [(0, true), (0, false), (60, true), (60, false)] {
         let server = Server::start();
-        let (evil, bank) = (server.elsewhere("/evil"), server.at("/bank"));
+        let bank = server.at("/bank");
+        let evil = match is_same_site {
+            true => server.at("/evil"),
+            false => server.elsewhere("/evil"),
+        };
         let leads = format!("setTimeout(() => {{ location = '{bank}' }}, 300)");
         server.html("/evil", &staying(&leads));
         server.html(
@@ -718,7 +723,7 @@ fn the_page_before_is_not_seen_under_the_new_address() {
             }
             all.all_of("address").len() > 3
         });
-        println!("  {pause}: {:?}", seen.borrow());
+        println!("  {pause} {is_same_site}: {:?}", seen.borrow());
     }
 }
 
@@ -814,7 +819,15 @@ fn a_page_is_shown_once_the_application_knows_where_it_is() {
         desk,
         told,
     };
-    all.browser.enter(&evil).unwrap();
+    // The way there is a link, so the view has been shown already.
+    server.html(
+        "/bank",
+        &format!(
+            "<title>Bank</title><script>setTimeout(() => {{ location = '{evil}' }}, 500)</script>"
+        ),
+    );
+    all.browser.set_address(&server.at("/bank")).unwrap();
+    wait_until("the page before", || desk::is_page_shown(&all.widget));
     wait_until(all.but_for(&"the flood"), || {
         all.all_of("title").len() > 5 && !all.all_of("error").is_empty()
     });
