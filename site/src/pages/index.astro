@@ -42,13 +42,15 @@ const quoted = (words: string[]) =>
   words.map((word) => (/^[\w.-]+$/.test(word) ? word : `"${word}"`)).join(' ');
 const longest = Math.max(...Object.values(samples).map((sample) => sample.code.split('\n').length));
 const found = await gallery();
-const counters = systems.map((system) => {
+const application = (state: string) => systems.map((system) => {
   const taken = (scheme: string) =>
     found?.pictures.find(
-      (p: any) => p.kind === 'Application' && p.state === 'counter' && p.platform === system.id && p.scheme === scheme,
+      (p: any) => p.kind === 'Application' && p.state === state && p.platform === system.id && p.scheme === scheme,
     );
   return { ...system, light: taken('light'), dark: taken('dark') };
 });
+const counters = application('counter');
+const charts = application('chart');
 // What the program of the guide "Check an application" answers, before and
 // after its repair: the checks run both and write these files.
 const answers = (file: string) => {
@@ -366,10 +368,42 @@ const about = {
         </ul>
         <p class="host">
           And with <a href={kindUrl('NativeHost')}>Native Host</a>, any other widget of the system gets a
-          place in your window. <a href="/docs/canvas/">The canvas</a> draws your charts and diagrams, an{' '}
-          <a href="/docs/extensions/">extension</a> makes your widget one for all four languages, and a page of
-          Nativane <a href="/docs/guides/embedding/">fits into a program you already have</a>.
+          place in your window. An <a href="/docs/extensions/">extension</a> makes your widget one for all four
+          languages, and a page of Nativane{' '}
+          <a href="/docs/guides/embedding/">fits into a program you already have</a>.
         </p>
+      </section>
+
+      <section class="draw">
+        <div class="lead">
+          <h2>And what you draw yourself.</h2>
+          <p>
+            A chart, a rating or a diagram is one function in your code, and{' '}
+            <a href="/docs/canvas/">the canvas</a> shows it on every system. The bars of this chart can be
+            chosen with the mouse, the keys, a screen reader or an agent.
+          </p>
+        </div>
+        <div class="specimens">
+          {
+            charts.map(({ id, name, light, dark }) => (
+              <figure class={`on-${id}`}>
+                <figcaption><strong>{name}</strong></figcaption>
+                {light && (
+                  <picture>
+                    {dark && <source media="(prefers-color-scheme: dark)" srcset={`/pictures/${dark.file}`} />}
+                    <img
+                      src={`/pictures/${light.file}`}
+                      alt={`${light.alt} ${name}.`}
+                      width={Math.round(light.width / light.scale)}
+                      height={Math.round(light.height / light.scale)}
+                      loading="lazy"
+                    />
+                  </picture>
+                )}
+              </figure>
+            ))
+          }
+        </div>
       </section>
 
       <section class="glance">

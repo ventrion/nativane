@@ -330,9 +330,11 @@ fn shapes_are_where_they_should_be_and_sharp_at_each_scale() {
         let round = corner(8.0, FILL);
         assert_eq!(round.ink()[2..], [50, 30]);
         assert_eq!((round.at(20, 10)[3], round.at(35, 20)), (0, full));
-        // It cannot be rounder than round, nor less than square.
+        // It cannot be rounder than round, and a radius below 0 shows nothing.
         assert_eq!(corner(99.0, FILL).at(35, 10)[3], 255);
-        assert_eq!(corner(-5.0, FILL).at(20, 10), full);
+        for width in [FILL, 4.0] {
+            assert_eq!(corner(-5.0, width).ink()[2..], [0, 0], "with {width}");
+        }
         // Half of the line is on each side of the edge.
         for (radius, corner_alpha) in [(0.0, 255), (8.0, 0)] {
             let line = corner(radius, 4.0);
@@ -387,8 +389,26 @@ fn shapes_are_where_they_should_be_and_sharp_at_each_scale() {
         assert_eq!((closed.at(30, 30), open.at(30, 30)[3]), (full, 0));
 
         // Less than nothing, as in a small window, and lines without a width.
+        let less = |width: f64, frame: [f64; 4]| Shape::Rect {
+            color,
+            opacity,
+            width,
+            frame,
+        };
+        let less_round = |width: f64, frame: [f64; 4]| Shape::RoundRect {
+            color,
+            opacity,
+            width,
+            frame,
+            radius: 3.0,
+        };
         let nothing = [
-            filled(RED, 1.0, [10.0, 10.0, -8.0, 10.0]),
+            less(FILL, [30.0, 10.0, -8.0, 10.0]),
+            less(FILL, [10.0, 30.0, 10.0, -8.0]),
+            less(3.0, [30.0, 10.0, -8.0, 10.0]),
+            less(3.0, [10.0, 30.0, 10.0, -8.0]),
+            less_round(FILL, [30.0, 10.0, -8.0, 10.0]),
+            less_round(3.0, [10.0, 30.0, 10.0, -8.0]),
             Shape::Circle {
                 color,
                 opacity,
@@ -404,9 +424,10 @@ fn shapes_are_where_they_should_be_and_sharp_at_each_scale() {
                 points: Vec::new(),
             },
         ];
-        for shape in nothing {
-            assert_eq!(only(shape, 1.0).ink()[2..], [0, 0]);
+        for (at, shape) in nothing.into_iter().enumerate() {
+            assert_eq!(only(shape, 1.0).ink()[2..], [0, 0], "shape {at}");
         }
+        assert_eq!(circle(-4.0, FILL).ink()[2..], [0, 0]);
     });
 }
 

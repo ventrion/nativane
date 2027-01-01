@@ -19,7 +19,7 @@ pub enum Take {
     Area,
     /// All windows of the application, with their frames and open menus.
     Screen,
-    /// An example of the crate `nativane`, whole.
+    /// An example of the crate `nativane` or `nativane-canvas`, whole.
     Example,
 }
 
@@ -263,6 +263,14 @@ pub const SHOTS: &[Shot] = &[
         "A list of tasks with a field for a new one, one task done.",
     ),
     example("counter", "A counter with the buttons Reset and Increment."),
+    example(
+        "chart",
+        "A chart of four bars, of which the one for March is chosen, above its number and a button.",
+    ),
+    example(
+        "embedded",
+        "The preferences of a program: its own list at the left, and beside it the page Appearance with a field, a check box and a button.",
+    ),
 ];
 
 /// Why `platform` has no picture of this, if it has none. What the spec says is
@@ -290,6 +298,7 @@ pub fn missing(spec: &Spec, shot: &Shot, platform: &str) -> Option<String> {
         ("Select", "open") => {
             "the browser draws the list of a <select> outside the page, where nothing takes it"
         }
+        (APPLICATION, "embedded") => "a page has no program around it that could take one in",
         _ => return None,
     };
     Some(reason.into())

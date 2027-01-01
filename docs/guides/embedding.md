@@ -4,6 +4,8 @@
 
 At the end you have a program of GTK, Win32 or AppKit whose window, sidebar and loop are its own, and whose page "Appearance" comes from Nativane. This is the way to write a settings page, a panel or a new part of a large program once and show it on each system, or to move a program over one part at a time.
 
+<!-- picture: embedded main -->
+
 ```text
 +-- Preferences ---------------------+
 | General     |  Name of the profile |

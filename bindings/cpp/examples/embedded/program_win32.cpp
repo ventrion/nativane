@@ -83,11 +83,19 @@ HWND create_window()
     const HWND window = CreateWindowExW(0, L"Preferences", L"Preferences",
         WS_OVERLAPPEDWINDOW | WS_CLIPCHILDREN, CW_USEDEFAULT, CW_USEDEFAULT, 560, 320, nullptr,
         nullptr, nullptr, nullptr);
+    // Sizes are in pixels of the screen, whose scale the window knows once it is there.
+    const UINT dpi = GetDpiForWindow(window);
+    SetWindowPos(window, nullptr, 0, 0, MulDiv(560, dpi, 96), MulDiv(320, dpi, 96),
+        SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE);
+    NONCLIENTMETRICSW look{};
+    look.cbSize = sizeof look;
+    SystemParametersInfoForDpi(SPI_GETNONCLIENTMETRICS, sizeof look, &look, 0, dpi);
+    // The controls have it until the process ends.
+    const HFONT font = CreateFontIndirectW(&look.lfMessageFont);
     const auto child = [=](const wchar_t* of, const wchar_t* text, DWORD style) {
         const HWND made = CreateWindowExW(
             0, of, text, WS_CHILD | style, 0, 0, 0, 0, window, nullptr, nullptr, nullptr);
-        SendMessageW(made, WM_SETFONT, reinterpret_cast<WPARAM>(GetStockObject(DEFAULT_GUI_FONT)),
-            FALSE);
+        SendMessageW(made, WM_SETFONT, reinterpret_cast<WPARAM>(font), FALSE);
         return made;
     };
     list = child(L"ListBox", L"",
