@@ -130,8 +130,16 @@ for (const scale of [1, 2]) {
       is(90, 120, RED, 'the outline of a polygon');
       is(90, 140, RED, 'its closing line');
       is(80, 130, WHITE, 'inside of it');
-      is(135, 135, BLUE, 'a width below nothing shows nothing');
-      is(141, 130.5, BLUE, 'a line of no width shows nothing');
+      for (const [x, y, what] of [
+        [187, 10, 'a width below nothing'],
+        [187, 25, 'a height below nothing'],
+        [180, 35, 'the line of a width below nothing'],
+        [180, 55, 'a line of no width'],
+        [187, 70, 'a radius below nothing'],
+        [180, 83, 'the line of a radius below nothing'],
+        [55, 55, 'a circle below nothing'],
+        [47, 95, 'the line of a circle below nothing'],
+      ]) is(x, y, WHITE, what);
       is(160, 140, [128, 0, 127], 'half through, over blue');
       is(180, 140, [255, 127, 127], 'half through, over the page');
       is(195, 100, GREEN, 'up to the edge');

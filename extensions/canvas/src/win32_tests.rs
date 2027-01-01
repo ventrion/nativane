@@ -398,9 +398,11 @@ fn shapes_are_where_they_should_be_at_each_scale() {
             (at(&round, 20.0, 10.0), at(&round, 35.0, 20.0)),
             (ground, RED)
         );
-        // It cannot be rounder than round, nor less than square.
+        // It cannot be rounder than round, and a radius below 0 shows nothing.
         assert_eq!(at(&corner(99.0, FILL), 35.0, 11.0), RED);
-        assert_eq!(at(&corner(-5.0, FILL), 20.0, 10.0), RED);
+        for width in [FILL, 4.0] {
+            assert_eq!(corner(-5.0, width).ink()[2..], [0, 0], "with {width}");
+        }
         // Half of the line is on each side of the edge.
         for (radius, in_corner) in [(0.0, RED), (8.0, ground)] {
             let line = corner(radius, 4.0);
@@ -473,14 +475,37 @@ fn shapes_are_where_they_should_be_at_each_scale() {
             width: FILL,
             points: Vec::new(),
         };
-        let less = filled(OWN, 1.0, [10.0, 10.0, -8.0, 10.0]);
-        for empty in [
+        let less = |width: f64, frame: [f64; 4]| {
+            only(Shape::Rect {
+                color,
+                opacity,
+                width,
+                frame,
+            })
+        };
+        let less_round = |width: f64, frame: [f64; 4]| {
+            only(Shape::RoundRect {
+                color,
+                opacity,
+                width,
+                frame,
+                radius: 3.0,
+            })
+        };
+        let empty = [
             only(nothing),
-            only(less),
+            less(FILL, [30.0, 10.0, -8.0, 10.0]),
+            less(FILL, [10.0, 30.0, 10.0, -8.0]),
+            less(3.0, [30.0, 10.0, -8.0, 10.0]),
+            less(3.0, [10.0, 30.0, 10.0, -8.0]),
+            less_round(FILL, [30.0, 10.0, -8.0, 10.0]),
+            less_round(3.0, [10.0, 30.0, 10.0, -8.0]),
+            circle(-4.0, FILL),
             circle(-4.0, 3.0),
             lines(0.0, true),
-        ] {
-            assert_eq!(empty.ink()[2..], [0, 0]);
+        ];
+        for (at, empty) in empty.into_iter().enumerate() {
+            assert_eq!(empty.ink()[2..], [0, 0], "picture {at}");
         }
     }
     DPI.set(None);
