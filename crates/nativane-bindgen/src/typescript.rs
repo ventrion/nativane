@@ -20,9 +20,13 @@ const HEADER: &str = "\
 // Change the spec or the generator and run `cargo xtask gen`.
 ";
 
-/// The kinds that show records.
-const TABLE: &str = "Table";
-const LIST: &str = "List";
+/// The kinds with methods that are written by hand, and the classes that have these.
+const BASES: &[(&str, &str)] = &[
+    ("List", "ListNode"),
+    ("NativeHost", "HostNode"),
+    ("Table", "TableNode"),
+    ("TableColumn", "ColumnNode"),
+];
 
 /// The functions that belong to no kind and that the binding calls through the table
 /// all the same: what is done to nodes of several kinds, the few calls that a signal
@@ -40,9 +44,23 @@ const OF_NO_KIND: &[&str] = &[
     "nva_node_close",
     "nva_node_open",
     "nva_node_scroll_to",
+    "nva_node_reset_records",
+    "nva_node_update_record",
+    "nva_table_set_records",
+    "nva_list_set_records",
+    "nva_native_host_set_parts",
+    "nva_value_add_part",
     "nva_app_destroy",
+    "nva_app_quit",
+    "nva_app_post",
+    "nva_app_copy_text",
+    "nva_app_paste_text",
     "nva_source_new",
     "nva_source_changed",
+    "nva_derived_new",
+    "nva_signal_refresh",
+    "nva_signal_release",
+    "nva_effect_new",
     "nva_value_set_bool",
     "nva_value_set_f64",
     "nva_value_set_string",
@@ -57,21 +75,41 @@ const OF_NO_KIND: &[&str] = &[
 /// JavaScript that the generated code names.
 const NAMES: &[&str] = &[
     "Application",
+    "BoundValue",
+    "Call",
+    "Cell",
     "Child",
+    "ColumnClick",
+    "ColumnNode",
     "ForTests",
+    "Functions",
+    "Given",
     "Handler",
+    "HostNode",
     "Insets",
+    "InterfaceError",
     "Length",
+    "ListNode",
+    "NativaneError",
     "Node",
     "Owner",
+    "Part",
+    "Place",
     "Property",
+    "PropertyType",
+    "Recomputation",
     "Record",
+    "Records",
+    "Rect",
+    "Refused",
+    "RunError",
+    "RunOptions",
     "Signal",
     "State",
+    "TableNode",
     "Uint8Array",
     "Ui",
     "UiBase",
-    "Functions",
 ];
 
 /// Methods of `Ui` besides those of the kinds, and names that JavaScript gives a
@@ -166,6 +204,7 @@ fn kebab(of_spec: &str) -> String {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 enum Shape {
     Make,
+    Derived,
     Node,
     Bool,
     Number,
@@ -175,6 +214,7 @@ enum Shape {
     Bytes,
     Other,
     Insert,
+    Count,
     Strings,
     Bind,
     Event,
@@ -182,6 +222,13 @@ enum Shape {
     F64Event,
     StringEvent,
     StringsEvent,
+    Task,
+    Paste,
+    Effect,
+    Cells,
+    Rows,
+    Parts,
+    Part,
 }
 
 impl Shape {
@@ -190,42 +237,60 @@ impl Shape {
         use CType::{App, Bool, Code, Data, F64, I32, Lengths, Node, Signals, Size, Text, Texts};
         let types: Vec<&CType> = function.parameters.iter().map(|p| &p.ty).collect();
         let (first, rest) = types.split_first()?;
-        match function.returns {
-            // What makes something takes the application and nothing else.
-            CType::Node | CType::Signal => {
-                return (**first == App && rest.is_empty()).then_some(Shape::Make);
+        // A callback comes with its user data and its release function.
+        let (callbacks, rest) = match rest {
+            [
+                rest @ ..,
+                CType::UserData,
+                CType::Function("nva_release_fn"),
+            ] => {
+                let plain = rest
+                    .iter()
+                    .take_while(|ty| !matches!(ty, CType::Function(_)));
+                let (plain, callbacks) = rest.split_at(plain.count());
+                let names = callbacks.iter().map(|ty| match ty {
+                    CType::Function(name) => Some(*name),
+                    _ => None,
+                });
+                (names.collect::<Option<Vec<_>>>()?, plain)
             }
-            CType::Status => {}
-            _ => return None,
-        }
-        Some(match rest {
-            [] => Shape::Node,
-            [Bool] => Shape::Bool,
-            [F64] => Shape::Number,
-            [F64, F64, F64, F64] => Shape::Insets,
-            [I32] | [Code(_)] => Shape::Enum,
-            [Text, Size] => Shape::Text,
-            [Data, Size] => Shape::Bytes,
-            [Node] => Shape::Other,
-            [Node, Size] => Shape::Insert,
-            [Texts, Lengths, Size] => Shape::Strings,
-            [
-                Signals,
-                Size,
-                CType::Function("nva_value_fn"),
-                CType::UserData,
-                CType::Function("nva_release_fn"),
-            ] => Shape::Bind,
-            [
-                CType::Function(handler),
-                CType::UserData,
-                CType::Function("nva_release_fn"),
-            ] => match *handler {
+            _ => (Vec::new(), rest),
+        };
+        Some(match (&function.returns, callbacks.as_slice(), rest) {
+            // What makes something takes the application and nothing else.
+            (CType::Node | CType::Signal, [], []) if **first == App => Shape::Make,
+            (CType::Signal, ["nva_recompute_fn"], [Signals, Size]) => Shape::Derived,
+            (CType::Effect, ["nva_task_fn"], [Signals, Size]) => Shape::Effect,
+            (CType::Status, [], rest) => match rest {
+                [] => Shape::Node,
+                [Bool] => Shape::Bool,
+                [F64] => Shape::Number,
+                [F64, F64, F64, F64] => Shape::Insets,
+                [I32] | [Code(_)] => Shape::Enum,
+                [Text, Size] => Shape::Text,
+                [Data, Size] => Shape::Bytes,
+                [Node] => Shape::Other,
+                [Node, Size] => Shape::Insert,
+                [Size] => Shape::Count,
+                [Texts, Lengths, Size] => Shape::Strings,
+                [Text, Size, Text, Size, F64, F64, F64, F64] => Shape::Part,
+                _ => return None,
+            },
+            (CType::Status, ["nva_value_fn"], [Signals, Size]) => Shape::Bind,
+            (CType::Status, [handler], []) => match *handler {
                 "nva_event_fn" => Shape::Event,
                 "nva_bool_event_fn" => Shape::BoolEvent,
                 "nva_f64_event_fn" => Shape::F64Event,
                 "nva_string_event_fn" => Shape::StringEvent,
                 "nva_strings_event_fn" => Shape::StringsEvent,
+                "nva_task_fn" => Shape::Task,
+                "nva_text_fn" => Shape::Paste,
+                "nva_parts_fn" => Shape::Parts,
+                _ => return None,
+            },
+            (CType::Status, [row, "nva_keys_fn", "nva_find_fn"], [Size]) => match *row {
+                "nva_cells_fn" => Shape::Cells,
+                "nva_list_row_fn" => Shape::Rows,
                 _ => return None,
             },
             _ => return None,
@@ -236,6 +301,7 @@ impl Shape {
     fn constant(self) -> &'static str {
         match self {
             Shape::Make => "MAKE",
+            Shape::Derived => "DERIVED",
             Shape::Node => "NODE",
             Shape::Bool => "BOOL",
             Shape::Number => "NUMBER",
@@ -245,6 +311,7 @@ impl Shape {
             Shape::Bytes => "BYTES",
             Shape::Other => "OTHER",
             Shape::Insert => "INSERT",
+            Shape::Count => "COUNT",
             Shape::Strings => "STRINGS",
             Shape::Bind => "BIND",
             Shape::Event => "EVENT",
@@ -252,6 +319,13 @@ impl Shape {
             Shape::F64Event => "F64_EVENT",
             Shape::StringEvent => "STRING_EVENT",
             Shape::StringsEvent => "STRINGS_EVENT",
+            Shape::Task => "TASK",
+            Shape::Paste => "PASTE",
+            Shape::Effect => "EFFECT",
+            Shape::Cells => "CELLS",
+            Shape::Rows => "ROWS",
+            Shape::Parts => "PARTS",
+            Shape::Part => "PART",
         }
     }
 
@@ -259,6 +333,9 @@ impl Shape {
     fn signature(self) -> &'static str {
         match self {
             Shape::Make => "(app: bigint) => bigint",
+            Shape::Derived => {
+                "(app: bigint, signals: readonly bigint[], recompute: () => boolean) => bigint"
+            }
             Shape::Node => "(node: bigint) => number",
             Shape::Bool => "(node: bigint, value: boolean) => number",
             Shape::Number => "(node: bigint, value: number) => number",
@@ -270,6 +347,7 @@ impl Shape {
             Shape::Bytes => "(node: bigint, data: Uint8Array) => number",
             Shape::Other => "(node: bigint, other: bigint) => number",
             Shape::Insert => "(node: bigint, other: bigint, index: number) => number",
+            Shape::Count => "(node: bigint, count: number) => number",
             Shape::Strings => "(node: bigint, texts: readonly string[]) => number",
             Shape::Bind => {
                 "(node: bigint, signals: readonly bigint[], value: (out: bigint) => void) => number"
@@ -280,6 +358,28 @@ impl Shape {
             Shape::StringEvent => "(node: bigint, handler: (value: string) => unknown) => number",
             Shape::StringsEvent => {
                 "(node: bigint, handler: (value: string[]) => unknown) => number"
+            }
+            Shape::Task => "(app: bigint, task: () => unknown) => number",
+            Shape::Paste => "(app: bigint, handler: (text: string) => unknown) => number",
+            Shape::Effect => {
+                "(node: bigint, signals: readonly bigint[], run: () => unknown) => bigint"
+            }
+            Shape::Cells => {
+                "(\n    table: bigint,\n    count: number,\n    \
+                 cells: (first: number, count: number, columns: number, out: bigint) => void,\n    \
+                 keys: (first: number, count: number, out: bigint) => void,\n    \
+                 find: (keys: string[]) => number[],\n    released: () => void,\n  ) => number"
+            }
+            Shape::Rows => {
+                "(\n    list: bigint,\n    count: number,\n    \
+                 row: (index: number, record: bigint, list: bigint) => void,\n    \
+                 keys: (first: number, count: number, out: bigint) => void,\n    \
+                 find: (keys: string[]) => number[],\n    released: () => void,\n  ) => number"
+            }
+            Shape::Parts => "(host: bigint, parts: (out: bigint) => void) => number",
+            Shape::Part => {
+                "(\n    out: bigint,\n    name: string,\n    text: string,\n    x: number,\n    \
+                 y: number,\n    width: number,\n    height: number,\n  ) => number"
             }
         }
     }
@@ -352,8 +452,15 @@ pub fn generate(spec: &Spec) -> String {
         "{HEADER}\n\
          import {{ native }} from \"./native.ts\";\n\
          import {{\n  \
-         type Child,\n  childMark,\n  type Handler,\n  kindMark,\n  Node,\n  type Owner,\n  ownerMark,\n  \
-         type Property,\n  UiBase,\n}} from \"./node.ts\";\n"
+         type Child,\n  childMark,\n  ColumnNode,\n  type Handler,\n  kindMark,\n  Node,\n  \
+         type Owner,\n  ownerMark,\n  type Property,\n}} from \"./node.ts\";\n\
+         import {{ HostNode }} from \"./host.ts\";\n\
+         import {{ ListNode, TableNode }} from \"./records.ts\";\n\
+         import {{ UiBase }} from \"./ui.ts\";\n\
+         import * as types from \"./values.ts\";\n\
+         import type {{ Insets, Length }} from \"./values.ts\";\n\n\
+         // `{AUTO:e}` stands for `\"auto\"` in the C ABI.\n\
+         const length = types.length({AUTO:e});\n"
     );
     values(&mut out, spec);
     functions(&mut out, spec);
@@ -364,26 +471,8 @@ pub fn generate(spec: &Spec) -> String {
     out
 }
 
-/// The types of values, and what turns them into what a function of the addon takes.
+/// The types of the enums, and what turns their values into what a function of the addon takes.
 fn values(out: &mut String, spec: &Spec) {
-    let _ = write!(
-        out,
-        "
-/** A width or height: logical pixels, or `\"auto\"`. */
-export type Length = number | \"auto\";
-
-/** A distance for all four sides, or one for each. */
-export type Insets = number | readonly [top: number, right: number, bottom: number, left: number];
-
-/** The number that stands for `\"auto\"` in the C ABI. */
-const AUTO = {AUTO:e};
-
-const one = <T>(value: T): [T] => [value];
-const length = (value: Length): [number] => [value === \"auto\" ? AUTO : value];
-const sides = (value: Insets): [number, number, number, number] =>
-  typeof value === \"number\" ? [value, value, value, value] : [...value];
-"
-    );
     // Only of enums that a property has.
     let used: BTreeSet<&str> = spec
         .kinds
@@ -403,16 +492,17 @@ const sides = (value: Insets): [number, number, number, number] =>
         if !used.contains(ty.as_str()) {
             continue;
         }
-        let codes = lower_first(ty);
-        let _ = writeln!(out, "\nconst {codes}Codes: Record<{ty}, number> = {{");
+        let _ = writeln!(out, "\nconst {} = types.oneOf<{ty}>({{", enum_type(ty));
         for (value, of) in values.iter().zip(&e.values) {
             let _ = writeln!(out, "  \"{value}\": {},", of.code);
         }
-        let _ = writeln!(
-            out,
-            "}};\nconst {codes}Arguments = (value: {ty}): [number] => [{codes}Codes[value]];"
-        );
+        out.push_str("});\n");
     }
+}
+
+/// The constant with what a property of an enum takes.
+fn enum_type(of: &str) -> String {
+    format!("{}Type", lower_first(of))
 }
 
 /// The interface of the addon, as far as its table goes.
@@ -444,7 +534,7 @@ fn ui(out: &mut String, spec: &Spec) {
         let _ = writeln!(
             out,
             "  {method}(): {ty} {{\n    \
-             return this.make_({ty}, native.{}New, \"{ty}\");\n  }}",
+             return this.make_({ty}, native.{}New, \"Ui.{method}\");\n  }}",
             name(&of.name)
         );
     }
@@ -486,7 +576,9 @@ fn class(out: &mut String, spec: &Spec, of: &Kind) {
         false => "It is shown when the function that makes it has returned.",
     };
     comment(out, "", &format!("{}\n\n{shown}", of.doc));
-    let _ = writeln!(out, "export class {ty} extends Node {{");
+    let base = BASES.iter().find(|(kind, _)| kind == ty);
+    let base = base.map_or("Node", |(_, base)| base);
+    let _ = writeln!(out, "export class {ty} extends {base} {{");
     let _ = writeln!(out, "  declare readonly [kindMark]: \"{ty}\";");
     // The compiler compares the shapes of classes, so what only some are needs a mark.
     if of.is_child() {
@@ -559,21 +651,21 @@ fn setter(out: &mut String, of: &Kind, property: &Property) {
             out,
             &doc,
             &format!("{method_name}(value: {ty}): this"),
-            &format!("return this.change_({what}, {set}, value.handle_);"),
+            &format!("return this.with_({what}, {set}, value);"),
         );
         return;
     }
-    let (pass, arguments) = match &property.ty {
-        Type::Bool => ("valueSetBool", "one".to_owned()),
-        Type::F64 => ("valueSetF64", "one".to_owned()),
-        Type::String => ("valueSetString", "one".to_owned()),
-        Type::Length => ("valueSetLength", "length".to_owned()),
-        Type::Insets => ("valueSetInsets", "sides".to_owned()),
-        Type::Strings => ("valueSetStrings", "one".to_owned()),
-        Type::Bytes => ("valueSetBytes", "one".to_owned()),
+    let takes = match &property.ty {
+        Type::Bool => "types.boolean".to_owned(),
+        Type::F64 => "types.number".to_owned(),
+        Type::String => "types.string".to_owned(),
+        Type::Length => "length".to_owned(),
+        Type::Insets => "types.insets".to_owned(),
+        Type::Strings => "types.strings".to_owned(),
+        Type::Bytes => "types.bytes".to_owned(),
         // Handled above.
         Type::Node => return,
-        Type::Enum(of) => ("valueSetEnum", format!("{}Arguments", lower_first(of))),
+        Type::Enum(of) => enum_type(of),
     };
     let bind = format!(
         "native.{}",
@@ -584,10 +676,7 @@ fn setter(out: &mut String, of: &Kind, property: &Property) {
         &doc,
         // One name for all: that of the property may be a reserved word, such as `default`.
         &format!("{method_name}(value: Property<{ty}>): this"),
-        &format!(
-            "return this.property_({what}, value, {arguments}, {set}, {bind}, \
-             native.{pass});"
-        ),
+        &format!("return this.property_({what}, value, {takes}, {set}, {bind});"),
     );
 }
 
@@ -643,7 +732,7 @@ fn children(out: &mut String, of: &Kind, has_guests: bool) {
         out,
         doc,
         &format!("child(child: {node}): this"),
-        &format!("return this.change_(\"{ty}.child\", native.nodeAppend, child.handle_);"),
+        &format!("return this.with_(\"{ty}.child\", native.nodeAppend, child);"),
     );
     if of.children != Children::Any {
         return;
@@ -658,7 +747,7 @@ fn children(out: &mut String, of: &Kind, has_guests: bool) {
         out,
         "Does the same as `child`, but the node is at `index` afterwards, counted from 0.",
         &format!("insert(index: number, child: {node}): this"),
-        &format!("return this.change_(\"{ty}.insert\", native.nodeInsert, child.handle_, index);"),
+        &format!("return this.insert_(\"{ty}.insert\", index, child);"),
     );
     method(
         out,
@@ -679,28 +768,19 @@ fn operations(out: &mut String, spec: &Spec, of: &Kind) {
             &format!("this.change_(\"{ty}.{method_name}\", native.{function});"),
         );
     };
-    let chained =
-        |out: &mut String, method_name: &str, function: &str, parameter: &str, doc: &str| {
-            let (signature, argument) = match parameter {
-                "" => (String::new(), ""),
-                "key" => ("key: string".to_owned(), ", key"),
-                _ => (format!("menu: {parameter}"), ", menu.handle_"),
-            };
-            method(
-                out,
-                doc,
-                &format!("{method_name}({signature}): this"),
-                &format!(
-                    "return this.change_(\"{ty}.{method_name}\", native.{function}{argument});"
-                ),
-            );
-        };
+    let chained = |out: &mut String, method_name: &str, function: &str, doc: &str| {
+        method(
+            out,
+            doc,
+            &format!("{method_name}(): this"),
+            &format!("return this.change_(\"{ty}.{method_name}\", native.{function});"),
+        );
+    };
     if of.focusable {
         chained(
             out,
             "focus",
             "nodeFocus",
-            "",
             "Gives it the keyboard focus, when all changes made so far are shown. The last call\n\
              before that counts. Without effect if it is not shown or not enabled by then.",
         );
@@ -710,41 +790,27 @@ fn operations(out: &mut String, spec: &Spec, of: &Kind) {
             out,
             "scrollIntoView",
             "nodeScrollIntoView",
-            "",
             "Scrolls every {@link ScrollView} that it is in, as far as needed to show it, when all\n\
              changes made so far are shown. In each ScrollView the last call before that counts.\n\
              Without effect if it is not shown by then.",
         );
     }
     if spec.has_context_menu(of) {
-        chained(
+        method(
             out,
-            "contextMenu",
-            "nodeSetContextMenu",
-            "Menu",
             "Opens this Menu when the user asks for one here, as with the right button. Where\n\
              several nodes at one place have one, it is that of the innermost. A Menu that is in a\n\
              Window or belongs to another node is an error.\n\n\
              It goes with this node, and the one that this had so far is destroyed. A shortcut in\n\
              it is shown and does nothing: give it to an item of the bar.",
+            "contextMenu(menu: Menu): this",
+            &format!("return this.with_(\"{ty}.contextMenu\", native.nodeSetContextMenu, menu);"),
         );
         chained(
             out,
             "removeContextMenu",
             "nodeRemoveContextMenu",
-            "",
             "Destroys the Menu that `contextMenu` has set.",
-        );
-    }
-    if of.name == TABLE || of.name == LIST {
-        chained(
-            out,
-            "scrollTo",
-            "nodeScrollTo",
-            "key",
-            "Scrolls to the record with this key, no further than needed to show its row, when all\n\
-             changes made so far are shown. The last call before that counts. Without effect if\n\
-             there is no such record then, or it is not shown.",
         );
     }
     if of.is_closable() {
@@ -763,7 +829,7 @@ fn operations(out: &mut String, spec: &Spec, of: &Kind) {
              to be done with. While it is shown, the user cannot operate the windows that it is in\n\
              front of, and everything else goes on. Opening it again is an error: make a new one.",
             "open(owner: Owner): this",
-            &format!("return this.change_(\"{ty}.open\", native.nodeOpen, owner.handle_);"),
+            &format!("return this.with_(\"{ty}.open\", native.nodeOpen, owner);"),
         );
     }
     if of.is_child() {

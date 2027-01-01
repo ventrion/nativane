@@ -844,8 +844,8 @@ fn by_hand() -> Vec<Section<'static>> {
                      program goes on, and may return earlier. nva_app_post ends the wait, from any \
                      thread. While the platform runs a loop of its own, as for an open menu, this \
                      returns only after that. On a platform, a step also runs the turns of other \
-                     applications of the thread. Not allowed where nva_app_run is not, nor for an application of \
-                     nva_app_new_within.",
+                     applications of the thread. Not allowed where nva_app_run is not, nor for an \
+                     application of nva_app_new_within.",
                 ),
                 function(
                     "app_start",
