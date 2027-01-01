@@ -924,7 +924,32 @@ fn a_client_that_takes_too_long_to_send_is_disconnected() {
     // resets the connection, as it does with whatever is closed unread.
     let is_reset = |error: &std::io::Error| error.kind() == ErrorKind::ConnectionReset;
     assert!(matches!(end, Ok(Line::End)) || end.is_err_and(|error| is_reset(&error)));
-    server.join().unwrap();
+    // It is up to the client, so nobody else is told.
+    server.join().unwrap().unwrap();
+}
+
+#[test]
+fn a_client_that_leaves_before_its_answer_is_no_failure() {
+    let ui = Ui::new();
+    let (ours, mut theirs) = UnixStream::pair().unwrap();
+    theirs.write_all(b"no request\n").unwrap();
+    drop(theirs);
+    let shared = ui.shared();
+    shared.connections.fetch_add(1, Ordering::SeqCst);
+    Connection(shared).serve(ours, PATIENCE).unwrap();
+}
+
+/// Something that is no connection stands for one that the system has broken.
+#[test]
+#[cfg(unix)]
+fn a_connection_that_fails_on_this_side_says_why() {
+    let ui = Ui::new();
+    let broken = std::os::fd::OwnedFd::from(fs::File::open("/dev/null").unwrap());
+    let shared = ui.shared();
+    shared.connections.fetch_add(1, Ordering::SeqCst);
+    let error = Connection(shared).serve(broken.into(), PATIENCE);
+    let expected = rustix::io::Errno::NOTSOCK.raw_os_error();
+    assert_eq!(error.unwrap_err().raw_os_error(), Some(expected));
 }
 
 #[test]
