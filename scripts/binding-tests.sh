@@ -293,6 +293,10 @@ test_csharp() {
         <(awk 'sub(/^.* \/\/ wrong: /, "") { for (i = 1; i <= NF; i++) print NR, $i }' \
             "$refused/Program.cs" | sort -u)
 
+    if [[ $backend != headless ]]; then
+        built+=(embedded)
+        example_tests+=(the_embedded_page_works_in_the_window_of_another_application)
+    fi
     for example in "${built[@]}"; do
         dotnet build --artifacts-path "$build" -o "$examples" "bindings/csharp/examples/$example"
     done
