@@ -16,7 +16,7 @@
 
 ## What it needs
 
-On macOS nothing: WKWebView is part of the system. On Linux it needs GTK 4.14 and **WebKitGTK 6.0, version 2.44 or later**, which Ubuntu 24.04, the oldest system of Nativane, came with. Keep it up to date, as the engine reads what anybody has written.
+On macOS nothing: WKWebView is part of the system. On Linux it needs GTK 4.14 and **WebKitGTK 6.0, version 2.44 or later**, which Ubuntu 24.04, the oldest system of Nativane, came with as 2.44.0. Keep it up to date, as the engine reads what anybody has written, and [older versions differ](#where-the-platforms-differ).
 
 | System | To build an application | To run it |
 |---|---|---|
@@ -460,6 +460,14 @@ The process of a page that was taken away ends when WebKit likes to, as its head
 A menu that is open there, of the page or of a `<select>`, may stay until the user closes it, also when its page has been taken away. What is chosen in it then reaches nobody.
 
 **What is left with GTK4:** a page that floods the engine can keep the whole window from being drawn for 20 seconds and more on a busy machine. Page and address stand still together, so nothing wrong is seen.
+
+**With an older WebKitGTK**, also that of Ubuntu 24.04, the tests find this, which they do not with 2.54.5. In each case the page is not shown, or says less:
+
+| | 2.52.6, of Ubuntu 24.04 with its updates | 2.44.0, as it came out |
+|---|---|---|
+| a frame that a server leads to `file:` | the process of the engine ends: `on_error`, and the page is gone | the same is likely: the process ends there too |
+| a page that the server sends with `Content-Security-Policy: sandbox` | shown | not shown, with an `on_error` |
+| an answer with an error of HTTP and nothing in it, such as 404 | `on_error` | no `on_error` comes |
 
 ## Windows and the browser
 

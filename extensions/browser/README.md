@@ -29,7 +29,7 @@ With `.on_address(move |now| address.set(now))` the signal follows the user. Wit
 
 ## What it needs
 
-On macOS nothing: WKWebView is part of the system. On Linux it needs GTK 4.14 and **WebKitGTK 6.0, version 2.44 or later**, which Ubuntu 24.04, the oldest system of Nativane, came with. Keep it up to date, as the engine reads what anybody has written.
+On macOS nothing: WKWebView is part of the system. On Linux it needs GTK 4.14 and **WebKitGTK 6.0, version 2.44 or later**, which Ubuntu 24.04, the oldest system of Nativane, came with as 2.44.0. Keep it up to date, as the engine reads what anybody has written, and [older versions differ](#where-the-platforms-differ).
 
 | System | To build an application | To run it |
 |---|---|---|
@@ -125,6 +125,14 @@ A menu that is open there, of the page or of a `<select>`, may stay until the us
 
 **What is left with GTK4:** a page that floods the engine can keep the whole window from being drawn for 20 seconds and more on a busy machine. Page and address stand still together, so nothing wrong is seen.
 
+**With an older WebKitGTK**, also that of Ubuntu 24.04, the tests find this, which they do not with 2.54.5. In each case the page is not shown, or says less:
+
+| | 2.52.6, of Ubuntu 24.04 with its updates | 2.44.0, as it came out |
+|---|---|---|
+| a frame that a server leads to `file:` | the process of the engine ends: `on_error`, and the page is gone | the same is likely: the process ends there too |
+| a page that the server sends with `Content-Security-Policy: sandbox` | shown | not shown, with an `on_error` |
+| an answer with an error of HTTP and nothing in it, such as 404 | `on_error` | no `on_error` comes |
+
 ## Windows and the browser
 
 The browser view does not run on Windows or in a browser yet.
@@ -134,7 +142,7 @@ The browser view does not run on Windows or in a browser yet.
 
 ## Tried
 
-With WebKitGTK 2.54.5 and GTK 4.18, in the container of `scripts/check.sh browser`:
+With WebKitGTK 2.54.5 and GTK 4.18, in the container of `scripts/check.sh browser`. With the WebKitGTK of Ubuntu 24.04, 2.52.6 and 2.44.0, the tests of the engine were run once, with X11; [what they find](#where-the-platforms-differ) is all that differs:
 
 - **X11 and Wayland** (Weston without a screen). The tests that click run with X11 only.
 - **The sandbox** of the web process, with its own view of the files: a test looks at it.

@@ -105,7 +105,6 @@ def build(ui: Ui) -> None:
     )
 
 
-
 if __name__ == "__main__":
     App("dev.nativane.Browser").run(build)
 ```
