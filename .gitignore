@@ -10,3 +10,5 @@ site/.data/
 # What the site is built from and in.
 site/node_modules/
 site/.astro/
+bindings/typescript/node_modules/
+bindings/typescript/build/

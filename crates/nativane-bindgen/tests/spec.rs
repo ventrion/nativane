@@ -4,6 +4,7 @@
 
 use nativane_bindgen::{
     Default, Spec, SpecError, Type, blood, c_header, cpp, go, python, rust_binding, rust_core,
+    typescript,
 };
 
 const NATIVANE: &str = include_str!("../../../spec/nativane.toml");
@@ -533,6 +534,7 @@ fn nothing_offers_the_default_of_a_node_as_a_value() {
         cpp::generate(&spec),
         python::generate_widgets(&spec),
         go::generate(&spec),
+        typescript::generate(&spec),
         blood::generate(&spec),
     ] {
         // The end of what the spec says of `names`.
@@ -996,6 +998,112 @@ fn a_name_is_spelled_as_go_does_it() {
     ] {
         assert!(source.contains(expected), "{expected} is not in:\n{source}");
     }
+}
+
+#[test]
+fn a_name_that_the_binding_for_typescript_has_itself_is_refused() {
+    let src = concat!(env!("CARGO_MANIFEST_DIR"), "/../../bindings/typescript/src");
+    let mut public = Vec::new();
+    for entry in std::fs::read_dir(src).unwrap() {
+        let path = entry.unwrap().path();
+        if path.file_name().unwrap() == "generated.ts" {
+            continue;
+        }
+        let text = std::fs::read_to_string(path).unwrap();
+        public.extend(text.lines().filter_map(|line| {
+            let mut words = line.strip_prefix("export ")?.split_whitespace();
+            let keyword = words.find(|word| !["abstract", "declare"].contains(word))?;
+            let name = words.next()?;
+            let name = name.split(|c: char| !c.is_alphanumeric()).next()?;
+            let is_a_type = ["class", "type", "interface"].contains(&keyword);
+            is_a_type.then(|| name.to_owned())
+        }));
+    }
+    for expected in ["Application", "Node", "Signal", "State", "Handler"] {
+        assert!(
+            public.iter().any(|name| name == expected),
+            "{expected} is not in {public:?}"
+        );
+    }
+    for kind in public
+        .iter()
+        .map(String::as_str)
+        .chain(["Quit", "State", "Then"])
+    {
+        let error = error("name = \"Button\"", &format!("name = \"{kind}\""));
+        assert!(
+            error.starts_with(&format!("kind \"{kind}\": the name must be one")),
+            "{error}"
+        );
+    }
+    for property in [
+        "then",
+        "constructor",
+        "scroll_to",
+        "context_menu",
+        "on_click",
+    ] {
+        let error = error("name = \"gap\"", &format!("name = \"{property}\""));
+        assert!(
+            error.starts_with(&format!("property \"{property}\": the name must be one")),
+            "{error}"
+        );
+    }
+}
+
+/// JavaScript takes a reserved word as the name of a method, so none gets a `_`.
+#[test]
+fn a_name_is_spelled_as_typescript_does_it() {
+    let spec = SMALL
+        .replace("name = \"gap\"", "name = \"group_id\"")
+        .replace("\"gap\"", "\"group_id\"")
+        .replace("name = \"padding\"", "name = \"export\"")
+        .replace("[\"padding\"]", "[\"export\"]")
+        .replace("name = \"Button\"", "name = \"Switch\"")
+        .replace("name = \"start\"", "name = \"space_between\"");
+    let spec = Spec::parse(&spec).unwrap();
+    let source = typescript::generate(&spec);
+    for expected in [
+        "  switch(): Switch {",
+        "export class Switch extends Node {",
+        "  groupId(value: Property<number>): this {",
+        "  export(value: Property<Insets>): this {",
+        "  onClick(handler: Handler): this {",
+        "export type Align = \"space-between\";",
+        "  switchSetGroupId: (node: bigint, value: number) => number;",
+    ] {
+        assert!(source.contains(expected), "{expected} is not in:\n{source}");
+    }
+    let table = typescript::generate_table(&spec);
+    let expected = "{\"switchSetGroupId\", NATIVANE_NUMBER, {.number_ = nva_switch_set_group_id}},";
+    assert!(table.contains(expected), "{table}");
+}
+
+#[test]
+fn each_function_of_a_kind_is_in_the_table_of_the_addon_once() {
+    let spec = Spec::parse(NATIVANE).unwrap();
+    let table = typescript::generate_table(&spec);
+    // One without a shape for what it takes would be an `#error`.
+    assert!(!table.contains("#error"), "{table}");
+    let sections = nativane_bindgen::c_abi::sections(&spec);
+    let of_kinds = sections
+        .iter()
+        .filter(|section| spec.kinds.iter().any(|kind| kind.name == section.title));
+    let mut count = 0;
+    for function in of_kinds.flat_map(|section| &section.functions) {
+        let entry = format!("= {}}}}},", function.name);
+        assert_eq!(table.matches(&entry).count(), 1, "{}", function.name);
+        count += 1;
+    }
+    assert!(count > 100, "{count}");
+    // No two have the same name in JavaScript.
+    let names: Vec<_> = table
+        .lines()
+        .filter_map(|line| line.strip_prefix("    {\""))
+        .filter_map(|line| line.split('"').next())
+        .collect();
+    let different: std::collections::HashSet<_> = names.iter().collect();
+    assert_eq!(names.len(), different.len());
 }
 
 #[test]
