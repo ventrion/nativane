@@ -375,6 +375,10 @@ fn said(object: &IAccessible, child: i32) -> String {
         let mut of = HWND::default();
         let _ = WindowFromAccessibleObject(object, Some(&mut of));
         let role = role.ok().and_then(|role| role.ok()).unwrap_or(-1);
+        let state = object
+            .get_accState(&child)
+            .map(|state| i32::try_from(&state));
+        let state = state.ok().and_then(|state| state.ok()).unwrap_or(-1);
         format!(
             "role {role} {:?} of {}",
             name.unwrap_or_default(),
@@ -762,7 +766,8 @@ fn group_window(services: &IAccPropServices, name: &str, inside: HWND, frame: RE
                 lpszClassName: class,
                 ..Default::default()
             };
-            assert_ne!(wm::RegisterClassW(&class), 0);
+            // Another test may have done it.
+            let _ = wm::RegisterClassW(&class);
         }
         let mut corner = [POINT {
             x: frame.left,
@@ -914,6 +919,22 @@ fn way_3_a_window_for_a_group() {
     let inside = handle(scene.view);
     let in_view = group_window(&services, "In view", inside, outer(handle(scene.deep)));
     into(&[handle(scene.deep)], in_view);
+    // Three ways to say that a group is disabled.
+    unsafe {
+        let object = wm::OBJID_CLIENT.0 as u32;
+        let state = VARIANT::from(STATE_SYSTEM_UNAVAILABLE as i32);
+        services
+            .SetHwndProp(inner, object, 0, PROPID_ACC_STATE, &state)
+            .unwrap();
+        let no = [VARIANT::from(false), VARIANT::from(0)];
+        for no in no {
+            let done = services.SetHwndProp(hosts, object, 0, IsEnabled_Property_GUID, &no);
+            println!("IsEnabled by annotation: {done:?}");
+        }
+        let _ = nativane_win32::windows::Win32::UI::Input::KeyboardAndMouse::EnableWindow(
+            in_view, false,
+        );
+    }
     let _ = unsafe { SetFocus(Some(had)) };
     ask(&ui, &scene, &[("address", address)]);
 }
