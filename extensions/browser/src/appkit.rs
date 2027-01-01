@@ -39,6 +39,29 @@ use crate::page::{FromView, History, Now, Page, Place, Show, Then, Way};
 
 pub type Widget = Retained<NSView>;
 
+/// The one name that the headers of WebKit do not have.
+mod not_in_headers {
+    use objc2::{msg_send, sel};
+    use objc2_foundation::{NSNumber, NSObjectProtocol, ns_string};
+    use objc2_web_kit::WKPreferences;
+
+    /// Takes `navigator.mediaDevices` out of every page and frame. Without this, a page on
+    /// macOS 15 and 26 opened the dialog of macOS for the screen after one click, from the empty
+    /// document of a frame, which `refuse.js` does not reach; and it got the picture if the user
+    /// agreed. WebKit asks the application for the screen only by names that are not in its
+    /// headers either.
+    ///
+    /// Without the setting, `refuse.js` remains.
+    pub fn take_devices_away(preferences: &WKPreferences) {
+        if preferences.respondsToSelector(sel!(_setMediaDevicesEnabled:)) {
+            let (off, key) = (NSNumber::new_bool(false), ns_string!("mediaDevicesEnabled"));
+            // SAFETY: the method of `NSObject` for a setting by its name, which is there as its
+            // setter is, and is a truth value.
+            let () = unsafe { msg_send![preferences, setValue: &*off, forKey: key] };
+        }
+    }
+}
+
 /// What a browser gives an `<iframe>`.
 const SIZE: NSSize = NSSize::new(300.0, 150.0);
 /// The number that WebKit gives a load that was refused or has become a download, and that
@@ -326,7 +349,8 @@ define_class!(
             None
         }
 
-        /// The camera and the microphone. Else macOS would ask the user.
+        /// The microphone for the recognition of speech, which pages have, and the camera and the
+        /// microphone themselves, should a page find a way to ask for them.
         #[unsafe(method(webView:requestMediaCapturePermissionForOrigin:initiatedByFrame:type:decisionHandler:))]
         fn capture(
             &self,
@@ -826,6 +850,7 @@ impl Shown {
             // By itself, without the user, a page asks for no window.
             preferences.setJavaScriptCanOpenWindowsAutomatically(false);
             preferences.setElementFullscreenEnabled(false);
+            not_in_headers::take_devices_away(&preferences);
             let web = Web::alloc(main).set_ivars(Rc::clone(&from));
             let bounds = view.frame.bounds();
             let web: Retained<Web> =
