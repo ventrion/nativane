@@ -351,6 +351,39 @@ impl Ui {
                 .collect()
         });
         let returned = count();
+        // Temporary.
+        {
+            let one = views.iter().find_map(Weak::load).unwrap();
+            let traced = Command::new("leaks")
+                .arg(format!("--trace={:p}", Retained::as_ptr(&one)))
+                .arg(std::process::id().to_string())
+                .output();
+            match traced {
+                Ok(found) => {
+                    let text = String::from_utf8_lossy(&found.stdout);
+                    text.lines()
+                        .take(150)
+                        .for_each(|line| println!("TRACE {line}"));
+                    println!("TRACE {}", String::from_utf8_lossy(&found.stderr));
+                }
+                Err(error) => println!("TRACE {error}"),
+            }
+            drop(one);
+            let windows = || {
+                let roots = self.app.roots();
+                roots
+                    .into_iter()
+                    .filter_map(|root| self.appkit.window(root))
+            };
+            windows().for_each(|window| window.layoutIfNeeded());
+            println!("TRACE after layout: {}", count());
+            windows().for_each(|window| window.displayIfNeeded());
+            println!("TRACE after display: {}", count());
+            let flush: &AnyClass = AnyClass::get(c"CATransaction").unwrap();
+            // SAFETY: a method of the class, with its type.
+            let () = autoreleasepool(|_| unsafe { msg_send![flush, flush] });
+            println!("TRACE after flush: {}", count());
+        }
         let more = Instant::now();
         run_until(&self.app, &self.appkit, || {
             more.elapsed() > Duration::from_secs(2)
