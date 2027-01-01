@@ -25,6 +25,8 @@ env:
   CARGO_TERM_COLOR: always
   CARGO_INCREMENTAL: "0"
   RUST: "1.98"
+  # The directories below `extensions` that are released, and so not the sample.
+  EXTENSIONS: canvas
 
 defaults:
   run:
@@ -211,21 +213,19 @@ jobs:
     permissions:
       contents: read
       id-token: write
-    env:
-      # The first version of a crate needs a token. After that crates.io can trust this
-      # workflow, and the secret can go.
-      HAS_TOKEN: ${{ secrets.CARGO_REGISTRY_TOKEN != '' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - run: rustup toolchain install "$RUST" --profile minimal && rustup default "$RUST"
+      # For the crates that are on crates.io, which trust this workflow and nothing else.
       - id: trusted
-        if: env.HAS_TOKEN != 'true'
         uses: rust-lang/crates-io-auth-action@3268eb413133e2960fa4ae0e963ca76380c54cd9 # v1.0.6
       - run: scripts/release/crates.sh publish
         env:
-          CARGO_REGISTRY_TOKEN: ${{ secrets.CARGO_REGISTRY_TOKEN || steps.trusted.outputs.token }}
+          CARGO_REGISTRY_TOKEN: ${{ steps.trusted.outputs.token }}
+          # Only for a crate that is new, and only as long as there is one.
+          CARGO_NEW_CRATES_TOKEN: ${{ secrets.CARGO_NEW_CRATES_TOKEN }}
 
   publish-wheels:
     needs: [crates, try]
@@ -241,14 +241,25 @@ jobs:
           pattern: library-*
           path: all
           merge-multiple: true
-      - run: mkdir wheels && mv all/*.whl wheels && ls -l wheels
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: extensions-*
+          path: packages
+          merge-multiple: true
+      # In one upload: PyPI makes the project of a pending publisher when it gives the token,
+      # and the token is for all projects that trust this workflow.
+      - run: |
+          mkdir wheels
+          mv all/*.whl wheels
+          for one in $EXTENSIONS; do mv "packages/nativane-$one"/*.whl wheels; done
+          ls -l wheels
       - uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086 # v1.14.3
         with:
           packages-dir: wheels
           # So that a run can be repeated after a failure.
           skip-existing: true
 
-  # The archives, and the tag by which Go finds the module in its directory.
+  # The archives, and the tags by which Go finds each module in its directory.
   publish-archives:
     needs: publish-crates
     runs-on: ubuntu-24.04
@@ -266,9 +277,18 @@ jobs:
           pattern: library-*
           path: all
           merge-multiple: true
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: extensions-*
+          path: packages
+          merge-multiple: true
       - run: |
           mkdir archives
           mv all/nativane-*.tar.gz all/nativane-*.zip archives
+          for one in $EXTENSIONS; do
+              mv "packages/nativane-$one/nativane-$one"-*.tar.gz \
+                  "packages/nativane-$one/nativane-$one"-*.zip archives
+          done
           (cd archives && sha256sum -- * > SHA256SUMS && cat SHA256SUMS)
           if ! gh release view "$GITHUB_REF_NAME" > /dev/null 2>&1; then
               # Before 1.0 each is one that may break what was there.
@@ -279,14 +299,19 @@ jobs:
                   --notes-file "docs/releases/${GITHUB_REF_NAME#v}.md"
           fi
           gh release upload "$GITHUB_REF_NAME" --clobber archives/*
+      # That of Nativane first, which the others need.
       - run: |
-          tag=bindings/go/$GITHUB_REF_NAME
-          gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$tag" --silent 2> /dev/null \
-              || gh api "repos/$GITHUB_REPOSITORY/git/refs" --silent \
-                  -f "ref=refs/tags/$tag" -f "sha=$GITHUB_SHA"
-          # The proxy of Go learns of it when somebody asks.
-          curl --fail --silent --show-error --retry 5 --retry-all-errors \
-              "https://proxy.golang.org/github.com/$GITHUB_REPOSITORY/bindings/go/@v/$GITHUB_REF_NAME.info"
+          modules=(bindings/go)
+          for one in $EXTENSIONS; do modules+=("extensions/$one/go"); done
+          for module in "${modules[@]}"; do
+              tag=$module/$GITHUB_REF_NAME
+              gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$tag" --silent 2> /dev/null \
+                  || gh api "repos/$GITHUB_REPOSITORY/git/refs" --silent \
+                      -f "ref=refs/tags/$tag" -f "sha=$GITHUB_SHA"
+              # The proxy of Go learns of it when somebody asks.
+              curl --fail --silent --show-error --retry 5 --retry-all-errors \
+                  "https://proxy.golang.org/github.com/$GITHUB_REPOSITORY/$module/@v/$GITHUB_REF_NAME.info"
+          done
 
   # The entry that leads to the crate, which has to be there first.
   publish-mcp:

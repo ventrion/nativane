@@ -7,8 +7,10 @@
 #                                                and the command
 #   scripts/release/crates.sh publish            publishes those that are not there yet
 #
-# `publish` can be started again after a failure: it leaves out what is there. It needs
-# CARGO_REGISTRY_TOKEN and is for .github/workflows/release.yml, after `check`.
+# `publish` can be started again after a failure: it leaves out what is there. It is for
+# .github/workflows/release.yml, after `check`, and needs two tokens: CARGO_REGISTRY_TOKEN,
+# which crates.io gives that workflow for the crates that trust it, and for a crate that
+# crates.io does not have yet, and which so can trust nobody, CARGO_NEW_CRATES_TOKEN.
 #
 # It has to work with the Bash of macOS, version 3.2.
 set -euo pipefail
@@ -16,7 +18,7 @@ cd "$(dirname "${BASH_SOURCE[0]}")/../.."
 
 # Each after those that it needs, also for its tests.
 crates=(nativane-core nativane-headless nativane-inspect nativane-gtk nativane-web
-    nativane-win32 nativane-appkit nativane nativane-cli)
+    nativane-win32 nativane-appkit nativane nativane-cli nativane-canvas)
 
 usage() {
     echo "usage: scripts/release/crates.sh check [crate...] | publish" >&2
@@ -67,6 +69,8 @@ use_packages() {
     printf '%s\n' '[package]' 'name = "application"' 'edition = "2024"' '[dependencies]' \
         "nativane = { version = \"$version\", features = [\"inspect\"] }" \
         > "$place/application/Cargo.toml"
+    [[ ! -d $place/nativane-canvas-$version ]] ||
+        echo "nativane-canvas = \"$version\"" >> "$place/application/Cargo.toml"
     [[ ${OS:-} != Windows_NT ]] || target=$(cygpath -m "$target")
     for crate in application "nativane-cli-$version"; do
         # Only what was packed.
@@ -77,51 +81,73 @@ use_packages() {
     rm -rf "$place"
 }
 
-# is_published <crate> <version>: whether the index has it. An answer other than yes or no
-# is a failure, not a no.
-is_published() {
-    local crate=$1 version=$2 index status
+# index_of <crate>: what the index of crates.io has of it, a line for each version, or
+# nothing if it has no such crate. Another answer is a failure, not a no.
+index_of() {
+    local crate=$1 index status
     index=$(mktemp)
     status=$(curl --silent --show-error --retry 5 --retry-all-errors --max-time 60 \
         --user-agent nativane-release --header 'Cache-Control: no-cache' \
         --output "$index" --write-out '%{http_code}' \
         "https://index.crates.io/${crate:0:2}/${crate:2:2}/$crate") || status=none
     case $status in
-        200) if grep -qF "\"vers\":\"$version\"" "$index"; then status=yes; else status=no; fi ;;
-        404) status=no ;;
+        200) cat "$index" ;;
+        404) ;;
         *)
             echo "the index of crates.io says $status for $crate" >&2
-            exit 1
+            return 1
             ;;
     esac
     rm -f "$index"
-    [[ $status == yes ]]
 }
 
 publish() {
-    local version crate log attempt
-    # Without the token, as this compiles and runs code of others.
-    version=$(env -u CARGO_REGISTRY_TOKEN cargo --quiet --locked xtask version)
-    log=$(mktemp)
+    local version crate entry missing=() new=' '
+    # Without the tokens, as this compiles and runs code of others.
+    version=$(env -u CARGO_REGISTRY_TOKEN -u CARGO_NEW_CRATES_TOKEN \
+        cargo --quiet --locked xtask version)
     for crate in "${crates[@]}"; do
-        if is_published "$crate" "$version"; then
+        entry=$(index_of "$crate")
+        if [[ $entry == *"\"vers\":\"$version\""* ]]; then
             echo "$crate $version is there already"
             continue
         fi
-        # crates.io takes five new crates at once, and then one in ten minutes:
-        # https://crates.io/docs/rate-limits. Cargo itself does not wait for that.
-        for attempt in 1 2 3 4; do
-            # `check` has built it. Cargo waits until the index has the crate.
-            if cargo publish --locked --no-verify -p "$crate" 2>&1 | tee "$log"; then
-                break
-            fi
-            if ((attempt == 4)) || ! grep -q '429 Too Many Requests' "$log"; then
-                echo "$crate $version was not published" >&2
-                exit 1
-            fi
-            echo "crates.io takes no further new crate for ten minutes"
-            sleep 620
-        done
+        missing+=("$crate")
+        [[ -n $entry ]] || new+="$crate "
+    done
+    # Before anything is published, as a version cannot be taken back.
+    if [[ $new != ' ' && -z ${CARGO_NEW_CRATES_TOKEN:-} ]]; then
+        echo "crates.io does not have these yet, and CARGO_NEW_CRATES_TOKEN is not set:$new" >&2
+        echo "docs/releasing.md says what the first version of a crate needs" >&2
+        exit 1
+    fi
+    for crate in ${missing[@]+"${missing[@]}"}; do
+        if [[ $new == *" $crate "* ]]; then
+            publish_one "$crate" "${CARGO_NEW_CRATES_TOKEN:-}"
+        else
+            publish_one "$crate" "${CARGO_REGISTRY_TOKEN:-}"
+        fi
+    done
+}
+
+# publish_one <crate> <token>
+publish_one() {
+    local crate=$1 token=$2 log attempt
+    log=$(mktemp)
+    # crates.io takes five new crates at once, and then one in ten minutes:
+    # https://crates.io/docs/rate-limits. Cargo itself does not wait for that.
+    for attempt in 1 2 3 4; do
+        # `check` has built it. Cargo waits until the index has the crate.
+        if env -u CARGO_NEW_CRATES_TOKEN CARGO_REGISTRY_TOKEN="$token" \
+            cargo publish --locked --no-verify -p "$crate" 2>&1 | tee "$log"; then
+            break
+        fi
+        if ((attempt == 4)) || ! grep -q '429 Too Many Requests' "$log"; then
+            echo "$crate was not published" >&2
+            exit 1
+        fi
+        echo "crates.io takes no further new crate for ten minutes"
+        sleep 620
     done
     rm -f "$log"
 }
