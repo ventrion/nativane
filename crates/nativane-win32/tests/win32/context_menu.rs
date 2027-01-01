@@ -3,6 +3,7 @@
 
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::time::Duration;
 
 use nativane_core::{
     Action, Align, Application, EnumValue, EventKind, MenuRole, NodeId, PropertyId, Strings, Value,
@@ -1044,4 +1045,41 @@ fn has_the_keyboard_in_a_field(window: HWND) -> bool {
         wm::GetClassNameW(info.hwndFocus, &mut class)
     };
     String::from_utf16_lossy(&class[..length as usize]).eq_ignore_ascii_case("edit")
+}
+
+/// A step does not return while a menu is open, but turns run, with what was posted.
+#[test]
+fn a_step_returns_once_the_menu_has_closed() {
+    let scene = Scene::new();
+    let ui = &scene.ui;
+    let button = scene.add(scene.column, WidgetKind::Button, &[titled("Go")]);
+    scene.give(button, "One");
+    scene.show();
+
+    let (own, window) = (thread(), scene.handle().0 as isize);
+    let poster = ui.app.poster();
+    let user = std::thread::spawn(move || {
+        // Else the test would not end.
+        let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            until(|| is_in_menu(own));
+            for _ in 0..2 {
+                change(&poster, |_| {});
+                assert!(is_in_menu(own));
+            }
+        }));
+        post(HWND(window as *mut _), wm::WM_CANCELMODE, 0, 0);
+        result.unwrap_or_else(|panic| std::panic::resume_unwind(panic));
+    });
+    scene.right_click(button);
+    let mut steps_in_menu = 0;
+    while !user.is_finished() || is_in_menu(own) {
+        let wait = Some(Duration::from_millis(20));
+        assert!(nativane_win32::step_application(&ui.app, &ui.win32, wait).unwrap());
+        steps_in_menu += usize::from(is_in_menu(own));
+    }
+    user.join().unwrap();
+    assert_eq!(steps_in_menu, 0);
+    // It goes on as before.
+    ui.set(button, PropertyId::Text, "Goes on");
+    ui.settle();
 }

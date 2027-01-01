@@ -5,7 +5,7 @@
 
 from typing import Final
 
-ABI_VERSION: Final = 0x00000007
+ABI_VERSION: Final = 0x00000008
 AUTO: Final = -1e300
 
 OK: Final = 0
@@ -54,6 +54,7 @@ FUNCTIONS: Final[dict[str, str]] = {
     "nva_app_new": "App(U32, Text, Size)",
     "nva_app_new_within": "App(U32, Text, Size)",
     "nva_app_run": "Status(App)",
+    "nva_app_step": "I32(App, F64)",
     "nva_app_start": "Status(App)",
     "nva_app_quit_now": "Status(App)",
     "nva_app_destroy": "Status(App)",

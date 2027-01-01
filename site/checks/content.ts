@@ -5,6 +5,7 @@
 import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import * as repo from '../src/lib/repo.ts';
+import { unpublished } from '../src/lib/packages.ts';
 import { SHOWCASE } from '../src/lib/showcase.ts';
 import { has, html, pages, report } from './pages.ts';
 
@@ -234,6 +235,16 @@ for (const url of pages().filter((u) => !u.startsWith('/programs/') && !u.starts
     const other = said.get(`${what} ${value}`);
     if (other) find(url, `its ${what}`, `the same as that of ${other}`);
     said.set(`${what} ${value}`, url);
+  }
+}
+
+// ---- nobody is told to install what is not there ----
+for (const url of pages().filter((u) => !u.startsWith('/programs/'))) {
+  const text = html(url)
+    .replace(/<\/(?:td|th|p|li|div|pre|h\d)>/g, '\n')
+    .replace(/<[^>]*>/g, '');
+  for (const command of unpublished(text, data('packages.json'))) {
+    find(url, 'site/src/data/packages.json', `"${command}" installs what is not published`);
   }
 }
 

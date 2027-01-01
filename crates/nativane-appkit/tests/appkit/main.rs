@@ -148,6 +148,7 @@ fn main() -> std::process::ExitCode {
             | "a_pasted_text_is_plain_and_is_taken_back_at_once"
             | "another_program_can_write_a_text"
             | "a_menu_changes_while_it_is_open"
+            | "a_step_returns_once_a_real_menu_has_closed"
             | "a_real_menu_opens_changes_and_goes_with_its_node" => "CI",
             // It measures, which takes a while.
             "times_of_a_list" | "times_of_a_text" => "NATIVANE_MEASURE",
@@ -163,5 +164,32 @@ fn main() -> std::process::ExitCode {
         })
         .with_ignored_flag(is_left_out(name))
     });
-    libtest_mimic::run(&arguments, trials.collect()).exit_code()
+    // Those that run an application to its end do it in steps as well.
+    const IN_STEPS: [&str; 11] = [
+        "quit_closes_an_open_menu",
+        "a_panic_closes_an_open_menu",
+        "a_run_in_the_loop_of_a_menu_ends",
+        "the_user_asks_to_close",
+        "quit_in_the_menu_asks_every_window",
+        "a_request_of_another_thread_wakes_the_loop",
+        "who_stops_the_loop_closes_the_windows",
+        "who_stops_the_loop_in_a_handler_closes_the_windows",
+        "a_panic_in_a_handler_leaves_run",
+        "a_closed_window_is_off_the_screen_when_run_returns",
+        "a_panic_while_the_user_drags_the_border_leaves_run",
+    ];
+    let in_steps = IN_STEPS.map(|name| {
+        let mut tests = [input::TESTS, lifecycle::TESTS, resize::TESTS]
+            .into_iter()
+            .flatten();
+        let (_, test) = tests.find(|(found, _)| *found == name).expect("a test");
+        Trial::test(format!("{name}_in_steps"), move || {
+            support::IS_IN_STEPS.set(true);
+            let result = std::panic::catch_unwind(|| objc2::rc::autoreleasepool(|_| test()));
+            support::IS_IN_STEPS.set(false);
+            result.unwrap_or_else(|panic| std::panic::resume_unwind(panic));
+            Ok(())
+        })
+    });
+    libtest_mimic::run(&arguments, trials.chain(in_steps).collect()).exit_code()
 }

@@ -545,6 +545,7 @@
     FUNCTION(nva_app_new) \
     FUNCTION(nva_app_new_within) \
     FUNCTION(nva_app_run) \
+    FUNCTION(nva_app_step) \
     FUNCTION(nva_app_start) \
     FUNCTION(nva_app_quit_now) \
     FUNCTION(nva_app_destroy) \

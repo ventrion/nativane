@@ -105,6 +105,8 @@ struct Typist<'a> {
     language: u16,
     /// What was active before.
     before: TF_INPUTPROCESSORPROFILE,
+    /// The input method.
+    method: TF_INPUTPROCESSORPROFILE,
 }
 
 impl Typist<'_> {
@@ -118,12 +120,13 @@ impl Typist<'_> {
         let mut before = TF_INPUTPROCESSORPROFILE::default();
         // SAFETY: a call of an interface that is there, with a place for the answer.
         unsafe { manager.GetActiveProfile(&GUID_TFCAT_TIP_KEYBOARD, &mut before) }.unwrap();
-        let typist = Typist {
+        let mut typist = Typist {
             ui,
             input,
             manager,
             language,
             before,
+            method: TF_INPUTPROCESSORPROFILE::default(),
         };
         let method = typist.find(language);
         let Some(method) = method else {
@@ -136,6 +139,7 @@ impl Typist<'_> {
         // SAFETY: the procedure is a function of this module.
         unsafe { SetWindowSubclass(ui.handle(input), Some(note), 77, 0) }.unwrap();
         LOG.take();
+        typist.method = method;
         typist.activate(&method);
         // Some begin with the letters of the keyboard.
         typist.wait("the letters of the language", || {
@@ -205,8 +209,17 @@ impl Typist<'_> {
         let ui = self.ui;
         let before = ui.value(self.input, PropertyId::Value);
         let text = content(self.control());
+        let mut switched = Instant::now();
         loop {
             LOG.take();
+            // The first time after the start of Windows it may not be loaded yet when Windows
+            // says that it is there. It lets all letters through then, until somebody switches
+            // to it once more.
+            if switched.elapsed() > Duration::from_secs(1) {
+                switched = Instant::now();
+                // SAFETY: a call of an interface that is there.
+                unsafe { activate(&self.manager, &self.method) }.unwrap();
+            }
             press(&[], VK_G);
             let has =
                 |what: &str| LOG.with_borrow(|log| log.iter().any(|line| line.starts_with(what)));

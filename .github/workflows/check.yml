@@ -55,7 +55,8 @@ jobs:
   gtk:
     if: contains(fromJSON('["all", "gtk"]'), inputs.part) || github.event.label.name == 'run-ci'
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    # About 10 minutes; the script ends the part after its 20.
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -69,8 +70,6 @@ jobs:
       - run: scripts/check.sh gtk
         env:
           NATIVANE_GTK_CACHE_DIR: ${{ runner.temp }}/gtk-cache
-          # The last step ran into the 1200 s of the script, within the 30 minutes of the job.
-          NATIVANE_CHECK_TIMEOUT: "1700"
 
   web:
     if: contains(fromJSON('["all", "web"]'), inputs.part) || github.event.label.name == 'run-ci'

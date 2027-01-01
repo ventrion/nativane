@@ -160,6 +160,10 @@ _Avoid_: Command, patch, mutation
 One pass of the core: handle input events, settle state, apply ops, lay out.
 _Avoid_: Tick, frame, render
 
+**Step**:
+One round of the platform's loop, for a program that has a loop of its own and drives the platform's with it.
+_Avoid_: Tick, pump, iteration
+
 **Input event**:
 What the user did to a platform control, reported by the backend to the core.
 _Avoid_: Platform event, signal

@@ -290,6 +290,13 @@ ONLY_HANDLE(nva_app_run)
 ONLY_HANDLE(nva_app_destroy)
 ONLY_HANDLE(nva_app_quit)
 ONLY_HANDLE(nva_app_start)
+
+static nva_status call_nva_app_step(uint64_t handle, struct data *data)
+{
+    (void)data;
+    return nva_app_step(handle, 0);
+}
+
 ONLY_HANDLE(nva_app_quit_now)
 ONLY_HANDLE(nva_source_changed)
 ONLY_HANDLE(nva_signal_refresh)
@@ -382,6 +389,7 @@ static const struct target targets[] = {
     EVERY_EVENT(ON, ON, ON, ON, ON)
 #undef ON
     {"nva_app_run", OF_APP, KINDS, 0, call_nva_app_run},
+    {"nva_app_step", OF_APP, KINDS, 0, call_nva_app_step},
     {"nva_app_destroy", OF_APP, KINDS, 0, call_nva_app_destroy},
     {"nva_app_post", OF_APP, KINDS, 1, call_nva_app_post},
     {"nva_app_copy_text", OF_APP, KINDS, 0, call_nva_app_copy_text},
@@ -640,8 +648,9 @@ static void every_wrong_handle_is_refused(void)
         enum of expected = target->of == OF_CHILD ? OF_NODE
                            : target->of == OF_LISTED ? OF_SIGNAL
                                                      : target->of;
-        /* What nva_app_run and nva_app_start return is for their caller alone. */
+        /* What nva_app_run, nva_app_step and nva_app_start return is for their caller alone. */
         int is_start = strcmp(target->name, "nva_app_run") == 0 ||
+                       strcmp(target->name, "nva_app_step") == 0 ||
                        strcmp(target->name, "nva_app_start") == 0;
         enum tells tells = is_start ? TELLS_NOBODY : TELLS_THE_HANDLER;
         for (size_t j = 0; j < COUNT(wrong_ones); j++)

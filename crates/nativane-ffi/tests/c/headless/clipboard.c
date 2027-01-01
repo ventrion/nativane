@@ -112,7 +112,7 @@ static void a_refusal_is_told(void)
                                           so_is_a_copy};
     struct steps run = {at.app, steps, 3, 0};
     CHECK(nva_app_post(at.app, run_next_step, &run, NULL) == NVA_OK);
-    CHECK_REFUSED(nva_app_run(at.app), NVA_ERROR_TURN);
+    CHECK_REFUSED(test_run(at.app), NVA_ERROR_TURN);
     CHECK(run.next == 3);
 }
 
@@ -127,7 +127,7 @@ static void a_handler_can_fail(void)
 {
     start();
     CHECK(nva_app_paste_text(at.app, fails, data_new(&at.first), data_release) == NVA_OK);
-    CHECK(nva_app_run(at.app) == NVA_OK);
+    CHECK(test_run(at.app) == NVA_OK);
     CHECK(at.errors == 1 && at.status == NVA_ERROR_CALLBACK && at.first.releases == 1);
     CHECK_TEXT(at.message, "not that text");
 }

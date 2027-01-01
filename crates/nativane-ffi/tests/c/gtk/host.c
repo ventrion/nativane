@@ -63,7 +63,7 @@ static void run_an_application(void)
     CHECK(nva_node_append(at.nva_window, at.nva_button) == NVA_OK);
     CHECK(nva_app_post(at.app, wait_for_the_own_window, GINT_TO_POINTER(at.own_drawings), NULL) ==
           NVA_OK);
-    CHECK(nva_app_run(at.app) == NVA_OK);
+    CHECK(test_run(at.app) == NVA_OK);
     CHECK(at.clicks == clicks + 1 && at.own_clicks == at.clicks);
 }
 
@@ -113,7 +113,7 @@ static void keep_open(void *user_data, nva_node window)
 static void refuse_to_end(nva_app app)
 {
     CHECK_REFUSED(nva_app_destroy(app), NVA_ERROR_STATE);
-    CHECK_REFUSED(nva_app_run(app), NVA_ERROR_STATE);
+    CHECK_REFUSED(test_run(app), NVA_ERROR_STATE);
 }
 
 static gboolean in_the_inner_loop(gpointer user_data)
@@ -137,12 +137,12 @@ static gboolean in_the_outer_loop(gpointer user_data)
     nested.inner = app_with("org.example.Inner", &nested.inner_window);
     CHECK(nva_app_on_error(nested.inner, count_error, NULL, NULL) == NVA_OK);
     g_idle_add(in_the_inner_loop, NULL);
-    CHECK(nva_app_run(nested.inner) == NVA_OK);
+    CHECK(test_run(nested.inner) == NVA_OK);
     CHECK_REFUSED(nva_app_destroy(nested.inner), NVA_ERROR_ENDED);
     /* One with the same id cannot be shown, which must not look like a success. */
     nva_node window;
     nva_app same = app_with("org.example.Outer", &window);
-    CHECK_REFUSED(nva_app_run(same), NVA_ERROR_PLATFORM);
+    CHECK_REFUSED(test_run(same), NVA_ERROR_PLATFORM);
     CHECK(strstr(nva_last_error_message(), "/org/example/Outer") != NULL);
     CHECK(nva_node_close(nested.outer_window) == NVA_OK);
     return G_SOURCE_REMOVE;
@@ -155,7 +155,7 @@ static void nothing_ends_an_application_that_runs(void)
     CHECK(nva_app_on_error(nested.outer, count_error, NULL, NULL) == NVA_OK);
     CHECK(nva_window_on_close_requested(nested.outer_window, keep_open, NULL, NULL) == NVA_OK);
     g_idle_add(in_the_outer_loop, NULL);
-    CHECK(nva_app_run(nested.outer) == NVA_OK);
+    CHECK(test_run(nested.outer) == NVA_OK);
     CHECK(nested.outer_calls == 1 && nested.inner_calls == 1 && nested.asked == 0);
     /* nva_app_destroy, but not nva_app_run, whose errors are for the caller. */
     CHECK(nested.told == 3);
@@ -199,7 +199,7 @@ static void nothing_ends_an_application_in_its_turn(void)
     CHECK(nva_app_post(nested.outer, close_both, &turns, NULL) == NVA_OK);
     GListModel *windows = gtk_window_get_toplevels();
     gulong handler = g_signal_connect(windows, "items-changed", G_CALLBACK(end_the_idle_one), NULL);
-    CHECK(nva_app_run(nested.outer) == NVA_OK);
+    CHECK(test_run(nested.outer) == NVA_OK);
     g_signal_handler_disconnect(windows, handler);
     /* It was refused in its own turn, and worked in that of the other. */
     CHECK_REFUSED(nva_app_destroy(nested.idle), NVA_ERROR_ENDED);
@@ -217,7 +217,7 @@ static void nothing_is_left_of_an_application_after_the_loop_of_another(void)
         CHECK(toplevels() == 2);
         if (fails) {
             CHECK(nva_node_detach(window) != NVA_OK);
-            CHECK(nva_app_run(app) == NVA_ERROR_INTERFACE);
+            CHECK(test_run(app) == NVA_ERROR_INTERFACE);
         } else {
             CHECK(nva_app_destroy(app) == NVA_OK);
         }
@@ -255,7 +255,7 @@ static void nothing_is_left_of_an_application_that_ends_with_another(void)
     GListModel *windows = gtk_window_get_toplevels();
     gulong handler =
         g_signal_connect(windows, "items-changed", G_CALLBACK(end_with_the_other), NULL);
-    CHECK(nva_app_run(nested.outer) == NVA_OK);
+    CHECK(test_run(nested.outer) == NVA_OK);
     g_signal_handler_disconnect(windows, handler);
     CHECK_REFUSED(nva_app_destroy(nested.idle), NVA_ERROR_ENDED);
     CHECK(toplevels() == 1);
@@ -271,8 +271,8 @@ static void the_default_application(void)
         CHECK_TEXT(g_application_get_application_id(g_application_get_default()),
                    "org.example.First");
         nva_app other = app_with("org.example.Second", &other_window);
-        CHECK(nva_node_close(window) == NVA_OK && nva_app_run(app) == NVA_OK);
-        CHECK(nva_node_close(other_window) == NVA_OK && nva_app_run(other) == NVA_OK);
+        CHECK(nva_node_close(window) == NVA_OK && test_run(app) == NVA_OK);
+        CHECK(nva_node_close(other_window) == NVA_OK && test_run(other) == NVA_OK);
         CHECK(g_application_get_default() == NULL);
     }
 }
