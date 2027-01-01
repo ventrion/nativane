@@ -7,20 +7,18 @@ use std::cell::{Cell, OnceCell};
 use std::ffi::c_void;
 use std::rc::Rc;
 
-use windows::Win32::Foundation::{HANDLE, HWND, LPARAM, LRESULT, POINT, RECT, WPARAM};
+use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, POINT, RECT, WPARAM};
 use windows::Win32::Graphics::Gdi::MapWindowPoints;
-use windows::Win32::System::ApplicationInstallationAndServicing::{
-    ACTCTXW, ActivateActCtx, CreateActCtxW, DeactivateActCtx, ReleaseActCtx,
-};
-use windows::Win32::System::LibraryLoader::LoadLibraryW;
 use windows::Win32::System::SystemServices::{SS_CENTER, SS_CENTERIMAGE};
 use windows::Win32::UI::HiDpi::GetDpiForWindow;
+use windows::Win32::UI::Input::KeyboardAndMouse::{EnableWindow, IsWindowEnabled};
 use windows::Win32::UI::Shell::{DefSubclassProc, SetWindowSubclass};
 use windows::Win32::UI::WindowsAndMessaging::{
-    CreateWindowExW, DestroyWindow, GetParent, GetWindowRect, HWND_MESSAGE, PostMessageW,
-    SWP_NOACTIVATE, SWP_NOZORDER, SendMessageW, SetWindowPos, SetWindowTextW, WINDOW_EX_STYLE,
-    WINDOW_STYLE, WM_APP, WM_COMMAND, WM_CTLCOLORBTN, WM_CTLCOLORSTATIC, WM_SETFONT, WM_SIZE,
-    WS_CHILD, WS_CLIPCHILDREN, WS_EX_CONTROLPARENT, WS_TABSTOP, WS_VISIBLE,
+    CreateWindowExW, DestroyWindow, GA_PARENT, GWL_STYLE, GetAncestor, GetParent,
+    GetWindowLongPtrW, GetWindowRect, HWND_MESSAGE, PostMessageW, SWP_NOACTIVATE, SWP_NOZORDER,
+    SendMessageW, SetWindowPos, SetWindowTextW, WINDOW_EX_STYLE, WINDOW_STYLE, WM_APP, WM_COMMAND,
+    WM_CTLCOLORBTN, WM_CTLCOLORSTATIC, WM_PAINT, WM_SETFONT, WM_SIZE, WS_CHILD, WS_CLIPCHILDREN,
+    WS_EX_CONTROLPARENT, WS_TABSTOP, WS_VISIBLE,
 };
 use windows::core::{HSTRING, PCWSTR, w};
 
@@ -78,41 +76,6 @@ fn child(
     .map_err(failed)
 }
 
-/// While it lives, Windows makes the buttons of today. Without it, or a manifest of the
-/// application, they are those of Windows 95.
-struct Styles(HANDLE, usize);
-
-impl Styles {
-    fn activate() -> Option<Styles> {
-        // SAFETY: `context` names a manifest that has been in this library since Windows XP,
-        // and the calls get what the ones before them have returned.
-        unsafe {
-            let context = ACTCTXW {
-                cbSize: size_of::<ACTCTXW>() as u32,
-                // ACTCTX_FLAG_HMODULE_VALID and ACTCTX_FLAG_RESOURCE_NAME_VALID.
-                dwFlags: 0x80 | 0x08,
-                hModule: LoadLibraryW(w!("shell32.dll")).ok()?,
-                lpResourceName: PCWSTR(std::ptr::without_provenance(124)),
-                ..Default::default()
-            };
-            let context = CreateActCtxW(&context).ok()?;
-            let mut cookie = 0;
-            let is_active = ActivateActCtx(Some(context), &mut cookie).is_ok();
-            is_active.then_some(Styles(context, cookie))
-        }
-    }
-}
-
-impl Drop for Styles {
-    fn drop(&mut self) {
-        // SAFETY: undoes what `activate` has done, on the same thread.
-        unsafe {
-            let _ = DeactivateActCtx(0, self.1);
-            ReleaseActCtx(self.0);
-        }
-    }
-}
-
 /// Pixels for each logical one.
 fn scale(window: HWND) -> f64 {
     // SAFETY: takes any handle, and returns 0 for one that is gone.
@@ -154,7 +117,6 @@ impl View {
                 step: OnceCell::new(),
             }),
         };
-        let _styles = Styles::activate();
         let plain = WINDOW_EX_STYLE::default();
         let centered = WINDOW_STYLE(SS_CENTER.0 | SS_CENTERIMAGE.0);
         view.own.parts.set([
@@ -236,6 +198,25 @@ fn send(window: HWND, message: u32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
     unsafe { SendMessageW(window, message, Some(wparam), Some(lparam)) }
 }
 
+/// Whether the windows around this one are enabled. Who disables a node of Nativane disables
+/// the window around the widget, of which Windows tells nobody in it.
+fn is_enabled(window: HWND) -> bool {
+    let around = |window: &HWND| {
+        // SAFETY: takes a handle, valid or not.
+        Some(unsafe { GetAncestor(*window, GA_PARENT) })
+    };
+    // Up to the window of the application, which is disabled while a Dialog is over it: that
+    // greys nothing.
+    let is_child = |window: &HWND| {
+        // SAFETY: takes a handle, valid or not. One that is none has no style.
+        let style = unsafe { GetWindowLongPtrW(*window, GWL_STYLE) };
+        style as u32 & WS_CHILD.0 != 0
+    };
+    let mut all = std::iter::successors(around(&window), around).take_while(is_child);
+    // SAFETY: takes a handle, valid or not.
+    all.all(|window| unsafe { IsWindowEnabled(window) }.as_bool())
+}
+
 /// What Windows and the buttons tell the window around them.
 unsafe extern "system" fn procedure(
     window: HWND,
@@ -280,6 +261,17 @@ unsafe extern "system" fn procedure(
             }
             LRESULT(0)
         }
+        // A NativeHost that is disabled has this window painted anew, and nothing more: the
+        // buttons and the text look disabled only once they are themselves.
+        WM_PAINT => {
+            let is_enabled = is_enabled(window);
+            for part in own.parts.get() {
+                // SAFETY: takes a handle, valid or not.
+                let _ = unsafe { EnableWindow(part, is_enabled) };
+            }
+            // SAFETY: passes on what it was called with.
+            unsafe { DefSubclassProc(window, message, wparam, lparam) }
+        }
         // The font of Nativane, for all of them.
         WM_SETFONT => {
             for part in own.parts.get() {
@@ -306,7 +298,10 @@ unsafe extern "system" fn procedure(
 mod tests {
     use std::cell::RefCell;
 
-    use windows::Win32::UI::WindowsAndMessaging::{DispatchMessageW, MSG, PM_REMOVE, PeekMessageW};
+    use windows::Win32::UI::Input::KeyboardAndMouse::{EnableWindow, IsWindowEnabled};
+    use windows::Win32::UI::WindowsAndMessaging::{
+        DispatchMessageW, MSG, PM_REMOVE, PeekMessageW, SetParent, WM_PAINT,
+    };
 
     use super::*;
     use crate::library::Stepper as _;
@@ -349,6 +344,35 @@ mod tests {
     }
 
     #[test]
+    fn the_controls_follow_what_is_disabled_around_them() -> Result<(), Error> {
+        let view = View::new()?;
+        // As the window around the widget that a NativeHost has.
+        let around = child(
+            HWND_MESSAGE,
+            w!("STATIC"),
+            w!(""),
+            WINDOW_STYLE::default(),
+            WINDOW_EX_STYLE::default(),
+        )?;
+        // SAFETY: both windows were just made.
+        unsafe { SetParent(view.all, Some(around)) }.map_err(failed)?;
+        for is_enabled in [false, true] {
+            // SAFETY: takes a handle.
+            let _ = unsafe { EnableWindow(around, is_enabled) };
+            // What Nativane then has Windows do.
+            send(view.all, WM_PAINT, WPARAM(0), LPARAM(0));
+            for part in view.own.parts.get() {
+                // SAFETY: takes a handle.
+                let follows = unsafe { IsWindowEnabled(part) };
+                assert_eq!(follows.as_bool(), is_enabled);
+            }
+        }
+        drop(view);
+        // SAFETY: made above, and destroyed once.
+        unsafe { DestroyWindow(around) }.map_err(failed)
+    }
+
+    #[test]
     fn only_the_two_buttons_change_the_number() -> Result<(), Error> {
         let view = View::new()?;
         let steps: Rc<RefCell<Vec<f64>>> = Rc::default();
@@ -362,20 +386,6 @@ mod tests {
         view.click(1);
         view.click(0);
         assert_eq!(steps.take(), [1.0, -1.0]);
-        Ok(())
-    }
-
-    #[test]
-    fn the_buttons_are_those_of_today() -> Result<(), Error> {
-        let view = View::new()?;
-        // BCM_GETIDEALSIZE, which those of Windows 95 do not know.
-        let mut size = [0_i32; 2];
-        let place = LPARAM((&raw mut size) as isize);
-        let button = view.own.parts.get()[0];
-        // SAFETY: the message writes two numbers to `size`, which lives until it returns.
-        let is_known = unsafe { SendMessageW(button, 0x1601, None, Some(place)) };
-        assert_eq!(is_known.0, 1);
-        assert!(size[0] > 20 && size[1] > 10, "{size:?}");
         Ok(())
     }
 }

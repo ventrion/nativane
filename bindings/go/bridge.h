@@ -159,6 +159,8 @@ uintptr_t nativane_go_current(void);
 uintptr_t nativane_go_set_current(uintptr_t app);
 /* Whether a callback runs on this thread. */
 int32_t nativane_go_is_in_callback(void);
+// A number of the calling thread, which no other one has while it lives.
+uintptr_t nativane_go_thread(void);
 /* Notes that this is the thread of the function main, and tells it later. */
 void nativane_go_note_main_thread(void);
 int32_t nativane_go_is_main_thread(void);

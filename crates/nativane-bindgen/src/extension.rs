@@ -153,6 +153,13 @@ impl ExtensionKind {
         self.internal.iter().any(|one| one == name)
     }
 
+    /// Whether the package answers this event at once. One that names a property waits for
+    /// its turn, also if it is internal.
+    pub fn is_heard(&self, event: &KindEvent) -> bool {
+        let payload = event.payload.as_ref();
+        self.is_internal(&event.name) && payload.is_none_or(|one| one.property.is_none())
+    }
+
     /// Whether an event tells of the changes of this property.
     pub(crate) fn tells_of(&self, property: &str) -> bool {
         let mut payloads = self.events.iter().filter_map(|e| e.payload.as_ref());

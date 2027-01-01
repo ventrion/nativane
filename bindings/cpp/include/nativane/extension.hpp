@@ -34,18 +34,20 @@
 //         }
 //     };
 //
-// `on` is for an event, `call` for a call, and `value`, `edits` and `parts` in the
+// `on` is for an event, `hear` for one that only the package hears, `call` for a call, and `value`, `edits` and `parts` in the
 // constructor are for what agents do and for events that tell of a property.
 #ifndef NATIVANE_EXTENSION_HPP
 #define NATIVANE_EXTENSION_HPP
 
 #include <algorithm>
+#include <array>
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
 #include <functional>
 #include <memory>
+#include <optional>
 #include <string>
 #include <type_traits>
 #include <utility>
@@ -206,6 +208,29 @@ struct handler_with final : handler_base<T> {
     kept<F> handler;
 };
 
+/// The function of an internal event. It only computes, and the library of the extension
+/// has called it, not that of Nativane, which so has no part in what it throws.
+template <class T, class F>
+struct computing_with final : handler_base<T> {
+    computing_with(nva_app in, const call& given, F with)
+        : app(in), handler{given, std::move(with)}
+    {
+    }
+    void run([[maybe_unused]] const T& value) noexcept override
+    {
+        const computing now(app);
+        attempt(app, handler.from, [&] {
+            if constexpr (std::is_same_v<T, nothing>)
+                handler.function();
+            else
+                handler.function(value);
+        });
+    }
+    const call& from() const noexcept override { return handler.from; }
+    const nva_app app;
+    kept<F> handler;
+};
+
 /// Has a function run in the next turn and then whenever a signal changes. 0 if that
 /// fails, which is reported.
 template <class F>
@@ -217,6 +242,48 @@ nva_effect make_effect(nva_node node, nva_signal signal, const call& from, F run
         report(nva_last_error(), from);
     return made;
 }
+
+/// The instances whose nodes have ended within an internal event.
+inline thread_local std::vector<std::shared_ptr<const void>> ended_instances;
+/// Whether one of them waits for a turn to be found for its end.
+inline thread_local bool is_ending_later = false;
+
+/// Frees these instances. Nobody looks at the list while their libraries end them.
+inline void free_ended_instances() noexcept
+{
+    const auto all = std::exchange(ended_instances, {});
+}
+
+/// The same with a turn, or if that never comes, with the end of the application.
+inline void release_ended_instances(void*) noexcept
+{
+    // At once if the application has ended, which is too early. Then the next extension
+    // that is made on this thread frees them, or the end of the thread.
+    if (!is_ending_later)
+        free_ended_instances();
+}
+
+/// Keeps an instance while the library has called an internal event, whatever ends its node
+/// meanwhile: the library goes on with it after that.
+struct kept_instance {
+    kept_instance(nva_app in, std::shared_ptr<const void> one) : app(in), held(std::move(one)) {}
+    kept_instance(const kept_instance&) = delete;
+    kept_instance& operator=(const kept_instance&) = delete;
+    /// The function returns to the library next, so the instance is freed later, if this is
+    /// the last one that has it.
+    ~kept_instance()
+    {
+        if (held.use_count() != 1)
+            return;
+        ended_instances.push_back(std::move(held));
+        is_ending_later = true;
+        nva_app_post(app, [](void*) {}, nullptr, &release_ended_instances);
+        is_ending_later = false;
+    }
+
+    const nva_app app;
+    std::shared_ptr<const void> held;
+};
 
 /// An instance of the library, with what the binding keeps for it. An effect of the node
 /// owns it.
@@ -367,36 +434,65 @@ struct instance_of : std::enable_shared_from_this<instance_of<Library>> {
         std::shared_ptr<handler_base<T>> handler{};
     };
 
+    /// An internal event, whose function runs at once, within the library.
+    template <class T>
+    struct hearing final : slot_base {
+        using slot_base::slot_base;
+
+        void post(T value)
+        {
+            std::shared_ptr<instance_of> held = owner->weak_from_this().lock();
+            // Never within itself, whatever the library does.
+            if (held == nullptr || held->has_ended || is_running)
+                return;
+            // Read before: the arguments of a call are made in no set order.
+            const nva_app its_app = held->app;
+            // Until everything else here is done.
+            const kept_instance kept(its_app, std::move(held));
+            // Kept while it runs, as it may set another one.
+            const std::shared_ptr<handler_base<T>> now = handler;
+            if (now == nullptr)
+                return;
+            is_running = true;
+            now->run(value);
+            is_running = false;
+        }
+
+        instance_of* owner = nullptr;
+        std::shared_ptr<handler_base<T>> handler{};
+        bool is_running = false;
+    };
+
     /// The slot of an event. If it is new, the library is given a function for it. Null if
     /// it takes none, which is reported.
-    template <class T, class Tell>
-    slot<T>* slot_for(const char* method, Tell tell, const call& of)
+    template <class T, class Slot = slot<T>, class Tell>
+    Slot* slot_for(const char* method, Tell tell, const call& of)
     {
         for (const auto& one : slots)
             if (std::strcmp(one->name, method) == 0)
-                return static_cast<slot<T>*>(one.get());
-        auto made = std::make_unique<slot<T>>(method);
+                return static_cast<Slot*>(one.get());
+        auto made = std::make_unique<Slot>(method);
         made->owner = this;
         typename foreign<T>::told function;
         if constexpr (std::is_same_v<T, nothing>)
-            function = [](void* to) { static_cast<slot<T>*>(to)->post({}); };
+            function = [](void* to) { static_cast<Slot*>(to)->post({}); };
         else if constexpr (std::is_same_v<T, std::string>)
             function = [](void* to, const char* text, std::size_t size) {
-                static_cast<slot<T>*>(to)->post(std::string(text, size));
+                static_cast<Slot*>(to)->post(std::string(text, size));
             };
         else if constexpr (std::is_same_v<T, bool>)
             function = [](void* to, std::int32_t value) {
-                static_cast<slot<T>*>(to)->post(value != 0);
+                static_cast<Slot*>(to)->post(value != 0);
             };
         else if constexpr (std::is_enum_v<T>)
             function = [](void* to, std::int32_t value) {
-                static_cast<slot<T>*>(to)->post(static_cast<T>(value));
+                static_cast<Slot*>(to)->post(static_cast<T>(value));
             };
         else
-            function = [](void* to, T value) { static_cast<slot<T>*>(to)->post(value); };
+            function = [](void* to, T value) { static_cast<Slot*>(to)->post(value); };
         // Before the call, as the library keeps the address.
         slots.push_back(std::move(made));
-        slot<T>* const added = static_cast<slot<T>*>(slots.back().get());
+        Slot* const added = static_cast<Slot*>(slots.back().get());
         if (succeeds(tell(widget, function, added), of))
             return added;
         slots.pop_back();
@@ -417,6 +513,71 @@ struct instance_of : std::enable_shared_from_this<instance_of<Library>> {
 };
 
 } // namespace detail
+
+/// A function of the application that computes something from the value of a signal, such as
+/// a drawing, at times that the extension chooses.
+///
+/// What holds for `signal::map` holds for it: it is an error if it reads another state or
+/// signal, at the place that is given here, or sets a state.
+template <class T>
+class computed {
+public:
+    /// One that errors know as this method of `type`, called by the application at `where`.
+    computed(const char* type, const char* method, signal<T> of, std::source_location where)
+        : from_{type, method, where}, signal_(std::move(of)), inputs_{signal_.handle(), 0}
+    {
+    }
+    computed(const computed&) = delete;
+    computed& operator=(const computed&) = delete;
+
+    /// Whether the signal has another value than when this was run last, or it never was.
+    bool is_outdated() const
+    {
+        const std::shared_ptr<const T> now = present();
+        return now != nullptr && now != seen_;
+    }
+
+    /// Runs `compute` with the present value. Whether it has come to its end: it does not
+    /// without a value, as the signal could not be computed, nor if it throws, which is
+    /// reported.
+    template <class F>
+    bool run(F&& compute)
+    {
+        // Kept, as the function may do anything.
+        const std::shared_ptr<const T> value = seen_ = present();
+        if (value == nullptr)
+            return false;
+        const nva_app app = signal_.handle_->app;
+        const detail::computing now(app);
+        return detail::attempt(app, from_, [&] {
+            const detail::computes_signal follows(app, from_, inputs_, is_told_);
+            compute(*value);
+        });
+    }
+
+    /// Reports what is wrong with a method that the function has called, at its place.
+    void complain(const char* type, const char* method, std::source_location where,
+        const std::string& why) const
+    {
+        detail::complain(signal_.handle_->app, {type, method, where}, why.c_str());
+    }
+
+private:
+    std::shared_ptr<const T> present() const
+    {
+        // One that depends on a state that has just been set is computed now. What is wrong
+        // with that is told by the library.
+        if (inputs_[0] != 0 && nva_signal_refresh(inputs_[0]) < 0)
+            detail::this_thread.told = nullptr;
+        return signal_.handle_->value->value;
+    }
+
+    const detail::call from_;
+    const signal<T> signal_;
+    const nva_signal inputs_[2];
+    std::shared_ptr<const T> seen_{};
+    bool is_told_ = false;
+};
 
 /// The base of the handle `Self` of an extension, whose functions are in `Library`. `Self`
 /// has `kind_name`, its spelling in errors, and `described_name`, that of the description,
@@ -545,6 +706,37 @@ protected:
         return self();
     }
 
+    /// Sets the function for an event that only the package of the extension hears, such as
+    /// that for the next picture. It runs at once, within the library, which
+    /// waits for it, so the function may call the library again. It only computes: what it
+    /// sets is an error, and its errors are told of in the next turn. If the node ends within
+    /// it, the instance is freed after it has returned to the library.
+    template <class T, class F, class Tell>
+    const Self& hear(const char* method, F&& handler, Tell tell, where_t where) const
+    {
+        const detail::call from{Self::kind_name, method, where};
+        if (const auto held = reach(from); held != nullptr) {
+            using hearing = typename keeps::template hearing<T>;
+            using function = detail::computing_with<T, std::decay_t<F>>;
+            auto now = std::make_shared<function>(held->app, from, std::forward<F>(handler));
+            if (auto* const slot = held->template slot_for<T, hearing>(method, tell, from))
+                slot->handler = std::move(now);
+        }
+        return self();
+    }
+
+    /// The width and the height that the layout of Nativane has given the node, or 0 before
+    /// that. None if the node has ended.
+    std::optional<std::array<double, 2>> given_size() const
+    {
+        std::array<double, 2> size{};
+        if (nva_node_computed_size(this->handle(), &size[0], &size[1]) >= 0)
+            return size;
+        // It is no error to ask.
+        detail::this_thread.told = nullptr;
+        return std::nullopt;
+    }
+
     /// Calls the library at once.
     template <class... Arguments>
     const Self& call(const char* method, std::int32_t (*function)(instance*, Arguments...),
@@ -609,6 +801,8 @@ private:
     static bool fill(
         nva_app app, nva_node node, const detail::call& from, std::weak_ptr<keeps>& known)
     {
+        // Those that no application is left for.
+        detail::free_ended_instances();
         const std::uint32_t version = Library::version(), needs = Library::needs;
         const std::uint32_t major = needs >> 16;
         // Before 1.0 nothing is promised, as in the C ABI.

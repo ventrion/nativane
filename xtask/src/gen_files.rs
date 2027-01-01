@@ -109,7 +109,7 @@ pub fn run(root: &Path, check: bool) -> Result<Vec<String>, Box<dyn Error>> {
     ];
     let read = |path: &str| fs::read_to_string(root.join(path));
     let skill = reference::generate(&spec, &read)?;
-    let extensions = reference::generate_extensions(&spec, &read)?;
+    let pages = reference::generate_pages(&spec, &read)?;
     let file = |path| read(path).map_err(|e| format!("{path}: {e}"));
     let readme = notes::readme(&file(README)?, &file(notes::STATE)?)
         .map_err(|e| format!("{README}: {e}"))?;
@@ -117,7 +117,7 @@ pub fn run(root: &Path, check: bool) -> Result<Vec<String>, Box<dyn Error>> {
     let outputs: Vec<(String, String)> = outputs
         .into_iter()
         .chain(skill)
-        .chain([extensions])
+        .chain(pages)
         .chain([(README, readme)])
         .map(|(path, content)| (path.to_owned(), content))
         .collect();
@@ -205,9 +205,9 @@ fn guides(
         guides::check_links(&path, &content, &read, &exists)?;
         filled.push((path, content));
     }
-    // The page for whoever writes an extension is no guide, but its links are looked at too.
-    let (_, page) = reference::EXTENSIONS;
-    if let Some((_, content)) = generated.iter().find(|(path, _)| path == page) {
+    // These pages are no guides, but their links are looked at too.
+    let is_page = |path: &str| reference::PAGES.iter().any(|(_, page)| *page == path);
+    for (page, content) in generated.iter().filter(|(path, _)| is_page(path)) {
         let exists = |target: &str| {
             generated.iter().any(|(name, _)| name == target) || root.join(target).exists()
         };
@@ -233,7 +233,7 @@ fn guides(
 mod tests {
     use super::*;
 
-    const ALL: [&str; 40] = [
+    const ALL: [&str; 41] = [
         CORE,
         RUST,
         FFI,
@@ -260,6 +260,7 @@ mod tests {
         "skills/nativane/reference/python.md",
         "skills/nativane/reference/go.md",
         "docs/extensions.md",
+        "extensions/canvas/skills/nativane-canvas/making.md",
         README,
         "skills/nativane/reference/own-control-rust.md",
         "skills/nativane/reference/own-control-cpp.md",
@@ -344,11 +345,12 @@ mod tests {
             let text = fs::read_to_string(repository.join(&guide)).unwrap();
             linked(guides::GUIDES, &text);
         }
-        let (template, page) = reference::EXTENSIONS;
-        copy(template);
-        let text = fs::read_to_string(repository.join(template)).unwrap();
-        reference::sources(&text).for_each(copy);
-        linked(Path::new(page).parent().unwrap().to_str().unwrap(), &text);
+        for (template, page) in reference::PAGES {
+            copy(template);
+            let text = fs::read_to_string(repository.join(template)).unwrap();
+            reference::sources(&text).for_each(copy);
+            linked(Path::new(page).parent().unwrap().to_str().unwrap(), &text);
+        }
         let (begin, end) = notes::README_MARKS;
         fs::write(root.path().join(README), format!("{begin}\n{end}\n")).unwrap();
         root

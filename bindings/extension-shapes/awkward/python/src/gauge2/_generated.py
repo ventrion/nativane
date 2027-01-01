@@ -267,11 +267,11 @@ class InnerPictureDrawing(_Drawing):
         ``a_very_long_name_of_a_point``: A plain word. As x and y.
         """
         text_ = text.encode()
-        self._numbers.extend((7, len(numbers)))
+        self._numbers.fromlist([7, len(numbers)])
         for x_, y_ in numbers:
-            self._numbers.extend((x_, y_))
-        self._numbers.extend(
-            (len(text_), code.value, reader, *a_very_long_name_of_a_frame, *a_very_long_name_of_a_color, *a_very_long_name_of_a_point)
+            self._numbers.fromlist([x_, y_])
+        self._numbers.fromlist(
+            [len(text_), code.value, reader, *a_very_long_name_of_a_frame, *a_very_long_name_of_a_color, *a_very_long_name_of_a_point]
         )
         self._text += text_
         return self
@@ -282,13 +282,13 @@ class InnerPictureDrawing(_Drawing):
         ``text``: A plain word.
         """
         text_ = text.encode()
-        self._numbers.extend((2147483647, len(text_)))
+        self._numbers.fromlist([2147483647, len(text_)])
         self._text += text_
         return self
 
     def nothing_at_all(self) -> Self:
         """A plain word."""
-        self._numbers.extend((9,))
+        self._numbers.fromlist([9])
         return self
 
 
@@ -314,7 +314,7 @@ class InnerPicture(Extension):
 
     def on_drawing_wanted_(self, handler: Callable[[], object]) -> Self:
         """Only for code by hand */"""
-        return self._on("on_drawing_wanted", None, handler)
+        return self._hear("on_drawing_wanted", None, handler)
 
     def size_of_text_(self, of: builtins.str) -> tuple[builtins.float, builtins.bool]:
         """Only for code by hand \\
@@ -359,7 +359,7 @@ class HalfSeenDrawing(_Drawing):
         ``text``: A plain word.
         """
         text_ = text.encode()
-        self._numbers.extend((2147483647, len(text_)))
+        self._numbers.fromlist([2147483647, len(text_)])
         self._text += text_
         return self
 

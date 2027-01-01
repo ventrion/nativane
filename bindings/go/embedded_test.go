@@ -10,6 +10,7 @@ import (
 
 	nativane "github.com/ventrion/nativane/bindings/go"
 	"github.com/ventrion/nativane/bindings/go/internal/embedtest"
+	"github.com/ventrion/nativane/bindings/go/internal/extensiontest"
 	"github.com/ventrion/nativane/bindings/go/internal/testsupport"
 )
 
@@ -200,6 +201,40 @@ func TestEmbeddedPanicOfAHandler(t *testing.T) {
 		p.act = nil
 		p.click(t)
 		check(t, running.IsRunning() && p.closed == 0)
+	})
+}
+
+// Such as a program of which a drawing quits: the event comes outside every turn, so the
+// application ends within it, and no turn is left that could free the instance.
+func TestEmbeddedAnInstanceWhoseInternalEventEndsTheApplicationIsFreed(t *testing.T) {
+	embedded(t, func() {
+		around := embedtest.New()
+		defer around.End()
+		// Starts an application with one instance.
+		start := func(ends bool) *nativane.Running {
+			var running *nativane.Running
+			running, err := nativane.NewApp("org.example.Page").Start(func(ui nativane.UI) error {
+				number := extensiontest.NewStepper(ui)
+				ui.Window().Child(number)
+				if ends {
+					number.OnAsk(func() { running.Quit() })
+				}
+				return nil
+			})
+			if err != nil {
+				panic(err)
+			}
+			return running
+		}
+		first := start(true)
+		extensiontest.Ask()
+		check(t, !first.IsRunning())
+		// The next extension that is made frees it.
+		second := start(false)
+		check(t, extensiontest.Count() == 1, extensiontest.Count())
+		second.Quit()
+		check(t, extensiontest.Count() == 0 && extensiontest.FreedWithin() == 0,
+			extensiontest.Count(), extensiontest.FreedWithin())
 	})
 }
 

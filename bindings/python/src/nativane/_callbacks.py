@@ -11,7 +11,8 @@ task runs what waits. Each call of a function of Python from the library has to 
 the GIL back, which takes up to 5 ms next to a thread that computes, so with a task
 each an application would get few of them done. The library cannot see into this one
 task, so its two rules for posted work are here as well: a turn has 8 ms for it, and
-none of it runs after `quit`.
+none of it runs after `quit`. Nor does the library bring the signals up to date between
+two that the one task runs, so it ends after one that needs that before what follows.
 
 The library gets no release function for this task, as it would call that on
 whatever thread has posted one that it refuses. If this is a daemon thread and the
@@ -111,7 +112,15 @@ class Queue:
     be added to on every thread; the deque needs no lock for that, so a `__del__` may
     do it at any moment."""
 
-    __slots__ = ("_asked", "_is_closed", "_is_quitting", "_waiting", "app", "due")
+    __slots__ = (
+        "_asked",
+        "_is_closed",
+        "_is_quitting",
+        "_must_settle",
+        "_waiting",
+        "app",
+        "due",
+    )
 
     def __init__(self) -> None:
         # The application, 0 until the library has made it.
@@ -125,6 +134,8 @@ class Queue:
         self.due = 0
         self._is_closed = False
         self._is_quitting = False
+        # What has just run needs the library's turn before what waits may run.
+        self._must_settle = False
         _queues.add(self)
 
     def __len__(self) -> int:
@@ -151,19 +162,27 @@ class Queue:
         """The application has been told to quit: what waits does not run any more."""
         self._is_quitting = True
 
+    def settle_first(self) -> None:
+        """What waits is not run until the library has settled all that the task
+        that runs now has caused."""
+        self._must_settle = True
+
     def run(self) -> None:
-        """Runs what is waiting now, for as long as a turn has time for it. The rest
-        and what comes meanwhile have the next turn."""
+        """Runs what is waiting now, for as long as a turn has time for it and no
+        task has to be settled. The rest and what comes meanwhile have the next
+        turn."""
         with _lock:
             self._asked, self.due = None, 0
         end = time.perf_counter() + _BUDGET
+        # A task outside of a run may have said so.
+        self._must_settle = False
         try:
             for _ in range(len(self._waiting)):
                 # A forked process has another queue, which is empty.
                 if self._is_quitting or not self._waiting:
                     break
                 self._waiting.popleft().run()
-                if time.perf_counter() >= end:
+                if self._must_settle or time.perf_counter() >= end:
                     break
         finally:
             # Also if a handler for a signal has raised. What was posted meanwhile

@@ -11,7 +11,11 @@ int32_t nativane_extension_test_no_screen(uint64_t node, void *widget) { return 
 */
 import "C"
 
-import "unsafe"
+import (
+	"unsafe"
+
+	nativane "github.com/ventrion/nativane/bindings/go"
+)
 
 // What the library has for tests, nativane_extension_test_test_*.
 
@@ -80,3 +84,36 @@ func ShowSomething(isThere bool) { C.nativane_extension_test_test_show_something
 
 // NoScreen shows a widget in a host as if there were no screen.
 var NoScreen = unsafe.Pointer(C.nativane_extension_test_no_screen)
+
+// OnAsk hears an internal event, as a package hears one of its extension.
+func (s Stepper) OnAsk(function func()) Stepper {
+	return nativane.ExtensionHearEvent(s, "test_on_ask", function, func(tell, data unsafe.Pointer) int32 {
+		return int32(C.nativane_extension_test_stepper_test_on_ask(s.of,
+			C.nativane_extension_test_fn(tell), data))
+	})
+}
+
+// OnLevel hears an internal event with a value.
+func (s Stepper) OnLevel(function func(float64)) Stepper {
+	return nativane.ExtensionHear(s, "test_on_level", function, func(tell, data unsafe.Pointer) int32 {
+		return int32(C.nativane_extension_test_stepper_test_on_level(s.of,
+			C.nativane_extension_test_f64_fn(tell), data))
+	})
+}
+
+// Level has the last instance tell that event.
+func Level(level float64) { C.nativane_extension_test_test_level(C.double(level)) }
+
+// Ask has the last instance tell that event, and AskOf this one.
+func Ask() { C.nativane_extension_test_test_ask() }
+
+// AskOf is a call of the library within which the event comes.
+func AskOf(s Stepper) {
+	nativane.ExtensionCall(s, "test_ask_of", func() int32 {
+		return int32(C.nativane_extension_test_stepper_test_ask_of(s.of))
+	})
+}
+
+// FreedWithin is 1 if an instance was freed within that event, 0 if one was freed
+// outside of it, and -1 if none was since the last one.
+func FreedWithin() int { return int(C.nativane_extension_test_test_freed_within()) }

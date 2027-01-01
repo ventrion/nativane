@@ -949,6 +949,7 @@ class _Reading:
             # The row is about to go, and keeps what it had.
             return 0
         self.cell.value = self._items.records[place]
+        self.cell.version += 1
         return 1
 
 

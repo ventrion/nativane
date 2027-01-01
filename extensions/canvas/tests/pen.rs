@@ -4,6 +4,7 @@
 #![allow(clippy::unwrap_used)]
 
 use std::cell::{Cell, RefCell};
+use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::rc::Rc;
 
 use nativane::headless::Headless;
@@ -372,4 +373,97 @@ fn a_drawing_that_destroys_its_canvas_is_an_error_at_the_line_of_the_application
     state.set(2);
     running.turn();
     assert_eq!(running.errors(), [""; 0]);
+}
+
+#[derive(Clone, Copy, Debug)]
+enum Step {
+    Wrong,
+    OtherWrong,
+    End,
+    Panic,
+}
+
+#[derive(Clone, Copy)]
+enum Told {
+    /// The wrong call of [`Step::Wrong`].
+    Wrong,
+    /// That the drawing has destroyed its canvas.
+    End,
+    Nothing,
+}
+
+/// The same table as in the tests of the other languages. A panic in Rust is not told as an
+/// error: it goes on.
+#[test]
+fn a_drawing_tells_the_first_error_only() {
+    use Step::{End, OtherWrong, Panic, Wrong};
+    let cases: [(&[Step], Told); 10] = [
+        (&[Wrong], Told::Wrong),
+        (&[Wrong, OtherWrong], Told::Wrong),
+        (&[Wrong, End], Told::Wrong),
+        (&[End, Wrong], Told::Wrong),
+        (&[Wrong, Panic], Told::Wrong),
+        (&[Wrong, End, Panic], Told::Wrong),
+        (&[End, Wrong, Panic], Told::Wrong),
+        (&[End], Told::End),
+        (&[End, Panic], Told::Nothing),
+        (&[Panic], Told::Nothing),
+    ];
+    for (steps, told) in cases {
+        let (mut made, wrong_at) = (0, Rc::new(Cell::new(0)));
+        let (running, (state, new, good)) = start(|ui| {
+            let state = ui.state(0);
+            let own: Rc<Cell<Option<Canvas>>> = Rc::default();
+            let (mine, at) = (Rc::clone(&own), Rc::clone(&wrong_at));
+            made = line!() + 1;
+            let new = canvas(ui, state, move |pen, state| {
+                pen.part(&state.to_string(), "", Rect::default());
+                if *state != 1 {
+                    return;
+                }
+                for step in steps {
+                    match step {
+                        Wrong => {
+                            at.set(line!() + 1);
+                            pen.text_size(-1.0);
+                        }
+                        OtherWrong => pen.fill(Color::Text).circle(0.0, 0.0, f64::NAN),
+                        End => mine.take().unwrap().destroy(),
+                        Panic => panic!("as the test wants it"),
+                    }
+                }
+            });
+            own.set(Some(new));
+            // One that draws well whatever became of the other one.
+            let good = canvas(ui, state, |pen, state| {
+                pen.part(&state.to_string(), "", Rect::default());
+            });
+            ui.window().child(new);
+            ui.window().child(good);
+            (state, new, good)
+        });
+        state.set(1);
+        let outcome = catch_unwind(AssertUnwindSafe(|| running.turn()));
+        let panics = steps.iter().any(|step| matches!(step, Panic));
+        assert_eq!(outcome.is_err(), panics, "{steps:?}");
+        running.turn();
+        let expected = match told {
+            Told::Wrong => vec![format!(
+                "{} Pen.text_size: a font cannot have the size -1",
+                wrong_at.get()
+            )],
+            Told::End => vec![format!(
+                "{made} Canvas.draw: the drawing has destroyed its canvas"
+            )],
+            Told::Nothing => Vec::new(),
+        };
+        assert_eq!(running.errors(), expected, "{steps:?}");
+        state.set(2);
+        running.turn();
+        assert_eq!(running.errors(), [""; 0], "{steps:?}");
+        assert_eq!(names(&running.parts(good)), [("2", 0.0)], "{steps:?}");
+        if !steps.iter().any(|step| matches!(step, End)) {
+            assert_eq!(names(&running.parts(new)), [("2", 0.0)], "{steps:?}");
+        }
+    }
 }

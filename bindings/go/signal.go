@@ -46,6 +46,9 @@ const nilSignal = "the signal is nil"
 type cell[T any] struct {
 	value   T
 	isThere bool
+	// How often the value has been another one, for what has to know whether it has
+	// seen the present one.
+	version uint64
 }
 
 type signal[T any] struct {
@@ -218,6 +221,7 @@ func (s *State[T]) store(value T, method string) {
 	// Nothing runs inside this call, so the value may be stored after it.
 	if s.signal.app.check(C.nativane_go_source_changed(s.signal.id), "State", method) {
 		s.signal.cell.value = value
+		s.signal.cell.version++
 	}
 }
 
@@ -329,6 +333,7 @@ func deriveComparing[T any](app *application, from call, inputs [2]C.nva_signal,
 		if !next.isThere || output.isThere && isSame(output.value, next.value) {
 			return false
 		}
+		next.version = output.version + 1
 		*output = next
 		return true
 	}

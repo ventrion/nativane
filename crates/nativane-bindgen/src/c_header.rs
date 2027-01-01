@@ -362,6 +362,7 @@ fn declaration(ty: &CType, name: &str) -> String {
         CType::Lengths => format!("const size_t *{name}"),
         CType::Places => format!("int64_t *{name}"),
         CType::Number => format!("int32_t *{name}"),
+        CType::Length => format!("double *{name}"),
         CType::Code(code) => format!("nva_{code} {name}"),
         _ => format!("{} {name}", type_name(ty)),
     }
@@ -378,7 +379,7 @@ fn type_name(ty: &CType) -> &'static str {
         CType::Effect => "nva_effect",
         CType::Value => "nva_value",
         CType::Bool => "nva_bool",
-        CType::F64 => "double",
+        CType::F64 | CType::Length => "double",
         CType::I32 | CType::Code(_) | CType::Number => "int32_t",
         CType::U32 => "uint32_t",
         CType::Size | CType::Lengths => "size_t",

@@ -2,7 +2,7 @@
 
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
-use std::panic::Location;
+use std::panic::{AssertUnwindSafe, Location, catch_unwind, resume_unwind};
 use std::rc::Rc;
 
 use nativane::extension::{Computed, report};
@@ -84,24 +84,37 @@ impl<T: 'static, F: FnMut(&mut Pen, &T)> Picture<T, F> {
         (pen.width, pen.height) = (width, height);
         pen.text_size.set(0.0);
         pen.drawing.take();
+        pen.wrong.take();
         pen.glides.get_mut().begin(time, is_animated);
-        value.run(|value| draw(pen, value));
+        // A panic goes on, but the drawing is brought to its end first.
+        let outcome = catch_unwind(AssertUnwindSafe(|| value.run(|value| draw(pen, value))));
+        // Only the first error is told, and that of the pen was before every other one.
+        let wrong = pen.wrong.take();
         if !pen.has_canvas() {
-            let why = "the drawing has destroyed its canvas";
-            report(pen.ui, "Canvas", "draw", pen.made, why);
-            return;
+            if let Some((method, location, why)) = wrong {
+                report(pen.ui, "Pen", method, location, why);
+            } else if outcome.is_ok() {
+                let why = "the drawing has destroyed its canvas";
+                report(pen.ui, "Canvas", "draw", pen.made, why);
+            }
+        } else {
+            pen.glides.get_mut().end();
+            if outcome.is_ok() && wrong.is_none() {
+                pen.node.draw(pen.drawing.get_mut());
+                if pen.glides.get_mut().is_moving {
+                    pen.node.animate();
+                }
+            } else {
+                // The drawing before stays, until there is another reason to draw.
+                pen.glides.get_mut().is_moving = false;
+                pen.node.tried(width, height);
+                if let Some((method, location, why)) = wrong {
+                    report(pen.ui, "Pen", method, location, why);
+                }
+            }
         }
-        pen.glides.get_mut().end();
-        if let Some((method, location, why)) = pen.wrong.take() {
-            // The drawing before stays, until there is another reason to draw.
-            pen.glides.get_mut().is_moving = false;
-            pen.node.tried(width, height);
-            report(pen.ui, "Pen", method, location, why);
-            return;
-        }
-        pen.node.draw(pen.drawing.get_mut());
-        if pen.glides.get_mut().is_moving {
-            pen.node.animate();
+        if let Err(panic) = outcome {
+            resume_unwind(panic);
         }
     }
 }
@@ -526,6 +539,26 @@ mod tests {
         assert!((half - 0.55).abs() < 1e-9 && is_moving);
         assert_eq!(at(&mut glides, 7.21, 0.1), (0.1, false));
         assert_eq!(at(&mut glides, 7.3, 0.1), (0.1, false));
+    }
+
+    /// The pens in the other languages are tested with the same numbers.
+    #[test]
+    fn a_value_glides_as_in_every_language() {
+        let mut glides = Glides::default();
+        let lines = include_str!("../tests/glide.txt").lines();
+        let mut count = 0;
+        for line in lines.filter(|line| !line.starts_with('#')) {
+            let numbers: Vec<f64> = line.split(' ').map(|n| n.parse().unwrap()).collect();
+            let [time, value, seconds, is_animated, shown, is_moving] = numbers[..] else {
+                panic!("{line}");
+            };
+            glides.begin(time, is_animated != 0.0);
+            assert_eq!(glides.glide("a", value, seconds), Some(shown), "{line}");
+            glides.end();
+            assert_eq!(glides.is_moving, is_moving != 0.0, "{line}");
+            count += 1;
+        }
+        assert!(count > 20);
     }
 
     #[test]

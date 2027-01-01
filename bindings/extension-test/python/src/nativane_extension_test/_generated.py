@@ -39,7 +39,7 @@ class StepperDrawing(_Drawing):
 
     def clear(self) -> Self:
         """Covers everything."""
-        self._numbers.extend((1,))
+        self._numbers.fromlist([1])
         return self
 
     def dot(
@@ -57,7 +57,7 @@ class StepperDrawing(_Drawing):
         ``color``: The colour. For a light and a dark look, each ``0xRRGGBBAA`` or a
         role below 0.
         """
-        self._numbers.extend((2, *at, size, *color))
+        self._numbers.fromlist([2, *at, size, *color])
         return self
 
     def panel(
@@ -74,7 +74,7 @@ class StepperDrawing(_Drawing):
 
         ``tone``: How it looks.
         """
-        self._numbers.extend((3, *frame, is_round, tone.value))
+        self._numbers.fromlist([3, *frame, is_round, tone.value])
         return self
 
     def sign(
@@ -99,13 +99,13 @@ class StepperDrawing(_Drawing):
         """
         name_ = name.encode()
         text_ = text.encode()
-        self._numbers.extend((40, len(name_), len(line)))
+        self._numbers.fromlist([40, len(name_), len(line)])
         for x_, y_ in line:
-            self._numbers.extend((x_, y_))
-        self._numbers.extend((len(text_), len(other)))
+            self._numbers.fromlist([x_, y_])
+        self._numbers.fromlist([len(text_), len(other)])
         for x_, y_ in other:
-            self._numbers.extend((x_, y_))
-        self._numbers.extend((width,))
+            self._numbers.fromlist([x_, y_])
+        self._numbers.fromlist([width])
         self._text += name_
         self._text += text_
         return self

@@ -241,6 +241,22 @@ pub(crate) fn node_focus(node: u64) -> Outcome<()> {
     with_node(node, |app, node| Ok(app.core.focus(node)?))
 }
 
+pub(crate) fn node_computed_size(
+    node: u64,
+    width: Option<&mut f64>,
+    height: Option<&mut f64>,
+) -> Outcome<()> {
+    with_node(node, |app, node| {
+        let frame = app.core.computed_frame(node)?.unwrap_or_default();
+        for (place, length) in [(width, frame.width), (height, frame.height)] {
+            if let Some(place) = place {
+                *place = length;
+            }
+        }
+        Ok(())
+    })
+}
+
 pub(crate) fn node_scroll_into_view(node: u64) -> Outcome<()> {
     with_node(node, |app, node| Ok(app.core.scroll_into_view(node)?))
 }

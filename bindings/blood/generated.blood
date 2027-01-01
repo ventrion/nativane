@@ -61,6 +61,7 @@ pub extern service Lib {
     fn node_destroy(p0: u64) -> i32 = "nva_node_destroy"
     fn node_clear(p0: u64) -> i32 = "nva_node_clear"
     fn node_focus(p0: u64) -> i32 = "nva_node_focus"
+    fn node_computed_size(p0: u64, p1: u64, p2: u64) -> i32 = "nva_node_computed_size"
     fn node_scroll_into_view(p0: u64) -> i32 = "nva_node_scroll_into_view"
     fn node_set_context_menu(p0: u64, p1: u64) -> i32 = "nva_node_set_context_menu"
     fn node_remove_context_menu(p0: u64) -> i32 = "nva_node_remove_context_menu"

@@ -469,7 +469,7 @@ private:
     inner_picture on_drawing_wanted(
         F&& handler, std::source_location where = std::source_location::current()) const
     {
-        return extension::template on<nativane::nothing>("on_drawing_wanted", std::forward<F>(handler),
+        return extension::template hear<nativane::nothing>("on_drawing_wanted", std::forward<F>(handler),
             &gauge2_inner_picture_on_drawing_wanted, where);
     }
 

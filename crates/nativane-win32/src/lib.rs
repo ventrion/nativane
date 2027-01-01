@@ -53,7 +53,9 @@ gives it the window that it puts into one of them.
 | NativeHost | a window around the one given to [`attach`]; empty it has the size zero |
 
 The controls have the current look, version 6 of the Common Controls, without a
-manifest of the application. The user's font, dark mode and contrast themes are
+manifest of the application. So have those that an application or the library of an
+extension makes itself: on the thread of an [`application`] from then on, and within a
+program with a loop of its own while the interface is built by [`start`] and in turns. The user's font, dark mode and contrast themes are
 followed, also while the application runs. ADR 0017 has the reasons.
 
 Each window has the scale of its monitor. The edges of a frame are rounded to
@@ -405,7 +407,7 @@ pub fn start(
     build: impl FnOnce(&Application) -> Result<(), Box<dyn std::error::Error + Send + Sync>>,
 ) -> Result<Running, RunError> {
     let (app, win32) = application_within()?;
-    build(&app).map_err(RunError::Build)?;
+    win32.with_styles(|| build(&app)).map_err(RunError::Build)?;
     Ok(start_application(&win32, move || drop(app)))
 }
 

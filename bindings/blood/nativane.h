@@ -505,6 +505,11 @@ nva_status nva_node_clear(nva_node node);
    enabled by then. */
 nva_status nva_node_focus(nva_node node);
 
+/* The width and the height that the layout of Nativane has given a node, for
+   the binding of an extension that needs them before the platform has laid its
+   widget out. Both are 0 before the first layout. */
+nva_status nva_node_computed_size(nva_node node, double *width, double *height);
+
 /* Scrolls every ScrollView that a node is in, as far as needed to show the
    node, when all changes made so far are shown. In each ScrollView the last
    call before that counts. Without effect if the node is not shown by then. One

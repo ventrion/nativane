@@ -201,7 +201,7 @@ fn arguments(function: &Function, handle: &str) -> (String, String, bool) {
                      let {name} = unsafe {{ crate::gtk::Widget::new({name}) }};"
                 );
             }
-            CType::Number => {
+            CType::Number | CType::Length => {
                 let _ = writeln!(
                     prepared,
                     "// SAFETY: the caller passes the place of a number, or NULL.\n\
@@ -301,6 +301,7 @@ fn rust_type(ty: &CType) -> String {
         CType::Lengths => "*const usize",
         CType::Places => "*mut i64",
         CType::Number => "*mut i32",
+        CType::Length => "*mut f64",
         CType::GtkWidget => "*mut crate::gtk::GtkWidget",
         CType::Window => "crate::win32::Window",
         CType::NsView => "*mut c_void",

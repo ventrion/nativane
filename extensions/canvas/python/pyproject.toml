@@ -1,0 +1,15 @@
+[build-system]
+requires = ["hatchling==1.28.0"]
+build-backend = "hatchling.build"
+
+[project]
+name = "nativane-canvas"
+version = "0.1.0"
+description = "A drawing by the application, for Nativane: charts, ratings and diagrams"
+license = "Apache-2.0"
+requires-python = ">=3.11"
+dependencies = ["nativane~=0.1.0"]
+
+# scripts/release/extension.sh puts the library next to the package.
+[tool.hatch.build.targets.wheel]
+packages = ["src/nativane_canvas"]

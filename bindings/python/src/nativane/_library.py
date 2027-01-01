@@ -40,6 +40,7 @@ _TYPES: Final[dict[str, Any]] = {
     "Lengths": ctypes.POINTER(ctypes.c_size_t),
     "Places": ctypes.POINTER(ctypes.c_int64),
     "Number": ctypes.POINTER(ctypes.c_int32),
+    "Length": ctypes.POINTER(ctypes.c_double),
     "Signals": ctypes.POINTER(ctypes.c_uint64),
     "GtkWidget": ctypes.c_void_p,
     "Window": ctypes.c_void_p,

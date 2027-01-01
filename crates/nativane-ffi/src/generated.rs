@@ -289,6 +289,17 @@ extern "C" fn nva_node_focus(node: u64) -> i32 {
 }
 
 #[unsafe(no_mangle)]
+unsafe extern "C" fn nva_node_computed_size(node: u64, width: *mut f64, height: *mut f64) -> i32 {
+    // SAFETY: the caller passes the place of a number, or NULL.
+    let width = unsafe { width.as_mut() };
+    // SAFETY: the caller passes the place of a number, or NULL.
+    let height = unsafe { height.as_mut() };
+    export(c"nva_node_computed_size", node, move || {
+        by_hand::node_computed_size(node, width, height)
+    })
+}
+
+#[unsafe(no_mangle)]
 extern "C" fn nva_node_scroll_into_view(node: u64) -> i32 {
     export(c"nva_node_scroll_into_view", node, move || {
         by_hand::node_scroll_into_view(node)

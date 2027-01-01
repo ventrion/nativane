@@ -974,6 +974,9 @@ static void look_what_is_in_view(void *user_data)
             CHECK(nva_app_quit(scrolled.app) == NVA_OK);
             return;
         }
+        double height = 0;
+        CHECK(nva_node_computed_size(scrolled.view, NULL, &height) == NVA_OK);
+        CHECK(height == 100);
         CHECK(nva_node_scroll_into_view(scrolled.first) == NVA_OK);
     }
     CHECK(nva_app_post(scrolled.app, look_what_is_in_view, user_data, NULL) == NVA_OK);
@@ -996,6 +999,9 @@ static void a_node_is_scrolled_into_view(void)
         scrolled.last = button;
     }
     CHECK(USE(nva_node_scroll_into_view)(scrolled.last) == NVA_OK);
+    double width = 1, height = 1;
+    CHECK(USE(nva_node_computed_size)(scrolled.view, &width, &height) == NVA_OK);
+    CHECK(width == 0 && height == 0);
     scrolled.begun = time(NULL);
     CHECK(nva_app_post(app, look_what_is_in_view, NULL, NULL) == NVA_OK);
     CHECK(nva_app_run(app) == NVA_OK);

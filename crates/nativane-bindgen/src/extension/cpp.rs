@@ -278,11 +278,15 @@ fn class(out: &mut String, extension: &Extension, kind: &ExtensionKind) {
             Some(Type::String) => ", const std::string&".to_owned(),
             Some(_) => format!(", {kept}"),
         };
+        let on = match kind.is_heard(event) {
+            true => "hear",
+            false => "on",
+        };
         let _ = write!(
             out,
             "\n{}    template <class F>\n        requires nativane::detail::handler_of<F{given}>\n\
              \x20   {own} {method}(\n        F&& handler, {WHERE}) const\n    {{\n\
-             \x20       return extension::template on<{kept}>({method:?}, std::forward<F>(handler),\n\
+             \x20       return extension::template {on}<{kept}>({method:?}, std::forward<F>(handler),\n\
              \x20           {}, where);\n    }}\n",
             text::documented(extension, event, "///", text::line),
             function(&method),

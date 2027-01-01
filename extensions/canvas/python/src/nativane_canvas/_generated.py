@@ -43,7 +43,7 @@ class CanvasDrawing(_Drawing):
 
         ``frame``: Where. As x, y, width and height.
         """
-        self._numbers.extend((1, *color, opacity, width, *frame))
+        self._numbers.fromlist([1, *color, opacity, width, *frame])
         return self
 
     def round_rect(
@@ -68,7 +68,7 @@ class CanvasDrawing(_Drawing):
 
         ``radius``: That of the corners, at most half of the shorter side.
         """
-        self._numbers.extend((2, *color, opacity, width, *frame, radius))
+        self._numbers.fromlist([2, *color, opacity, width, *frame, radius])
         return self
 
     def circle(
@@ -93,7 +93,7 @@ class CanvasDrawing(_Drawing):
 
         ``radius``: The radius.
         """
-        self._numbers.extend((3, *color, opacity, width, *center, radius))
+        self._numbers.fromlist([3, *color, opacity, width, *center, radius])
         return self
 
     def polyline(
@@ -115,9 +115,9 @@ class CanvasDrawing(_Drawing):
 
         ``points``: The points. Each as x and y.
         """
-        self._numbers.extend((4, *color, opacity, width, len(points)))
+        self._numbers.fromlist([4, *color, opacity, width, len(points)])
         for x_, y_ in points:
-            self._numbers.extend((x_, y_))
+            self._numbers.fromlist([x_, y_])
         return self
 
     def polygon(
@@ -139,9 +139,9 @@ class CanvasDrawing(_Drawing):
 
         ``points``: The points. Each as x and y.
         """
-        self._numbers.extend((5, *color, opacity, width, len(points)))
+        self._numbers.fromlist([5, *color, opacity, width, len(points)])
         for x_, y_ in points:
-            self._numbers.extend((x_, y_))
+            self._numbers.fromlist([x_, y_])
         return self
 
     def text(
@@ -170,7 +170,7 @@ class CanvasDrawing(_Drawing):
         ``text``: The text.
         """
         text_ = text.encode()
-        self._numbers.extend((6, *color, opacity, width, *at, size, len(text_)))
+        self._numbers.fromlist([6, *color, opacity, width, *at, size, len(text_)])
         self._text += text_
         return self
 
@@ -191,7 +191,7 @@ class CanvasDrawing(_Drawing):
         """
         name_ = name.encode()
         text_ = text.encode()
-        self._numbers.extend((7, len(name_), len(text_), *frame))
+        self._numbers.fromlist([7, len(name_), len(text_), *frame])
         self._text += name_
         self._text += text_
         return self
@@ -222,7 +222,7 @@ class Canvas(Extension):
     def on_frame_(self, handler: Callable[[], object]) -> Self:
         """Another drawing may be needed: the size or the chosen part is another one, or
         the time has come that ``animate`` has asked for."""
-        return self._on("on_frame", None, handler)
+        return self._hear("on_frame", None, handler)
 
     def view_(
         self

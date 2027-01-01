@@ -178,12 +178,13 @@ fn add_shape(out: &mut String, shape: &Shape) {
         let _ = match step {
             Step::Numbers(mut all) => {
                 all.retain(|one| !one.is_empty());
-                let comma = if all.len() == 1 { "," } else { "" };
-                let line = format!("        self._numbers.extend(({}{comma}))", all.join(", "));
+                // `fromlist` takes half the time of `extend`, of which a drawing with
+                // thousands of shapes is made.
+                let line = format!("        self._numbers.fromlist([{}])", all.join(", "));
                 match line.chars().count() > WIDTH {
                     true => writeln!(
                         out,
-                        "        self._numbers.extend(\n            ({}{comma})\n        )",
+                        "        self._numbers.fromlist(\n            [{}]\n        )",
                         all.join(", ")
                     ),
                     false => writeln!(out, "{line}"),
@@ -191,7 +192,7 @@ fn add_shape(out: &mut String, shape: &Shape) {
             }
             Step::Points(of) => writeln!(
                 out,
-                "        for x_, y_ in {of}:\n            self._numbers.extend((x_, y_))"
+                "        for x_, y_ in {of}:\n            self._numbers.fromlist([x_, y_])"
             ),
             Step::Text(of) => writeln!(out, "        self._text += {of}_"),
         };
@@ -288,7 +289,11 @@ fn class(out: &mut String, extension: &Extension, kind: &ExtensionKind) {
             ty.unwrap_or("None").to_owned(),
             "handler".to_owned(),
         ];
-        call(out, "return self._on", &arguments);
+        let on = match kind.is_heard(event) {
+            true => "return self._hear",
+            false => "return self._on",
+        };
+        call(out, on, &arguments);
     }
     for one in extension.kind_calls(kind) {
         let parameters = one.parameters.iter();

@@ -38,9 +38,15 @@ _CONSTANT = frozenset({bool, int, float, complex, str, bytes, type(None)})
 class Cell:
     """The value of a signal. It has none if it could not be computed."""
 
-    __slots__ = ("value",)
+    __slots__ = ("value", "version")
 
     value: Any
+    # Counts the values that have replaced the first one, also one that is the same
+    # object with other contents.
+    version: int
+
+    def __init__(self) -> None:
+        self.version = 0
 
     @property
     def has_value(self) -> bool:
@@ -270,6 +276,7 @@ class State(Signal[T]):
         # value may be stored after it.
         if library.nva_source_changed(self._id) == OK:
             self._cell.value = value
+            self._cell.version += 1
         else:
             self._ui._refused(Call("State", method))
 
@@ -349,6 +356,7 @@ class Recomputation:
             if self.has_run and self._is_same(self.output.value, value):
                 return 0
             self.output.value = value
+            self.output.version += 1
             return 1
         except BaseException as error:
             if self.has_run:

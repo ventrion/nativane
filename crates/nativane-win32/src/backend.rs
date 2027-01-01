@@ -263,6 +263,14 @@ impl Win32 {
         self.0.upgrade()?.handle(node)
     }
 
+    /// Runs what builds the interface with the current look, which a program with a
+    /// loop of its own has not given the thread.
+    pub(crate) fn with_styles<R>(&self, build: impl FnOnce() -> R) -> R {
+        let shared = self.0.upgrade();
+        let _active = shared.as_ref().map(|shared| shared.styles.activate());
+        build()
+    }
+
     /// For tests: how long a paste waits for a program that has only promised its text.
     #[doc(hidden)]
     pub fn set_clipboard_patience(&self, patience: std::time::Duration) {
@@ -373,7 +381,9 @@ impl Win32Backend {
                 error,
             )
         })?;
-        Win32Backend::within(sink)
+        let backend = Win32Backend::within(sink)?;
+        backend.0.styles.keep();
+        Ok(backend)
     }
 
     /// The same for a program that has windows of its own: the thread keeps the awareness of
@@ -384,8 +394,12 @@ impl Win32Backend {
             |what: &str, error: windows::core::Error| BackendError::new(format!("{what}: {error}"));
         let styles = Styles::new()
             .map_err(|error| failed("Windows has no Common Controls of version 6", error))?;
+        // Windows gives a window procedure the look that the window was made with, so
+        // the turns, which run in that of the hub, have it, and so has what they make.
+        let active = styles.activate();
         let hub = sys::create_window(Class::Hub)
             .map_err(|error| failed("Windows cannot make a window", error))?;
+        drop(active);
         // Only version 6 answers.
         let has_current =
             sys::create_control(&styles, hub, Sort::Button, true).is_ok_and(|button| {
