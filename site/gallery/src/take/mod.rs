@@ -314,7 +314,10 @@ fn picture(
             }
             // The bar is on top of the screen and the window in its middle:
             // the picture has the one above the other.
-            Some(bar) if shot.take == Take::Example => {
+            // Those of the canvas and of the embedded page have no menus of their own.
+            Some(bar)
+                if shot.take == Take::Example && !matches!(shot.state, "chart" | "embedded") =>
+            {
                 let top = Rect { w: shown.w, ..bar };
                 Picture::stack(&screen.cut(top, &[bar]), &screen.cut(shown, &keep))
             }
