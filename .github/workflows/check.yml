@@ -313,11 +313,9 @@ jobs:
           appkit=(cargo test --locked -p nativane-appkit --test appkit)
           "${appkit[@]}" --no-run
           defaults write NSGlobalDomain AppleKeyboardUIMode -int 3
-          for i in $(seq 1 30); do
-            "${appkit[@]}" -- only_rows_near > one.log 2>&1 || { echo "== alone $i failed"; tail -n 20 one.log; }
+          failed=0
+          for i in $(seq 1 150); do
+            "${appkit[@]}" -- only_rows_near > one.log 2>&1 || { echo "== alone $i failed"; tail -n 20 one.log; failed=$((failed+1)); }
+            [ "$failed" -lt 3 ] || break
           done
-          echo "== alone done"
-          for i in $(seq 1 10); do
-            "${appkit[@]}" > all.log 2>&1 || { echo "== all $i failed"; grep -B3 -A8 "^---- " all.log; }
-            grep "^test result" all.log | head -n 1
-          done
+          echo "== alone done after $i"
