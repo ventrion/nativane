@@ -246,7 +246,7 @@ fn guides(
 mod tests {
     use super::*;
 
-    const ALL: [&str; 45] = [
+    const ALL: [&str; 46] = [
         CORE,
         RUST,
         FFI,
@@ -276,6 +276,7 @@ mod tests {
         "skills/nativane/reference/cpp.md",
         "skills/nativane/reference/python.md",
         "skills/nativane/reference/go.md",
+        "docs/install-cpp.md",
         "docs/extensions.md",
         "extensions/canvas/skills/nativane-canvas/making.md",
         README,
@@ -326,7 +327,7 @@ mod tests {
                 let link = link.split('#').next().unwrap_or_default();
                 let target = repository.join(directory).join(link);
                 let to = root.path().join(directory).join(link);
-                if link.contains("../skills") || link.is_empty() {
+                if link.contains("../skills") || link.contains("://") || link.is_empty() {
                     continue;
                 }
                 if target.is_dir() {

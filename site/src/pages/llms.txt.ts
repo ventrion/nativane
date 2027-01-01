@@ -30,6 +30,8 @@ ${languages.map((l) => `- [Reference for ${l.name}](${at(`/skill/reference/${l.i
 - [All of the skill as one archive](${at('/skill.zip')})
 ${languages.map((l) => `- [Install and start with ${l.name}](${at(`/docs/start/${l.id}/`)})`).join('\n')}
 
+- [All ways to install Nativane for C++, and how an application ships](${at('/docs/install-cpp/')})
+
 ## Guides
 
 ${guides.map((g) => `- [${g.title}](${at(`/docs/guides/${g.file.split('/').at(-1).replace('.md', '')}/`)})`).join('\n')}
