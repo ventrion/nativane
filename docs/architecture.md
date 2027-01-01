@@ -1279,6 +1279,13 @@ In a browser, which has no threads, a future sends in the same way, for example 
 - A value of another type is a change, even if it is equal (`1` and `True`). So is the same list or object that is set again, as it may have been changed in place.
 - `content` and `remove_content` are always there, and an error where the backend has no `native_host`. On Linux it takes a widget of PyGObject, for which the module `nativane.gtk` has `Gtk` in the right version, or an address in a `ctypes.c_void_p`, but no plain number. On Windows `content` takes the number of an `HWND`, and `nativane.win32` has the function `control`. On macOS it takes a view of PyObjC, or an address in the same way.
 
+**In TypeScript** (ADR 0039) the binding is the package in `bindings/typescript`; its generator is `nativane_bindgen::typescript`. It runs in Node, whose loop it leaves to Node:
+
+- `run(id, build)` gives a promise. It is fulfilled when the application has ended, and rejected where `run` of another language returns an error. Node goes on meanwhile: what a handler awaits arrives, timers and connections too, also while the platform runs a loop of its own. The interface is shown in the next round of the loop, so what comes right after the call of `run` and before its first `await` still belongs to the building.
+- Ctrl-C calls `quit`. The promise is fulfilled and the exit code is 130, unless the program sets another. If the program listens for `SIGINT` itself, that alone counts.
+- `process.exit`, and an exception or a rejected promise outside of all handlers, end the process as always in Node, without `closed`.
+- Each worker of Node can have applications of its own, except on macOS, whose interface belongs to the first thread. Several on one thread run at the same time.
+
 **In Blood** (ADR 0033) the binding is the package in `bindings/blood`; its generators are `nativane_bindgen::blood` and, for the interface `every`, `blood_every`. It is experimental: it works with one version of Blood, not on Windows, and no part of `scripts/check.sh` runs its tests. Blood cannot keep a function with what it has captured, so there are no handlers and no signals:
 
 - An application has one state, `ui.state`, and messages, an enum of its own. `run(id, state, build, on)` calls `build` once to make the interface, and `on` with each message.
