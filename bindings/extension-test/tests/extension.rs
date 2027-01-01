@@ -717,10 +717,12 @@ fn an_instance_is_never_freed_within_an_internal_event() {
             panic!("a fault");
         })
     });
-    assert!(catch_unwind(AssertUnwindSafe(|| library.ask())).is_err());
+    library.ask();
     assert_eq!(library.freed_within.get(), None);
+    // It goes on as one in a posted callback does, so with a turn.
+    assert!(catch_unwind(AssertUnwindSafe(|| running.turn())).is_err());
     running.turn();
-    assert!(library.freed_within.get().is_some());
+    assert_eq!(library.freed_within.get(), Some(false));
 
     // Nobody runs a turn any more, so that the end of the application frees it.
     let (running, (library, _)) = start(|ui| asking(ui, |node, _| node.host().destroy()));
