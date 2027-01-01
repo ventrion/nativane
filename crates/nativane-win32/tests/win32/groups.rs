@@ -36,17 +36,17 @@ use crate::user::{bring_to_front, move_the_pointer_away, press, turn_wheel_over}
 
 // --------------------------------------------------- what a screen reader finds -----
 
-fn automation() -> IUIAutomation {
+pub fn automation() -> IUIAutomation {
     // SAFETY: the class is that of the interface, and the backend has started COM here.
     unsafe { CoCreateInstance(&CUIAutomation8, None, CLSCTX_INPROC_SERVER) }.unwrap()
 }
 
-fn element(window: HWND) -> IUIAutomationElement {
+pub fn element(window: HWND) -> IUIAutomationElement {
     // SAFETY: a window that is there.
     unsafe { automation().ElementFromHandle(window) }.unwrap()
 }
 
-fn name(element: &IUIAutomationElement) -> String {
+pub fn name(element: &IUIAutomationElement) -> String {
     // SAFETY: a call of an interface that is there.
     String::from_utf16_lossy(&unsafe { element.CurrentName() }.unwrap())
 }
@@ -103,7 +103,7 @@ fn with_inside(name: String, inside: &[String]) -> String {
 }
 
 /// What is in a window, for MSAA.
-fn object(window: HWND) -> IAccessible {
+pub fn object(window: HWND) -> IAccessible {
     let mut found = std::ptr::null_mut();
     // SAFETY: the call writes an interface of the type that it is asked for, which is ours.
     unsafe {
@@ -171,7 +171,7 @@ fn outline_by_msaa(window: HWND) -> String {
 
 /// What a screen reader finds in a window, which is the same in both ways.
 #[track_caller]
-fn heard(ui: &Ui, window: NodeId) -> String {
+pub fn heard(ui: &Ui, window: NodeId) -> String {
     let window = ui.handle(window);
     let found = outline(&element(window));
     assert_eq!(outline_by_msaa(window), found);
@@ -206,7 +206,7 @@ fn groups_around(control: HWND) -> Vec<String> {
     found
 }
 
-fn class_of(window: HWND) -> String {
+pub fn class_of(window: HWND) -> String {
     let mut class = [0; 80];
     // SAFETY: the slice is there for the call to write into.
     let length = unsafe { wm::GetClassNameW(window, &mut class) } as usize;
@@ -214,7 +214,7 @@ fn class_of(window: HWND) -> String {
 }
 
 /// The windows in another one that are there for groups.
-fn group_windows(window: HWND) -> Vec<HWND> {
+pub fn group_windows(window: HWND) -> Vec<HWND> {
     unsafe extern "system" fn note(window: HWND, found: LPARAM) -> BOOL {
         if class_of(window) == "Nativane.Group" {
             // SAFETY: the list is that of the call below, and nobody else uses it meanwhile.
@@ -229,12 +229,12 @@ fn group_windows(window: HWND) -> Vec<HWND> {
     found
 }
 
-fn parent(window: HWND) -> HWND {
+pub fn parent(window: HWND) -> HWND {
     // SAFETY: takes a handle.
     unsafe { wm::GetAncestor(window, wm::GA_PARENT) }
 }
 
-fn group(ui: &Ui, kind: WidgetKind, name: &str, children: &[NodeId]) -> NodeId {
+pub fn group(ui: &Ui, kind: WidgetKind, name: &str, children: &[NodeId]) -> NodeId {
     let group = ui.node(kind, &[(PropertyId::AccessibleLabel, name.into())]);
     for child in children {
         handled(ui.app.append(group, *child));
@@ -242,7 +242,7 @@ fn group(ui: &Ui, kind: WidgetKind, name: &str, children: &[NodeId]) -> NodeId {
     group
 }
 
-fn buttons<const N: usize>(ui: &Ui, names: [&str; N]) -> [NodeId; N] {
+pub fn buttons<const N: usize>(ui: &Ui, names: [&str; N]) -> [NodeId; N] {
     names.map(|name| ui.text(WidgetKind::Button, name))
 }
 
@@ -474,7 +474,7 @@ fn a_hidden_group_is_not_there_and_a_disabled_one_says_so() {
 }
 
 /// What the user sees of a window and where everything is in it.
-fn seen(ui: &Ui, window: NodeId, nodes: &[NodeId]) -> (Vec<Observed>, Vec<Vec<[u8; 3]>>) {
+pub fn seen(ui: &Ui, window: NodeId, nodes: &[NodeId]) -> (Vec<Observed>, Vec<Vec<[u8; 3]>>) {
     ui.settle();
     let places = nodes.iter().map(|node| ui.observe(*node)).collect();
     (places, ui.picture(window))
@@ -482,7 +482,7 @@ fn seen(ui: &Ui, window: NodeId, nodes: &[NodeId]) -> (Vec<Observed>, Vec<Vec<[u
 
 /// Has a screen reader come, which is not to change what the user sees.
 #[track_caller]
-fn assert_looks_the_same(ui: &Ui, window: NodeId, nodes: &[NodeId]) {
+pub fn assert_looks_the_same(ui: &Ui, window: NodeId, nodes: &[NodeId]) {
     let before = seen(ui, window, nodes);
     assert_eq!(group_windows(ui.handle(window)), []);
     heard(ui, window);
@@ -533,6 +533,7 @@ fn a_group_is_where_its_container_is_and_changes_nothing_that_is_seen() {
     let outer_group = group(&ui, WidgetKind::Column, "Outer", &all);
     ui.set(outer_group, PropertyId::Gap, 5.0);
     let (window, _) = ui.window(&[outer_group]);
+    ui.set(window, PropertyId::Title, "All");
     let nodes = [
         one,
         off,
@@ -576,13 +577,13 @@ fn a_group_is_where_its_container_is_and_changes_nothing_that_is_seen() {
         let window = unsafe { found.CurrentNativeWindowHandle() }.unwrap();
         assert_eq!((window, name(&found).as_str()), (ui.handle(node), text));
     }
-    // Between the controls is the group itself.
+    // Between the controls is what was there before, as it is that which is seen there.
     let edge = outer(windows[1]);
     let found = at(POINT {
         x: edge.left + 2,
         y: edge.top + 2,
     });
-    assert_eq!(name(&found), "Inner");
+    assert_eq!(name(&found), "All");
 }
 
 #[test]
