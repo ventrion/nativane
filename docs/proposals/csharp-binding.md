@@ -39,29 +39,32 @@ new App("org.example.Counter").Run(ui =>
 
 ## What was tried
 
-The trial is a generator of 80 lines, which makes all 29 kinds from the spec, and 430 lines by hand: signals, callbacks, errors, `Run` and `Start`. It called the real library on Linux without a screen and with GTK 4.14, on Windows Server 2025, and on macOS: @@MAC_SHORT@@. The code is in the history of the branch `csharp`, in `trials/csharp` of commit `@@COMMIT@@`. It is not the binding.
+The trial is a generator of 80 lines, which makes all 29 kinds from the spec, and 430 lines by hand: signals, callbacks, errors, `Run` and `Start`. It called the real library on Linux without a screen and with GTK 4.14, on Windows Server 2025, and on macOS 15 and 26. The code is in the history of the branch `csharp`, in `trials/csharp` of commit `bb94e19`. It is not the binding.
+
+"All" is Linux without a screen and with GTK4, Windows, and both versions of macOS.
 
 | Tried | Where | Result |
 |---|---|---|
 | The counter and the form, operated by our test of the examples through the inspection | Linux, no screen | both pass |
-| Clicks, typed text with an emoji, a button that follows two signals | @@ALL@@ | works |
-| Three wrong calls in one interface | @@ALL@@ | `Run` throws one exception with all three and their lines |
-| Who is on which thread after an `await` | @@ALL@@ | [as below](#the-thread) |
-| 20,000 signals that nobody uses any more | Linux without a screen, Windows@@MAC_AND@@ | all released; at the end the library holds no callback |
-| 2,000 clicks while another thread runs the garbage collector without a pause | the same | no callback is lost |
-| 4,000 tasks posted by four threads | the same | all arrive |
-| AOT, and trimming | AOT on all@@AOT_MAC@@; trimming on Linux | no warning; errors keep their lines |
+| Clicks, typed text with an emoji, a button that follows two signals | all | works |
+| Three wrong calls in one interface | all | `Run` throws one exception with all three and their lines |
+| Who is on which thread after an `await` | all | [as below](#the-thread) |
+| 20,000 signals that nobody uses any more | Linux without a screen, Windows, macOS | all released; at the end the library holds no callback |
+| 2,000 clicks while another thread runs the garbage collector, with a pause of 1 ms | Linux without a screen, macOS 26 | no callback is lost, and no click is slower |
+| The same without a pause | Linux without a screen, Windows, macOS | no callback is lost. On macOS a click then takes about 0.15 s, so 300 were counted on macOS 26, and on macOS 15 the 2,000 did not end within a minute. No application runs the collector like this |
+| 4,000 tasks posted by four threads | Linux without a screen, Windows | all arrive. On macOS the trial did not run, as it has the application on a thread that is not the first, which AppKit refuses |
+| AOT, and trimming | AOT on Linux without a screen, Windows and macOS; trimming on Linux | no warning; errors keep their lines |
 | A page in a window of Windows Forms and of WPF | Windows | works, `await` too |
 | A NuGet package with the library in it | Linux | found with `dotnet run` and in four ways to publish |
 | An extension in an assembly of its own: a value, an event, an error, the end | Linux, no screen | works, with AOT too |
 | F# | Linux, no screen | works, with lines in errors |
 | Ctrl-C, which the program caught and gave to `Quit` | Linux, no screen | the handler of `closed` runs, exit code 130 |
 
-**Not tried:** the suite for bindings; a Table, a List and other records; menus and dialogs for files; `Content` with a widget of the platform, and `Start` with GTK4 and AppKit; input methods; a real mouse and keyboard, as the clicks came from the functions for tests; ARM on Linux and Windows; and a package with the libraries of several platforms at once.
+**Not tried:** the suite for bindings; a Table, a List and other records; menus and dialogs for files; `Content` with a widget of the platform, and `Start` with GTK4 and AppKit; input methods; a real mouse and keyboard, as the clicks came from the functions for tests; ARM on Linux and Windows; WPF with one scale for each monitor; and a package with the libraries of several platforms at once.
 
 ## Which .NET
 
-**.NET 10 and C# 14.** Later versions run what was built for it. The runner for Windows has the SDK of .NET 11, and built and ran the trial for 10.
+**.NET 10 and C# 14.** Later versions run what was built for it. The runners for Windows and macOS have the SDK of .NET 11, and built and ran the trial for 10.
 
 **AOT and trimming work without a warning,** because everything that crosses to C is known when the program is compiled: `LibraryImport` for calls, and static methods with `UnmanagedCallersOnly` for callbacks. Nothing uses reflection. The project is marked with `IsAotCompatible`, so the compiler reports whoever breaks this, and warnings are errors.
 
@@ -73,7 +76,7 @@ The counter on Linux, with `InvariantGlobalization`, without which AOT takes 0.1
 | with .NET, trimmed, one file | 14.9 MB | 0.16 s |
 | **AOT** | **1.5 MB, one file** | **0.02 s** |
 
-**One file with everything.** AOT can also link the static library, `libnativane_ffi.a` or `nativane_ffi.lib`. That worked on Linux without a screen and on Windows@@STATIC_MAC@@. On Windows and macOS the project has to name the libraries of the system. The file had 7.2 and 7.8 MB, with a library that was built for tests. I would describe this, and not put the static libraries into the package, as they are large. Without AOT, `IncludeNativeLibrariesForSelfExtract` packs the shared library into the one file, and .NET unpacks it at the start. That worked on Linux.
+**One file with everything.** AOT can also link the static library, `libnativane_ffi.a` or `nativane_ffi.lib`. That worked on Linux without a screen, on Windows and on macOS. On Windows and macOS the project has to name the libraries of the system. The file had 7.2 MB on Linux, 7.8 on Windows and 9.7 on macOS, with a library that was built for tests. I would describe this, and not put the static libraries into the package, as they are large. Without AOT, `IncludeNativeLibrariesForSelfExtract` packs the shared library into the one file, and .NET unpacks it at the start. That worked on Linux.
 
 ## The thread
 
@@ -91,7 +94,7 @@ The counter on Linux, with `InvariantGlobalization`, without which AOT takes 0.1
 
 **After the end,** the application cannot take what follows an `await`. WPF drops it, and then no `finally` runs. I recommend to run it on a thread of the pool, one after the other, so that a handler can close its file. Calls to Nativane do nothing there and say nothing, as in TypeScript, and an exception is printed. What was given to `Ui.Post` is dropped, as in every language. This is for a program that goes on after `Run`: a process that ends does not wait.
 
-**An `await` in `Main` before `Run`** moves the program to another thread, as `Main` has no context. On Linux and Windows `Run` works there too. @@MAC_ASYNC@@
+**An `await` in `Main` before `Run`** moves the program to another thread, as `Main` has no context. On Linux and Windows `Run` works there too. On macOS it is an error, "AppKit works on the main thread of the process only", and the binding cannot repair that. So the documentation has to say: load in a handler, or wait in `Main` with `GetAwaiter().GetResult()`.
 
 **The function that builds the interface cannot be `async`,** nor can one given to `Map` or `Combine`. The compiler refuses both with a sentence that says what to do instead.
 
@@ -172,7 +175,7 @@ Button.OnClick: Exception: no luck (Program.cs:66)
 - **The apartment.** A program with `Main` has to say `[STAThread]` for Windows Forms and WPF. Nativane worked in both apartments. By its source, its dialogs for files have a thread of their own, so they should not depend on it either; the suite has to show that.
 - **The manifest.** None is needed. The library asks for the controls of today and the awareness of the scale itself.
 - **Within WPF and Windows Forms** there is `App.Start`, with the window from `nva_win32_window_widget`. In WPF a class of 11 lines, an `HwndHost`, shows it. There `await` uses the context of the program around, so `Start` sets none if there is one. A program around GTK4 or AppKit may have none. There the binding has to set its own around each callback, or what follows an `await` would be on another thread. That was not tried.
-- **The scale.** The page takes that of its thread, and `SetParent` worked. But the trial has shown only "system aware". The second run was to have one scale for each monitor, which Windows Forms did not get, probably because WPF was in the same program. This needs a test of its own.
+- **The scale.** The page takes that of its thread. In a program with only Windows Forms, one scale for each monitor worked: the form and the page both had it, and `SetParent` and `await` worked. In a program that also contains WPF, both stayed "system aware", probably because of WPF. WPF with one scale for each monitor was not tried.
 - **A console window** opens beside the application unless the project has `<OutputType>WinExe</OutputType>`.
 
 ## Extensions
@@ -206,7 +209,7 @@ new Stepper(ui).Id("stepper").Grow(1).Amount(amount).OnChange(amount.Set)
 1. the suite for bindings and the three examples pass on Linux, Windows, macOS 15 and 26, each with a screen;
 2. its own tests pass there too: what must not compile, who owns what, the thread, and the end;
 3. one program of them runs compiled with AOT on each platform;
-4. `Start` is tried in Windows Forms and WPF, also with one scale for each monitor;
+4. `Start` is tested in Windows Forms and WPF, in both also with one scale for each monitor;
 5. the generator makes the bindings of the sample, the test and the canvas;
 6. the package was tried on machines that did not build it;
 7. the skill and the website have C# on every page that has the other languages;
