@@ -87,10 +87,9 @@ const OURS = new URL(".", import.meta.url).href;
 /**
  * A call, to name in its errors. It is made in the method that the application has called.
  *
- * An `Error` would have the place as well, but it must not be kept: it holds the functions of
- * its frames with their variables. Among these may be the signal whose function the library
- * has together with this, and which would then never be released. So this has the place alone,
- * and looks up what a source map makes of it only for an error.
+ * An `Error` would have the place as well, but it also has the functions of its frames, and
+ * with them their variables, which would all stay for as long as a handler or a signal. So this
+ * has the place alone, and looks up what a source map makes of it only for an error.
  */
 export class Call {
   readonly method: string;

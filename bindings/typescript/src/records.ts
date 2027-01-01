@@ -38,7 +38,7 @@ import {
   isPlace,
   Node,
 } from "./node.ts";
-import { Cell, derive, isSame, Signal } from "./signal.ts";
+import { Cell, type Computed, derive, isSame, recompute, Signal } from "./signal.ts";
 import { Refused, textOf } from "./values.ts";
 
 /** What a Table or a List takes: `MAX_RECORDS` of the library. */
@@ -854,8 +854,8 @@ class Cells<T> extends Shown<T> {
 }
 
 /** Reads the record of a row by its key, for the signal of that row. */
-class Reading<T> {
-  readonly cell: Cell<T> = new Cell();
+class Reading<T> implements Computed {
+  readonly cell: Cell<T> = new Cell(this);
   readonly #items: Items<T>;
   readonly #key: string;
 
@@ -903,7 +903,7 @@ class Rows<T> extends Shown<T> {
     app.isBuildingRow = true;
     try {
       const reading = new Reading(this.items, place);
-      const made = native.derivedNew(app.handle, [record], reading.run.bind(reading));
+      const made = native.derivedNew(app.handle, [record], recompute(reading));
       if (made === 0n) {
         app.refused(call);
         return;

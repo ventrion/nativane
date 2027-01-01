@@ -54,14 +54,14 @@ export async function run(
 }
 
 /** Does the steps of an application. Promises go on between them. */
-export async function runToEnd(app: Application): Promise<void> {
+export async function runToEnd(app: Application, expected = 0): Promise<void> {
   const end = performance.now() + 20_000;
   let status;
   while ((status = acts.testStep(app.handle)) === 1) {
     assert.ok(performance.now() < end, "the application does not end");
     await setImmediate();
   }
-  assert.equal(status, 0, native.lastError());
+  assert.equal(status, expected, native.lastError());
   app.ended();
 }
 

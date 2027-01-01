@@ -165,10 +165,7 @@ export function isFunction(app: Application, call: Call, value: unknown): boolea
   return false;
 }
 
-/**
- * What the library gets for a handler. A function of its own, as its closure must not have
- * the variables of a method with a signal in it (see signal.ts).
- */
+/** What the library gets for a handler. */
 export function handlerOf<V extends unknown[]>(
   app: Application,
   given: Given<(...values: V) => unknown>,

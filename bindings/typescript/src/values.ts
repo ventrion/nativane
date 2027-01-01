@@ -25,9 +25,9 @@ export interface PropertyType<T, A extends unknown[] = unknown[]> {
  * Refuses a text with half of a character, which cannot be written in UTF-8. Node would put
  * another character in its place, without a word.
  */
-export function whole(text: string): string {
+function whole(text: string, takes = "a string"): string {
   if (typeof text === "string" && !text.isWellFormed()) {
-    throw new Refused("a string without halves of surrogate pairs");
+    throw new Refused(`${takes} without halves of surrogate pairs`);
   }
   return text;
 }
@@ -61,7 +61,7 @@ export const string: PropertyType<string, [string]> = {
 export const strings: PropertyType<readonly string[], [readonly string[]]> = {
   takes: "an array of strings",
   arguments: (value) => {
-    if (Array.isArray(value)) value.forEach(whole);
+    if (Array.isArray(value)) value.forEach((text) => whole(text, "an array of strings"));
     return [value];
   },
   pass: native.valueSetStrings,

@@ -35,10 +35,7 @@ export class Application {
   isBuildingRow = false;
   /** What was wrong with a row of a List, until the library asks for it. */
   rowError: NativaneError | undefined;
-  /**
-   * Gives up the signals that the application has no handle of any more. What is registered
-   * must not be reachable from a function that the library has, or it never goes.
-   */
+  /** Gives up the signals that the application has no handle of any more. */
   readonly signals: FinalizationRegistry<bigint>;
 
   readonly #onError: Given<(error: NativaneError) => unknown> | undefined;
@@ -257,23 +254,20 @@ export class Application {
   /**
    * What the library tells of. Errors of calls and callbacks were reported with their place
    * already, except for that of a row of a List which has failed, for a List that has too many
-   * rows for their height, and for a value of an event that Node cannot hold.
+   * rows for their height, and for a value of an event that Node cannot hold. And there are
+   * those of a turn, such as a signal that never comes to rest, which also end `run` with an
+   * error.
    */
   #hear(status: number, isReturned: boolean): void {
     if (isReturned) return;
-    if (status !== ERROR_CALLBACK && status !== ERROR_LIMIT) {
-      // Of a turn.
-      tell(native.lastError());
-      return;
-    }
     let error: NativaneError | undefined;
     if (status === ERROR_CALLBACK) {
       error = this.rowError;
       this.rowError = undefined;
     }
     const method = status === ERROR_LIMIT ? "List.records" : native.lastFunction();
-    error ??= new NativaneError(method, native.lastError());
-    // The library computes the rows while it tells of these.
+    error ??= new NativaneError(method === "" ? "run" : method, native.lastError());
+    // The library is still at work while it tells of these.
     this.report(error, true);
   }
 }

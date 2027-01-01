@@ -3,12 +3,15 @@
 // Who holds what, so that nothing keeps itself through the library, where the garbage
 // collector sees nothing (ADR 0012):
 //
-// - a `Cell` holds the value, and nothing else;
+// - a `Cell` holds the value, and what computes it;
 // - the `Signal` that the application has holds the cell and the handle, which is released
 //   when it goes;
-// - a function that the library has holds the cells with the values that it reads and writes,
-//   never a `Signal`. All closures of a function share its variables, so such a function is
-//   made with `bind`, and not as a closure where a `Signal` is in reach.
+// - a function that the library has for a property or an effect holds the cell, and never the
+//   `Signal`, so the value is computed for as long as somebody reads it;
+// - the one that computes a signal is held by its cell alone, and the library has a weak
+//   reference to it. The functions that are made in one place share its variables in
+//   JavaScript, so the function given to `map` holds the signal that `map` returns as soon as
+//   a handler next to it uses that.
 
 import type { Application } from "./application.ts";
 import { Call, Given, ONLY_COMPUTES, refusePromise, shown } from "./errors.ts";
@@ -18,11 +21,28 @@ import { native } from "./native.ts";
 export class Cell<T> {
   value: T | undefined;
   hasValue = false;
+  /** What computes it, which lives as long as this does. */
+  readonly source: Computed | undefined;
+
+  constructor(source?: Computed) {
+    this.source = source;
+  }
 
   put(value: T): void {
     this.value = value;
     this.hasValue = true;
   }
+}
+
+/** What computes a value, and returns whether that has changed. */
+export interface Computed {
+  run(): boolean;
+}
+
+/** What the library gets for it. Nobody needs the value any more once it is gone. */
+export function recompute(computed: Computed): () => boolean {
+  const reference = new WeakRef(computed);
+  return () => reference.deref()?.run() ?? false;
 }
 
 /** Whether a new value leaves things as they are. When in doubt it does not. */
@@ -213,15 +233,17 @@ export class State<T> extends Signal<T> {
 }
 
 /** Computes the value of a derived signal. */
-export class Recomputation {
+export class Recomputation implements Computed {
   readonly given: Given;
   /** The handles of the signals that it may read. */
   readonly inputs: readonly bigint[];
   /** Whether the function has read something that is no input. */
   isTold = false;
-  readonly output: Cell<unknown> = new Cell();
+  readonly output: Cell<unknown> = new Cell(this);
   /** What the function has thrown the first time, for the caller of `map`. */
   failure: { readonly thrown: unknown } | undefined;
+  /** Whether the function has returned a promise the first time, and so always would. */
+  isRefused = false;
   /** Whether it has come to an end once, with or without a value. */
   hasRun = false;
 
@@ -253,6 +275,7 @@ export class Recomputation {
       const value = this.given.runGiven(...values);
       const wrong = refusePromise(value);
       if (wrong !== undefined) {
+        this.isRefused = isFirst;
         app.report(this.given.call.error(wrong));
         return false;
       }
@@ -289,7 +312,7 @@ export function derive<U>(
   const signals = computation.inputs.filter((signal) => signal !== 0n);
   let made = 0n;
   if (!app.isOver) {
-    made = native.derivedNew(app.handle, signals, computation.run.bind(computation));
+    made = native.derivedNew(app.handle, signals, recompute(computation));
     if (made === 0n && signals.length === inputs.length) app.refused(call);
   }
   if (!computation.hasRun) {
@@ -299,11 +322,12 @@ export function derive<U>(
     }
     computation.run();
   }
-  const { failure } = computation;
-  if (failure !== undefined) {
+  const { failure, isRefused } = computation;
+  if (failure !== undefined || isRefused) {
     computation.failure = undefined;
     if (made !== 0n) native.signalRelease(made);
-    throw failure.thrown;
+    if (failure !== undefined) throw failure.thrown;
+    made = 0n;
   }
   return new Signal(app, made, computation.output as Cell<U>);
 }
