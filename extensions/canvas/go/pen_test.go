@@ -467,6 +467,88 @@ func TestADrawingThatDestroysItsCanvasAndThenFailsTellsOneError(t *testing.T) {
 	}
 }
 
+// One call of the table below.
+type step int
+
+const (
+	wrongCall step = iota
+	otherWrongCall
+	end
+	panics
+)
+
+// The same table as in the tests of the other languages.
+func TestADrawingTellsTheFirstErrorOnly(t *testing.T) {
+	const (
+		toldWrong = "Pen.TextSize: a font cannot have the size -1"
+		toldEnd   = "Canvas.Draw: the drawing has destroyed its canvas"
+		toldPanic = "Canvas.Draw: panic: no (at "
+	)
+	for _, one := range []struct {
+		steps []step
+		told  string
+	}{
+		{[]step{wrongCall}, toldWrong},
+		{[]step{wrongCall, otherWrongCall}, toldWrong},
+		{[]step{wrongCall, end}, toldWrong},
+		{[]step{end, wrongCall}, toldWrong},
+		{[]step{wrongCall, panics}, toldWrong},
+		{[]step{wrongCall, end, panics}, toldWrong},
+		{[]step{end, wrongCall, panics}, toldWrong},
+		{[]step{end}, toldEnd},
+		{[]step{end, panics}, toldPanic},
+		{[]step{panics}, toldPanic},
+	} {
+		var made, at, drawn int
+		told := run(t, func(ui nativane.UI) []func() {
+			value, around := nativane.NewState(ui, 0), ui.Column()
+			made = line() + 1
+			around.Child(canvas.New(ui, value, func(pen *canvas.Pen, now int) {
+				if now != 1 {
+					return
+				}
+				for _, next := range one.steps {
+					switch next {
+					case wrongCall:
+						at = line() + 1
+						pen.TextSize(-1)
+					case otherWrongCall:
+						pen.Fill(canvas.Text).Circle(0, 0, math.NaN())
+					case end:
+						around.Destroy()
+					case panics:
+						panic("no")
+					}
+				}
+			}))
+			// One that draws well whatever became of the other one.
+			good := canvas.New(ui, value, func(pen *canvas.Pen, now int) {
+				pen.Fill(canvas.Text).Circle(float64(now), 0, 1)
+			})
+			ui.Window().Child(ui.Column().Child(around).Child(good))
+			return []func(){
+				func() { standin.Drawn(); value.Set(1) },
+				func() { standin.Drawn(); value.Set(2) },
+				func() { drawn = standin.Drawn() },
+			}
+		})
+		// The second canvas, and the first one if it is still there.
+		expected := 2
+		if slices.Contains(one.steps, end) {
+			expected = 1
+		}
+		equal(t, drawn, expected)
+		line := made
+		if one.told == toldWrong {
+			line = at
+		}
+		equal(t, len(told), 1)
+		if len(told) > 0 && !strings.HasPrefix(told[0], fmt.Sprintf("%d %s", line, one.told)) {
+			t.Errorf("%v tells %q, not %q", one.steps, told[0], fmt.Sprintf("%d %s", line, one.told))
+		}
+	}
+}
+
 func TestAColorThatIsNoneIsAnError(t *testing.T) {
 	refuses(t, line()+3, "Pen.Circle: a Color that nobody has made is no colour: take one "+
 		"such as Accent, or one of Own", func(pen *canvas.Pen) {

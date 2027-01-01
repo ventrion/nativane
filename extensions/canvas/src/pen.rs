@@ -2,7 +2,7 @@
 
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
-use std::panic::Location;
+use std::panic::{AssertUnwindSafe, Location, catch_unwind, resume_unwind};
 use std::rc::Rc;
 
 use nativane::extension::{Computed, report};
@@ -84,24 +84,37 @@ impl<T: 'static, F: FnMut(&mut Pen, &T)> Picture<T, F> {
         (pen.width, pen.height) = (width, height);
         pen.text_size.set(0.0);
         pen.drawing.take();
+        pen.wrong.take();
         pen.glides.get_mut().begin(time, is_animated);
-        value.run(|value| draw(pen, value));
+        // A panic goes on, but the drawing is brought to its end first.
+        let outcome = catch_unwind(AssertUnwindSafe(|| value.run(|value| draw(pen, value))));
+        // Only the first error is told, and that of the pen was before every other one.
+        let wrong = pen.wrong.take();
         if !pen.has_canvas() {
-            let why = "the drawing has destroyed its canvas";
-            report(pen.ui, "Canvas", "draw", pen.made, why);
-            return;
+            if let Some((method, location, why)) = wrong {
+                report(pen.ui, "Pen", method, location, why);
+            } else if outcome.is_ok() {
+                let why = "the drawing has destroyed its canvas";
+                report(pen.ui, "Canvas", "draw", pen.made, why);
+            }
+        } else {
+            pen.glides.get_mut().end();
+            if outcome.is_ok() && wrong.is_none() {
+                pen.node.draw(pen.drawing.get_mut());
+                if pen.glides.get_mut().is_moving {
+                    pen.node.animate();
+                }
+            } else {
+                // The drawing before stays, until there is another reason to draw.
+                pen.glides.get_mut().is_moving = false;
+                pen.node.tried(width, height);
+                if let Some((method, location, why)) = wrong {
+                    report(pen.ui, "Pen", method, location, why);
+                }
+            }
         }
-        pen.glides.get_mut().end();
-        if let Some((method, location, why)) = pen.wrong.take() {
-            // The drawing before stays, until there is another reason to draw.
-            pen.glides.get_mut().is_moving = false;
-            pen.node.tried(width, height);
-            report(pen.ui, "Pen", method, location, why);
-            return;
-        }
-        pen.node.draw(pen.drawing.get_mut());
-        if pen.glides.get_mut().is_moving {
-            pen.node.animate();
+        if let Err(panic) = outcome {
+            resume_unwind(panic);
         }
     }
 }

@@ -428,9 +428,6 @@ struct canvas_internals {
         with.wrong_.reset();
         with.glides_.begin(time, is_animated);
         ++with.drawing_no_;
-        // Whether there was an exception that is not told, as a call of the pen was wrong
-        // before it.
-        bool has_thrown = false;
         const bool is_done = value.run([&](const T& now) {
 #if defined(__cpp_exceptions) || defined(_CPPUNWIND)
             try {
@@ -439,7 +436,6 @@ struct canvas_internals {
                 // Only the first error is told, and that of the pen was before this one.
                 if (!with.wrong_)
                     throw;
-                has_thrown = true;
             }
 #else
             draw(with, now);
@@ -447,8 +443,8 @@ struct canvas_internals {
         });
         ++with.drawing_no_;
         if (!is_there(node)) {
-            // Only the first error is told.
-            if (const auto wrong = std::exchange(with.wrong_, std::nullopt); wrong && has_thrown)
+            // Only the first error is told, and that of the pen was before every other one.
+            if (const auto wrong = std::exchange(with.wrong_, std::nullopt))
                 value.complain("pen", wrong->method, wrong->where, wrong->why);
             else if (is_done)
                 value.complain(

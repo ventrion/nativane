@@ -478,15 +478,13 @@ func (p *picture[T]) show() {
 	pen := &Pen{node: p.node, glides: &p.glides, width: width, height: height}
 	pen.drawing = canvasDrawing{make([]float64, 0, p.numbers), make([]byte, 0, p.text)}
 	p.glides.begin(time, isAnimated)
-	// Whether there was a panic that is not told, as a call of the pen was wrong before it.
-	hasPanicked := false
 	isDone := p.value.Run(func(value T) {
 		pen.isOpen = true
 		defer func() {
 			pen.isOpen = false
 			// Only the first error is told, and that of the pen was before a panic.
 			if pen.wrong != nil {
-				hasPanicked = recover() != nil
+				recover()
 			}
 		}()
 		p.draw(pen, value)
@@ -495,8 +493,8 @@ func (p *picture[T]) show() {
 	pen.drawing = canvasDrawing{}
 	p.numbers, p.text = len(drawing.numbers), len(drawing.text)
 	if !pen.isThere() {
-		// Only the first error is told.
-		if wrong := pen.wrong; wrong != nil && hasPanicked {
+		// Only the first error is told, and that of the pen was before every other one.
+		if wrong := pen.wrong; wrong != nil {
 			nativane.ExtensionReport(p.node, wrong.at, wrong.why)
 		} else if isDone {
 			p.value.Complain("the drawing has destroyed its canvas")

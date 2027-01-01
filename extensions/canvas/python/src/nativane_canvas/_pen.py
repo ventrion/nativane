@@ -491,13 +491,16 @@ class _Picture:
         finally:
             pen._is_open = False
         drawing, pen._drawing = pen._drawing, CanvasDrawing()
+        wrong = pen._take_wrong()
         if not pen._is_there():
-            # An exception has been told already, and is the one error then.
-            if is_done:
+            # Only the first error is told, and that of the pen was before every other
+            # one. An exception without one has been told already.
+            if wrong:
+                report(self._ui, *wrong)
+            elif is_done:
                 value.complain("the drawing has destroyed its canvas")
             return
         glides.end()
-        wrong = pen._take_wrong()
         if not is_done or wrong:
             # The drawing before stays, until there is another reason to draw.
             glides.is_moving = False

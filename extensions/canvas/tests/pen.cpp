@@ -467,6 +467,84 @@ void an_exception_is_an_error_of_the_drawing()
     CHECK_EQUAL(told[0], std::to_string(line) + " canvas.draw: no");
 }
 
+/// One call of the table below.
+enum class step { wrong, other_wrong, end, fail };
+
+/// What is told of the drawing with these calls.
+enum class told_of { wrong, end, exception };
+
+/// The same table as in the tests of the other languages.
+void a_drawing_tells_the_first_error_only()
+{
+    using enum step;
+    const std::pair<std::vector<step>, told_of> cases[] = {
+        {{wrong}, told_of::wrong},
+        {{wrong, other_wrong}, told_of::wrong},
+        {{wrong, end}, told_of::wrong},
+        {{end, wrong}, told_of::wrong},
+        {{wrong, fail}, told_of::wrong},
+        {{wrong, end, fail}, told_of::wrong},
+        {{end, wrong, fail}, told_of::wrong},
+        {{end}, told_of::end},
+        {{end, fail}, told_of::exception},
+        {{fail}, told_of::exception},
+    };
+    for (std::size_t at = 0; at < std::size(cases); ++at) {
+        const auto& [steps, expected] = cases[at];
+        int made = 0, wrong_at = 0;
+        bool ends = false;
+        const auto told = errors([&](nativane::ui ui) {
+            const auto value = ui.state(0);
+            const auto around = ui.column();
+            made = __LINE__ + 1;
+            around.child(canvas(ui, value, [&, around](pen& pen, int now) {
+                if (now != 1)
+                    return;
+                for (const step next : steps) {
+                    switch (next) {
+                    case wrong:
+                        wrong_at = __LINE__ + 1;
+                        pen.text_size(-1);
+                        break;
+                    case other_wrong:
+                        pen.fill(color::text).circle(0, 0, std::numeric_limits<double>::quiet_NaN());
+                        break;
+                    case end:
+                        ends = true;
+                        around.destroy();
+                        break;
+                    case fail:
+                        throw std::runtime_error("no");
+                    }
+                }
+            }));
+            // One that draws well whatever became of the other one.
+            ui.window().child(ui.column().child(around).child(
+                canvas(ui, value, [](pen& pen, int now) { pen.fill(color::text).circle(now, 0, 1); })));
+            run_steps(ui, {
+                [=] {
+                    count_anew();
+                    value.set(1);
+                },
+                [=] {
+                    count_anew();
+                    value.set(2);
+                },
+                [&] { CHECK(was(ends ? 1 : 2, 0)); },
+            });
+        });
+        const std::string line = std::to_string(expected == told_of::wrong ? wrong_at : made);
+        std::fprintf(stderr, told.size() == 1 ? "" : "case %zu\n", at);
+        CHECK(told.size() == 1);
+        CHECK_EQUAL(told[0],
+            line
+                + (expected == told_of::wrong ? " pen.text_size: a font cannot have the size -1"
+                        : expected == told_of::end
+                        ? " canvas.draw: the drawing has destroyed its canvas"
+                        : " canvas.draw: no"));
+    }
+}
+
 /// Only one error is told: that the canvas is destroyed only if the drawing has ended without
 /// another.
 void a_drawing_that_destroys_its_canvas_and_then_throws_tells_one_error()
@@ -523,6 +601,7 @@ int main(int count, char** arguments)
     RUN(a_brush_that_is_kept_does_nothing_in_a_later_drawing);
 #ifdef __cpp_exceptions
     RUN(a_drawing_that_destroys_its_canvas_and_then_throws_tells_one_error);
+    RUN(a_drawing_tells_the_first_error_only);
 #endif
 #ifdef __cpp_exceptions
     RUN(an_exception_is_an_error_of_the_drawing);

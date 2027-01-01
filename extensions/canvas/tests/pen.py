@@ -486,6 +486,74 @@ class Drawing(unittest.TestCase):
         )
         self.assertEqual(told[0].lineno, at)
 
+    def test_a_drawing_tells_the_first_error_only(self) -> None:
+        """The same table as in the tests of the other languages."""
+        wrong = "Pen.text_size: a font cannot have the size -1"
+        end = "Canvas.draw: the drawing has destroyed its canvas"
+        raised = "Canvas.draw: the function has raised ValueError: no"
+        cases = (
+            (("wrong",), wrong),
+            (("wrong", "other"), wrong),
+            (("wrong", "end"), wrong),
+            (("end", "wrong"), wrong),
+            (("wrong", "raise"), wrong),
+            (("wrong", "end", "raise"), wrong),
+            (("end", "wrong", "raise"), wrong),
+            (("end",), end),
+            (("end", "raise"), raised),
+            (("raise",), raised),
+        )
+        for steps, expected in cases:
+            with self.subTest(steps=steps):
+                self._tells_the_first_error(steps, expected)
+
+    def _tells_the_first_error(self, steps: tuple[str, ...], expected: str) -> None:
+        made = at = drawn = 0
+
+        def interface(ui: Ui) -> Iterator[None]:
+            nonlocal made, drawn
+            value = ui.state(0)
+            around = ui.column()
+
+            def draw(pen: Pen, now: int) -> None:
+                nonlocal at
+                if now != 1:
+                    return
+                for step in steps:
+                    if step == "wrong":
+                        at = line() + 1
+                        pen.text_size(-1)
+                    elif step == "other":
+                        pen.fill(Color.TEXT).circle(0, 0, math.nan)
+                    elif step == "end":
+                        around.destroy()
+                    else:
+                        raise ValueError("no")
+
+            def good(pen: Pen, now: int) -> None:
+                pen.fill(Color.TEXT).circle(now, 0, 1)
+
+            made = line() + 1
+            around.child(canvas(ui, value, draw))
+            # One that draws well whatever became of the other one.
+            ui.window().child(ui.column().child(around).child(canvas(ui, value, good)))
+            yield
+            was()
+            value.set(1)
+            yield
+            # What the library computes tells its errors in the next turn.
+            yield
+            was()
+            value.set(2)
+            yield
+            drawn = was()[0]
+
+        told = run(interface)
+        self.assertEqual(told_of(told), [expected])
+        self.assertEqual(told[0].lineno, at if expected.startswith("Pen") else made)
+        # The second canvas, and the first one if it is still there.
+        self.assertEqual(drawn, 1 if "end" in steps else 2)
+
     def test_an_exception_after_the_canvas_is_destroyed_is_the_one_error(
         self,
     ) -> None:
