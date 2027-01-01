@@ -107,7 +107,7 @@ internal static class Support
     internal static int Line(int below = 0, [CallerLineNumber] int line = 0) => line + below;
 
     // Runs something on a thread of its own, and waits for that.
-    internal static void OnThread(Action run)
+    internal static void OnThread(Action run, Action<Thread>? prepare = null)
     {
         ExceptionDispatchInfo? failure = null;
         var thread = new Thread(() =>
@@ -121,6 +121,7 @@ internal static class Support
                 failure = ExceptionDispatchInfo.Capture(e);
             }
         });
+        prepare?.Invoke(thread);
         thread.Start();
         thread.Join();
         failure?.Throw();

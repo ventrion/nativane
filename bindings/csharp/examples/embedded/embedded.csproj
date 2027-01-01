@@ -6,6 +6,17 @@
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
   </PropertyGroup>
+  <!-- With `ForWindows` the program for Windows compiles on other systems, too. -->
+  <PropertyGroup Condition="$([MSBuild]::IsOSPlatform('Windows')) Or '$(ForWindows)' == 'true'">
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <UseWindowsForms>true</UseWindowsForms>
+  </PropertyGroup>
+  <ItemGroup Condition="'$(UseWindowsForms)' == 'true'">
+    <Compile Remove="AppKitProgram.cs;GtkProgram.cs;ObjC.cs" />
+  </ItemGroup>
+  <ItemGroup Condition="'$(UseWindowsForms)' != 'true'">
+    <Compile Remove="FormsProgram.cs;FormsPage.cs" />
+  </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="../../src/Nativane/Nativane.csproj" />
   </ItemGroup>

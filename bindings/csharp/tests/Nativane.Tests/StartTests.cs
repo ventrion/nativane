@@ -7,9 +7,8 @@ using System.Linq;
 using System.Runtime.CompilerServices;
 using System.Threading;
 using System.Threading.Tasks;
-using Nativane.Gtk;
-using static Nativane.Tests.GtkProgram;
 using static Nativane.Tests.Support;
+using static Nativane.Tests.Surroundings;
 
 namespace Nativane.Tests;
 
@@ -73,7 +72,7 @@ internal static class StartTests
     }
 
     // Goes on with the loop of the program.
-    private static void LoopUntil(Func<bool> isThere, [CallerLineNumber] int line = 0)
+    internal static void LoopUntil(Func<bool> isThere, [CallerLineNumber] int line = 0)
     {
         var watch = Stopwatch.StartNew();
         while (!isThere())
@@ -97,7 +96,7 @@ internal static class StartTests
         });
     }
 
-    [Only(Platform.Gtk)]
+    [Only(Platform.WithScreen)]
     public static void It_ends_from_either_side()
     {
         Begin();
@@ -128,7 +127,7 @@ internal static class StartTests
         Check.Equal(0, page.Errors.Count + other.Errors.Count);
     }
 
-    [Only(Platform.Gtk)]
+    [Only(Platform.WithScreen)]
     public static void It_ends_after_the_handler_that_quits_and_from_another_thread()
     {
         Begin();
@@ -155,7 +154,7 @@ internal static class StartTests
         Check.Equal(1, other.Closed);
     }
 
-    [Only(Platform.Gtk)]
+    [Only(Platform.WithScreen)]
     public static void What_cannot_start_is_thrown()
     {
         Begin();
@@ -188,7 +187,7 @@ internal static class StartTests
         Check.That(SynchronizationContext.Current is null);
     }
 
-    [Only(Platform.Gtk)]
+    [Only(Platform.WithScreen)]
     public static void An_exception_of_a_handler_goes_to_the_handler_for_errors()
     {
         Begin();
@@ -216,7 +215,7 @@ internal static class StartTests
         }
     }
 
-    [Only(Platform.Gtk)]
+    [Only(Platform.WithScreen)]
     public static void A_widget_is_there_only_before_its_first_turn()
     {
         Begin();
@@ -253,7 +252,7 @@ internal static class StartTests
         running.Quit();
     }
 
-    [Only(Platform.Gtk)]
+    [Only(Platform.WithScreen)]
     public static void There_may_be_several()
     {
         Begin();
@@ -282,7 +281,7 @@ internal static class StartTests
         Check.Equal(1, second.Closed);
     }
 
-    [Only(Platform.Gtk)]
+    [Only(Platform.WithScreen)]
     public static void An_await_goes_on_with_the_thread_of_the_application()
     {
         Begin();
@@ -333,7 +332,7 @@ internal static class StartTests
         second!.Quit();
     }
 
-    [Only(Platform.Gtk)]
+    [Only(Platform.WithScreen)]
     public static void The_handler_for_errors_and_what_computes_have_the_context_too()
     {
         Begin();
@@ -372,7 +371,7 @@ internal static class StartTests
             Waiting.Enqueue(() => run(state));
     }
 
-    [Only(Platform.Gtk)]
+    [Only(Platform.WithScreen)]
     public static void The_context_of_the_program_stays()
     {
         Begin();
@@ -428,7 +427,7 @@ internal static class StartTests
     }
 
     // An `await` takes one of the base class for none.
-    [Only(Platform.Gtk)]
+    [Only(Platform.WithScreen)]
     public static void One_of_the_base_class_is_none()
     {
         Begin();
@@ -458,7 +457,7 @@ internal static class StartTests
     }
 
     // As Windows Forms does with its first control, which a handler may make.
-    [Only(Platform.Gtk)]
+    [Only(Platform.WithScreen)]
     public static void One_that_a_handler_sets_stays()
     {
         Begin();
@@ -480,7 +479,7 @@ internal static class StartTests
     }
 
     // On the pool, as the loop need not go on.
-    [Only(Platform.Gtk)]
+    [Only(Platform.WithScreen)]
     public static void What_follows_an_await_runs_after_the_end_on_the_pool()
     {
         Begin();
@@ -502,7 +501,7 @@ internal static class StartTests
         }
     }
 
-    [Only(Platform.Gtk)]
+    [Only(Platform.WithScreen)]
     public static void Nothing_is_left_of_it_after_the_end()
     {
         Begin();
@@ -525,7 +524,7 @@ internal static class StartTests
         }
     }
 
-    [Only(Platform.Gtk)]
+    [Only(Platform.WithScreen)]
     public static void Nothing_is_left_of_one_that_does_not_start()
     {
         Begin();

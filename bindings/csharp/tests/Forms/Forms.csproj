@@ -1,0 +1,26 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- The tests of a page in a program of Windows Forms, and of a control of that in an interface of
+       Nativane. With `Scale=PerMonitor` the program has one scale for each monitor, which
+       a program says to Windows Forms before its first window, and else one for all. -->
+  <PropertyGroup>
+    <!-- Without a console, as such programs are. -->
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <UseWindowsForms>true</UseWindowsForms>
+    <Nullable>enable</Nullable>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+  </PropertyGroup>
+  <PropertyGroup Condition="'$(Scale)' == 'PerMonitor'">
+    <DefineConstants>$(DefineConstants);PER_MONITOR</DefineConstants>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="../../examples/embedded/FormsPage.cs" />
+    <Compile Include="../Nativane.Tests/Platforms.cs" />
+    <Compile Include="../Nativane.Tests/Runner.cs" />
+    <Compile Include="../Nativane.Tests/Support.cs" />
+    <Compile Include="../Nativane.Tests/Win32Program.cs" />
+    <Compile Include="../Nativane.Tests/Within.cs" />
+    <ProjectReference Include="../../src/Nativane/Nativane.csproj" />
+  </ItemGroup>
+</Project>

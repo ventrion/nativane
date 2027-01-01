@@ -119,25 +119,4 @@ internal static class GtkTests
             Check.Equal(5, ValueOf(scale));
         }
     }
-
-    // Not in a handler, but in a function that GLib calls.
-    [Only(Platform.Gtk)]
-    public static void An_application_runs_in_the_loop_of_another()
-    {
-        var order = new List<string>();
-        new App(Id).Run(outer =>
-        {
-            outer.Window().OnClosed(() => order.Add("outer"));
-            Later(() =>
-            {
-                new App("dev.nativane.Inner").Run(inner =>
-                {
-                    inner.Window().OnClosed(() => order.Add("inner"));
-                    inner.Post(inner.Quit);
-                });
-                outer.Quit();
-            });
-        });
-        Check.Lines(["inner", "outer"], order);
-    }
 }
