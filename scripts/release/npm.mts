@@ -16,7 +16,7 @@ import { cpSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } fr
 import { createServer } from "node:http";
 import type { ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
-import { dirname, join } from "node:path";
+import { dirname, join, resolve } from "node:path";
 
 import { packageFor, PLATFORMS } from "../../bindings/typescript/src/platforms.ts";
 
@@ -197,7 +197,7 @@ if (version === undefined || from === undefined || to === undefined || given.len
   console.error("usage: npm.mts pack|try <version> <from> <to>, see the top of the file");
   process.exitCode = 2;
 } else if (command === "pack") {
-  pack(version, from, to);
+  pack(version, resolve(from), resolve(to));
 } else {
-  await attempt(version, from, to);
+  await attempt(version, resolve(from), resolve(to));
 }

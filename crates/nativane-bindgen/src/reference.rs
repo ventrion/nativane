@@ -537,6 +537,7 @@ pub(crate) fn fence(out: &mut String, path: &str, code: &str) {
         "mm" => "objc++",
         "py" => "python",
         "go" => "go",
+        "ts" => "ts",
         "sh" => "sh",
         "ps1" => "powershell",
         "toml" => "toml",

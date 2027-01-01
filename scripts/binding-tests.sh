@@ -731,6 +731,28 @@ END
     go -C "$module" build "$@" -o "$program" .
 }
 
+# typescript_guides <binding>: copies the programs of the guides to $out/guides, beside a
+# `node_modules` from which Node finds the package by its name, as the programs import it.
+# The link has to lead out of `node_modules`, where Node does not run TypeScript. On Windows
+# it is a junction, which needs no right that a symbolic link does.
+typescript_guides() {
+    node -e '
+        const fs = require("node:fs"), path = require("node:path");
+        const [binding, from, to, ...guides] = process.argv.slice(1);
+        // Removes the link itself, not what it leads to.
+        fs.rmSync(to, { recursive: true, force: true });
+        fs.mkdirSync(path.join(to, "node_modules"), { recursive: true });
+        fs.symlinkSync(binding, path.join(to, "node_modules", "nativane"), "junction");
+        fs.copyFileSync(path.join(from, "package.json"), path.join(to, "package.json"));
+        for (const guide of guides) {
+            fs.cpSync(path.join(from, guide), path.join(to, guide), {
+                recursive: true,
+                filter: (file) => fs.statSync(file).isDirectory() || file.endsWith(".ts"),
+            });
+        }
+    ' "$1" "$root/docs/guides" "$out/guides" "${guides[@]}"
+}
+
 # The addon has the functions by which a test acts as the user, so it only loads with a
 # library that has `test-support`.
 test_typescript() {
@@ -785,6 +807,11 @@ test_typescript() {
     fi
     NATIVANE_NODE=$node examples "$files/examples" the_counter_counts \
         the_form_greets_whoever_accepts_the_terms the_tasks_are_added_ticked_off_and_removed
+    typescript_guides "$files"
+    local i
+    for i in "${!guides[@]}"; do
+        NATIVANE_NODE=$node examples "$out/guides/${guides[i]}" "${guide_tests[i]}"
+    done
     # It has no function for a widget of the platform yet. Without a screen there are none.
     [[ $backend == headless ]] || left_out=(--skip content)
     suite "$node" "$files/conformance/main.ts"

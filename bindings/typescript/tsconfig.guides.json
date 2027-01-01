@@ -1,0 +1,7 @@
+// The programs of the guides in docs/guides, with the same settings. They import the package
+// by its name, which `paths` finds from there.
+{
+  "extends": "./tsconfig.json",
+  "compilerOptions": { "paths": { "nativane": ["./src/index.ts"] } },
+  "include": ["../../docs/guides/*/*.ts"]
+}

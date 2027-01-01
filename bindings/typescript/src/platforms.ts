@@ -2,7 +2,7 @@
 // as optional ones, and npm installs the one that is for the platform.
 
 /** What npm compares with the computer. */
-export interface Platform {
+interface Platform {
   readonly os: NodeJS.Platform;
   readonly cpu: readonly NodeJS.Architecture[];
   /** Linux with another C library, as Alpine has it, cannot load these. */
