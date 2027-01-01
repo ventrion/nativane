@@ -237,7 +237,7 @@ fn guides(
 mod tests {
     use super::*;
 
-    const ALL: [&str; 41] = [
+    const ALL: [&str; 43] = [
         CORE,
         RUST,
         FFI,
@@ -255,6 +255,8 @@ mod tests {
         GO,
         GO_HEADER,
         GO_EVERY,
+        TYPESCRIPT,
+        TYPESCRIPT_ADDON,
         BLOOD,
         BLOOD_HEADER,
         BLOOD_EVERY,
