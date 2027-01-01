@@ -1263,6 +1263,7 @@ name = "nativane-gtk"
 version = "0.2.0"
 dependencies = [
  "gtk4",
+ "libc",
  "nativane-core",
  "nativane-headless",
  "thiserror",

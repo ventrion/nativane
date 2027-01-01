@@ -711,7 +711,10 @@ fn modal_windows_of_the_program() -> impl Iterator<Item = gtk4::Window> {
 /// transient for that one, directly or not. `older` are those that a Dialog has come in
 /// front of. Of the window around an embedded Window that is modal itself, nobody knows
 /// which of two has the grab, so only one over it counts.
-fn is_behind_modal(window: &gtk4::Window, older: Option<&[glib::WeakRef<gtk4::Window>]>) -> bool {
+pub fn is_behind_modal(
+    window: &gtk4::Window,
+    older: Option<&[glib::WeakRef<gtk4::Window>]>,
+) -> bool {
     let group = window.group();
     let below = |window: &gtk4::Window| {
         std::iter::successors(window.transient_for(), |w| w.transient_for())
