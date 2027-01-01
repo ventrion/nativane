@@ -140,8 +140,27 @@ pub fn readme(readme: &str, state: &str) -> Result<String, String> {
         of("next")?,
         of("not-tried")?,
     );
-    let text = text.replace("](../", "](");
+    let text = from_the_root(&text);
     Ok(format!("{before}{begin}\n\n{text}\n\n{end}{after}"))
+}
+
+/// The links of a text in `docs/` as a text at the root writes them.
+fn from_the_root(text: &str) -> String {
+    let mut parts = text.split("](");
+    let mut out = parts.next().unwrap_or_default().to_owned();
+    for part in parts {
+        out.push_str("](");
+        match part.strip_prefix("../") {
+            Some(rest) => out.push_str(rest),
+            None => {
+                if !part.starts_with('#') && !part.starts_with("https:") {
+                    out.push_str("docs/");
+                }
+                out.push_str(part);
+            }
+        }
+    }
+    out
 }
 
 #[cfg(test)]
@@ -177,13 +196,14 @@ mod tests {
 
     #[test]
     fn the_readme_takes_the_state_between_its_marks() {
-        let state = "# State\n\n## Works\n\n- [a](../a.md)\n\n## Not there\n\n- b\n\n## Not tried\n\n\
-                     c\n\n## Next\n\n- d\n";
+        let state = "# State\n\n## Works\n\n- [a](../a.md) [b](b.md#c) [d](https://d.dev)\n\n\
+                     ## Not there\n\n- b\n\n## Not tried\n\nc\n\n## Next\n\n- d\n";
         let (begin, end) = README_MARKS;
         let old = format!("top\n{begin}\nold\n{end}\nbottom\n");
         let new = readme(&old, state).unwrap();
         assert!(new.starts_with("top\n") && new.ends_with("\nbottom\n"));
-        assert!(new.contains("- [a](a.md)") && !new.contains("old"), "{new}");
+        let links = "- [a](a.md) [b](docs/b.md#c) [d](https://d.dev)";
+        assert!(new.contains(links) && !new.contains("old"), "{new}");
         assert_eq!(readme(&new, state).unwrap(), new);
         assert!(readme("top\n", state).is_err());
         assert!(readme(&old, "## Works\n\n- a\n").is_err());
