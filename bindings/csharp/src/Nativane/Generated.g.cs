@@ -10,23 +10,6 @@ using System.Threading.Tasks;
 
 namespace Nativane;
 
-/// <summary>What a platform may or may not have.</summary>
-public enum Capability
-{
-    /// <summary>The backend can show more than one window at a time.</summary>
-    MultipleWindows = 1,
-    /// <summary>The backend can capture the UI as an image.</summary>
-    Screenshot = 2,
-    /// <summary>The backend can place a platform widget in a NativeHost.</summary>
-    NativeHost = 3,
-    /// <summary>The backend shows the Menus of a Window, and their shortcuts work.</summary>
-    Menus = 4,
-    /// <summary>
-    /// The backend shows an OpenDialog and a SaveDialog. Without it, each counts as cancelled when it is opened.
-    /// </summary>
-    FileDialogs = 5,
-}
-
 /// <summary>How a container places its children on the cross axis.</summary>
 public enum Align
 {

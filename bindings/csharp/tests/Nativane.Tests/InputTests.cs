@@ -3,6 +3,7 @@ using System;
 using System.Collections;
 using System.Collections.Generic;
 using System.Linq;
+using System.Runtime.InteropServices;
 using static Nativane.Tests.Library;
 using static Nativane.Tests.Support;
 
@@ -144,6 +145,30 @@ internal static class InputTests
                 Check.Equal(2, b.Value);
             }));
     }
+
+    // For a function that only the library knows of.
+    public static unsafe void What_the_library_refuses_has_not_changed()
+    {
+        Check.Lines(
+            ["State.Value 2"],
+            Refusal(ui =>
+            {
+                var state = ui.State(0);
+                var data = (void*)GCHandle.ToIntPtr(GCHandle.Alloc(state));
+                _ = nva_derived_new(ui.Handle, null, 0, &Increase, data, &Free);
+                Check.Equal(0, state.Value);
+            }).Select(text => $"{text.Split(':')[0]} {text.Split(':').Length}"));
+    }
+
+    [UnmanagedCallersOnly]
+    private static unsafe int Increase(void* data)
+    {
+        ((State<int>)GCHandle.FromIntPtr((nint)data).Target!).Value++;
+        return 1;
+    }
+
+    [UnmanagedCallersOnly]
+    private static unsafe void Free(void* data) => GCHandle.FromIntPtr((nint)data).Free();
 
     // The library does not know of a function that computes a signal which cannot be made.
     public static void Nor_while_one_that_cannot_be_made_is()

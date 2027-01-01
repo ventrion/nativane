@@ -16,7 +16,7 @@ namespace Nativane;
 public sealed unsafe partial class Ui
 {
     private readonly int thread = Environment.CurrentManagedThreadId;
-    private readonly Action<NativaneException>? onError;
+    private Action<NativaneException>? onError;
 
     // What was wrong while the interface was built; null after that.
     private List<Exception>? errors = [];
@@ -147,21 +147,6 @@ public sealed unsafe partial class Ui
         Check(status, method, file, line);
     }
 
-    /// <summary>Whether the platform has something that not every platform has.</summary>
-    /// <param name="capability">What it may have.</param>
-    /// <param name="file">Filled in by the compiler.</param>
-    /// <param name="line">Filled in by the compiler.</param>
-    /// <returns>Whether it has that.</returns>
-    public bool Has(
-        Capability capability,
-        [CallerFilePath] string file = "",
-        [CallerLineNumber] int line = 0)
-    {
-        var answer = Native.nva_app_has(Handle, (int)capability);
-        Check(Math.Min(answer, 0), "Ui.Has", file, line);
-        return answer > 0;
-    }
-
     /// <summary>Ends the application, for a "Quit" in a menu: closes all windows without their
     /// <c>OnCloseRequested</c>, and runs their <c>OnClosed</c>.</summary>
     /// <remarks>
@@ -243,11 +228,15 @@ public sealed unsafe partial class Ui
     // Reports the status of a call that has just been made, if it is an error.
     internal void Check(int status, string method, string file, int line)
     {
-        // The application may have ended on its thread meanwhile.
-        if (status != 0 && status != NativeStatus.Ended)
+        // On another thread, this application may have ended meanwhile.
+        if (status != 0 && (status != NativeStatus.Ended || !IsElsewhere))
         {
-            var isElsewhere = status == NativeStatus.Thread;
-            var reason = isElsewhere ? NativaneException.Elsewhere : Utf8.LastError();
+            var reason = status switch
+            {
+                NativeStatus.Thread => NativaneException.Elsewhere,
+                NativeStatus.Ended => "this belongs to an application that has ended",
+                _ => Utf8.LastError(),
+            };
             Wrong(method, reason, file, line);
         }
     }
@@ -296,6 +285,8 @@ public sealed unsafe partial class Ui
         {
             error.Print();
         }
+        // Who keeps a signal keeps this, and need not keep what the handler has.
+        onError = null;
     }
 
     // The one place where all errors arrive. It never throws, as it is called where C is on

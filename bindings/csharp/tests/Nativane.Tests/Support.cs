@@ -199,7 +199,9 @@ internal static unsafe partial class Library
     private static partial byte* nva_last_error_message();
 
     [LibraryImport(Name)]
-    private static partial byte* nva_test_capabilities(ulong app);
+    internal static partial ulong nva_derived_new(
+        ulong app, ulong* inputs, nuint count, delegate* unmanaged<void*, int> run, void* data,
+        delegate* unmanaged<void*, void> release);
 
     [LibraryImport(Name)]
     private static partial int nva_signal_refresh(ulong signal);
@@ -232,9 +234,6 @@ internal static unsafe partial class Library
 
     // The node with all that is in it, as the core has it.
     internal static string Describe(Node node) => Text(nva_test_describe(node.Handle));
-
-    // Those of the platform as Rust shows them.
-    internal static string Capabilities(Ui ui) => Text(nva_test_capabilities(ui.Handle));
 
     // Whether the library has given a signal up.
     internal static bool IsGone(ulong signal) => nva_signal_refresh(signal) != 0;

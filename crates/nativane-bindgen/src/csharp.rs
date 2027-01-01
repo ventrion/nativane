@@ -39,7 +39,6 @@ const NAMES: &[&str] = &[
     "CallerFilePath",
     "CallerLineNumber",
     "Calls",
-    "Capability",
     "Cell",
     "Computed",
     "Console",
@@ -145,7 +144,6 @@ const UI_METHODS: &[&str] = &[
     "Ended",
     "Failed",
     "Handle",
-    "Has",
     "HasErrors",
     "IsComputing",
     "IsElsewhere",
@@ -384,33 +382,15 @@ fn doc(out: &mut String, indent: &str, summary: &str, remarks: &str) {
 }
 
 fn enums(out: &mut String, spec: &Spec) {
-    let mut one = |ty: &str, summary: &str, values: Vec<(String, i32, &str)>| {
+    for e in &spec.enums {
         out.push('\n');
-        doc(out, "", &xml(summary), "");
-        let _ = writeln!(out, "public enum {ty}\n{{");
-        for (value, code, of) in values {
-            doc(out, "    ", &xml(of), "");
-            let _ = writeln!(out, "    {value} = {code},");
+        doc(out, "", &xml(&e.doc), "");
+        let _ = writeln!(out, "public enum {}\n{{", e.name);
+        for value in &e.values {
+            doc(out, "    ", &xml(&value.doc), "");
+            let _ = writeln!(out, "    {} = {},", name(&value.name), value.code);
         }
         out.push_str("}\n");
-    };
-    let capabilities = spec.capabilities.iter();
-    one(
-        "Capability",
-        "What a platform may or may not have.",
-        capabilities
-            .map(|c| (name(&c.name), c.code, c.doc.as_str()))
-            .collect(),
-    );
-    for e in &spec.enums {
-        let values = e.values.iter();
-        one(
-            &e.name,
-            &e.doc,
-            values
-                .map(|v| (name(&v.name), v.code, v.doc.as_str()))
-                .collect(),
-        );
     }
 }
 

@@ -31,6 +31,13 @@ internal static class LifetimeTests
             {
                 yield return wait;
             }
+            // And those after that.
+            handles.Clear();
+            Make(ui, handles);
+            foreach (var wait in UntilCollected(() => handles.All(IsGone)))
+            {
+                yield return wait;
+            }
         }
 
         [MethodImpl(MethodImplOptions.NoInlining)]
@@ -42,6 +49,47 @@ internal static class LifetimeTests
             derived = count.Map(n => n < 0 ? derived!.Value : n);
             var both = derived.Combine(count, (a, b) => a + b);
             handles.AddRange([count.Handle, derived.Handle, both.Handle]);
+        }
+    }
+
+    public static void Those_that_could_not_be_computed_are_released_at_once()
+    {
+        Run(Signals);
+
+        static IEnumerable Signals(Ui ui)
+        {
+            ui.Window();
+            var count = ui.State(0);
+            for (var i = 0; i < 100; i++)
+            {
+                Check.Throws<TimeoutException>(
+                    () => count.Map(int (_) => throw new TimeoutException()));
+            }
+            // The library gives the lowest place that is free: the last 22 bits.
+            Check.Equal(1ul, (count.Map(n => n).Handle - count.Handle) & 0x3fffff);
+            yield break;
+        }
+    }
+
+    public static void The_handler_for_errors_goes_with_the_application()
+    {
+        Ui? kept = null;
+        var handler = Make(ui => kept = ui);
+        Collect();
+        Check.That(!handler.IsAlive);
+        GC.KeepAlive(kept);
+
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        static WeakReference Make(Action<Ui> keep)
+        {
+            var thing = new Thing();
+            new App(Id).OnError(_ => thing.Touch()).Run(ui =>
+            {
+                keep(ui);
+                ui.Window();
+                ui.Quit();
+            });
+            return new WeakReference(thing);
         }
     }
 

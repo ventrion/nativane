@@ -134,18 +134,53 @@ internal static class RunTests
         Check.Throws<ArgumentNullException>(() => new App(Id).OnError(null!));
     }
 
-    public static void The_platform_says_what_it_has()
+    public static void Nothing_of_an_application_that_has_ended_goes_into_another_one()
     {
-        Run(Asks);
-
-        static IEnumerable Asks(Ui ui)
+        State<string>? name = null;
+        Signal<string>? text = null;
+        Label? label = null;
+        Run(Ends);
+        const string why = "this belongs to an application that has ended";
+        var first = 0;
+        var errors = Wrong(ui => Uses(ui));
+        Check.Lines(Expected(), Places(errors, first));
+        foreach (var error in errors)
         {
+            Check.Equal(why, ((NativaneException)error).Reason);
+        }
+        var later = new List<Exception>();
+        Run(Handler, later.Add);
+        Check.Lines(Expected(), Places(later, first));
+
+        IEnumerable Ends(Ui ui)
+        {
+            (name, label) = (ui.State("a"), ui.Label());
+            text = name.Map(value => value);
             ui.Window();
-            foreach (var capability in Enum.GetValues<Capability>())
-            {
-                Check.Equal(Capabilities(ui).Contains($"{capability}"), ui.Has(capability));
-            }
             yield break;
         }
+
+        void Uses(Ui ui)
+        {
+            var own = ui.State(1);
+            first = Line(1);
+            ui.Label().Text(name!);
+            ui.Label().Text(text!);
+            ui.Column().Child(label!);
+            Check.Equal("1a", own.Combine(name!, (a, b) => $"{a}{b}").Value);
+            Check.Equal("a1", name!.Combine(own, (a, b) => $"{a}{b}").Value);
+            // That is a call of the one that has ended.
+            name!.Map(value => value);
+        }
+
+        IEnumerable Handler(Ui ui)
+        {
+            ui.Window();
+            yield return null;
+            Uses(ui);
+        }
+
+        static string[] Expected() =>
+            ["Label.Text 0", "Label.Text 1", "Column.Child 2", "Signal.Combine 3", "Signal.Combine 4"];
     }
 }

@@ -68,6 +68,14 @@ internal static class SignalTests
         Check.That((Length)3 == new Length(3) && (Length)3 != Length.Auto);
     }
 
+    public static void One_number_for_insets_is_for_all_sides()
+    {
+        Check.Equal(new Insets(8, 8, 8, 8), new Insets(8));
+        Check.Equal(new Insets(8), (Insets)8);
+        Check.Equal(new Insets(4, 0, 0, 2), new Insets(Top: 4, Left: 2));
+        Check.Equal(new Insets(0), new Insets());
+    }
+
     public static void Any_list_of_texts_will_do()
     {
         Run(Lists);
@@ -149,6 +157,15 @@ internal static class SignalTests
             // When in doubt it is one.
             Check.That(IsChange(new Odd()));
             Check.That(IsChange(new Odd()));
+            // What is in an array may be another picture, also for one who looks at a part.
+            ReadOnlyMemory<byte> bytes = new byte[] { 1 };
+            Check.That(IsChange(bytes));
+            Check.That(IsChange(bytes));
+            var picture = ui.State(bytes);
+            var pictures = 0;
+            var seen = picture.Map(_ => ++pictures);
+            picture.Value = bytes;
+            Check.Equal(2, seen.Value);
             yield break;
         }
     }
@@ -201,6 +218,8 @@ internal static class SignalTests
             var name = ui.State("a");
             Check.Equal("<State a>", $"{name}");
             Check.Equal("<Signal 1>", $"{name.Map(text => text.Length)}");
+            // It may be changing there.
+            OnThread(() => Check.Equal("<State>", $"{name}"));
             yield break;
         }
     }
@@ -220,6 +239,7 @@ internal static class SignalTests
                 [
                     $"Signal.Combine: {different}", $"Signal.Combine: {different}",
                     $"Label.Text: {different}", $"Column.Child: {different}",
+                    "Signal.Map: takes a function, not null",
                 ],
                 Refusal(ui =>
                 {
@@ -232,6 +252,8 @@ internal static class SignalTests
                     Check.Equal(8, both.Value);
                     ui.Label().Text(text).Text(both.Map(n => $"{n}"));
                     ui.Column().Child(other.Label());
+                    // What could not be made is one error, whatever it is combined with.
+                    ui.State(1).Map((Func<int, int>)null!).Combine(foreign, (a, b) => a + b);
                 }));
             yield break;
         }
@@ -272,7 +294,6 @@ internal static class SignalTests
                 Check.That(!ui.Post(() => Check.That(false)));
                 ui.CopyText("a");
                 ui.PasteText(_ => Check.That(false));
-                Check.That(!ui.Has(Capability.NativeHost));
                 ui.Quit();
             };
             yield break;

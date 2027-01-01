@@ -52,9 +52,17 @@ public readonly struct Length : IEquatable<Length>
 /// <param name="Right">At the right.</param>
 /// <param name="Bottom">At the bottom.</param>
 /// <param name="Left">At the left.</param>
-public readonly record struct Insets(double Top = 0, double Right = 0, double Bottom = 0, double Left = 0)
+public readonly record struct Insets(
+    double Top = 0, double Right = 0, double Bottom = 0, double Left = 0)
 {
     /// <summary>The same distance on all sides.</summary>
     /// <param name="all">The distance.</param>
-    public static implicit operator Insets(double all) => new(all, all, all, all);
+    public Insets(double all)
+        : this(all, all, all, all)
+    {
+    }
+
+    /// <summary>The same distance on all sides.</summary>
+    /// <param name="all">The distance.</param>
+    public static implicit operator Insets(double all) => new(all);
 }

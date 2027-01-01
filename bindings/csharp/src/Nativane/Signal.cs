@@ -135,10 +135,12 @@ internal static class Signal
         + "returns: load in a handler, and set a state";
 
     // When in doubt a value is another one. One object that is set again may have been changed
-    // in place.
+    // in place, and so may the bytes that a memory shows.
     internal static bool IsSame<T>(T old, T value)
     {
-        if (!typeof(T).IsValueType && value is not (null or string) && ReferenceEquals(old, value))
+        if (value is ReadOnlyMemory<byte>
+            || (!typeof(T).IsValueType && value is not (null or string)
+                && ReferenceEquals(old, value)))
         {
             return false;
         }
@@ -155,7 +157,8 @@ internal static class Signal
     internal static unsafe Signal<T> Derive<T>(
         Func<T> compute, string method, string file, int line, params Input[] inputs)
     {
-        var ui = inputs[0].Ui;
+        // An input of an application that has ended is an error of the one that goes on.
+        var ui = inputs.Select(input => input.Ui).FirstOrDefault(one => !one.Ended, inputs[0].Ui);
         var computed = new Computed<T>(ui, compute, inputs, method, file, line);
         // The error of an input that could not be made was reported. It never changes.
         var handles = inputs.Select(input => input.Handle).Where(one => one != 0).ToArray();
@@ -206,7 +209,8 @@ internal static class Signal
     // Brings the value up to date.
     internal static void Refresh(Input signal)
     {
-        if (signal.Handle != 0 && !signal.Ui.Ended)
+        // Nothing computes that of a state.
+        if (signal.Cell.Source is not null && signal.Handle != 0 && !signal.Ui.Ended)
         {
             _ = Native.nva_signal_refresh(signal.Handle);
         }

@@ -49,19 +49,24 @@ public sealed class NativaneException : Exception
         var own = typeof(NativaneException).Assembly.GetName().Name;
         foreach (var frame in new StackTrace(1, true).GetFrames())
         {
-            // Compiled ahead of time a frame has its method, but no line.
             if (DiagnosticMethodInfo.Create(frame) is not { } method)
+            {
+                break;
+            }
+            var assembly = method.DeclaringAssemblyName;
+            // .NET calls functions of the application, as `Select` does.
+            if (assembly.StartsWith("System.", StringComparison.Ordinal))
             {
                 continue;
             }
-            if (!method.DeclaringAssemblyName.StartsWith(own + ",", StringComparison.Ordinal))
+            if (!assembly.StartsWith(own + ",", StringComparison.Ordinal))
             {
-                if (frame.GetFileName() is { } file)
-                {
-                    return (file, frame.GetFileLineNumber());
-                }
+                // There is none without the file with the symbols, for some calls of a program
+                // that is optimized, and if it is compiled ahead of time. That of a caller
+                // further up would be wrong.
+                return frame.GetFileName() is { } file ? (file, frame.GetFileLineNumber()) : ("", 0);
             }
-            else if (method.DeclaringTypeName == typeof(Callbacks).FullName)
+            if (method.DeclaringTypeName == typeof(Callbacks).FullName)
             {
                 // The library has called the method itself, as with `OnChange(name.Set)`. Those
                 // below have not: they only run the application.

@@ -402,16 +402,68 @@ internal static class ErrorTests
         }
     }
 
+    public static void Without_a_line_of_the_compiler_it_is_that_of_the_stack()
+    {
+        var errors = new List<Exception>();
+        var first = 0;
+        Run(Given, errors.Add);
+        Check.Lines(["Button.OnClick 0", "Signal.Map 1"], Places(errors, first).Order());
+
+        IEnumerable Given(Ui ui)
+        {
+            var count = ui.State(0);
+            first = Line(1);
+            var button = ui.Button().OnClick(() => throw new TimeoutException(), "", 0);
+            var text = count.Map(n => n == 0 ? "" : throw new TimeoutException(), "", 0);
+            ui.Window().Child(button.Text(text));
+            yield return null;
+            Perform(button, "click");
+            count.Value++;
+            foreach (var wait in Until(() => errors.Count == 2))
+            {
+                yield return wait;
+            }
+        }
+    }
+
+    // An optimized program does not know the line of each call.
+    public static void No_line_is_better_than_that_of_another_call()
+    {
+        var error = (NativaneException)Wrong(Hidden)[0];
+        Check.Equal(("", 0), (error.File, error.Line));
+        // .NET has none either, but it only calls.
+        var first = 0;
+        var errors = Wrong(ui =>
+        {
+            Func<IChild[], Row> add = ui.Row().Children;
+            IChild[][] all = [[null!]];
+            first = Line(1);
+            _ = all.Select(add).ToList();
+        });
+        Check.Lines(["Row.Children 0"], Places(errors, first));
+    }
+
+#line hidden
+    private static void Hidden(Ui ui) => ui.Row().Children(ui.Label(), null!);
+#line default
+
     // Nothing that the binding has can do it, so this takes an effect of the C ABI.
     public static unsafe void A_turn_that_never_comes_to_rest_is_told_of_and_ends_in_an_exception()
     {
         var errors = new List<Exception>();
+        var order = new List<string>();
         NativaneException? thrown = null;
         // It is told of again after the last turn, which is printed.
-        Printed(() => thrown = Check.Throws<NativaneException>(() => Run(Restless, errors.Add)));
+        Printed(() => thrown = Check.Throws<NativaneException>(() => Run(Restless, error =>
+        {
+            errors.Add(error);
+            order.Add("error");
+        })));
         Check.Equal(1, errors.Count);
         Check.Equal("App.Run", ((NativaneException)errors[0]).Method);
         Check.Equal(errors[0].Message, thrown!.Message);
+        // The library was in the middle of its work.
+        Check.Lines(["posted", "error"], order);
 
         IEnumerable Restless(Ui ui)
         {
@@ -420,6 +472,7 @@ internal static class ErrorTests
             ui.Window().Child(label);
             yield return null;
             Start(label, count);
+            ui.Post(() => order.Add("posted"));
             foreach (var wait in Until(() => errors.Count > 0))
             {
                 yield return wait;

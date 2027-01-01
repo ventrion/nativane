@@ -115,7 +115,7 @@ internal static class ThreadTests
             [
                 "State.Set 0", "State.Value 1", "State.Value 2", "Signal.Map 3", "Ui.State 4",
                 "Ui.Label 5", "Button.Text 6", "Button.Text 7", "Button.OnClick 8",
-                "Column.Children 9", "Ui.CopyText 10", "Ui.PasteText 11", "Ui.Has 12",
+                "Column.Children 9", "Ui.CopyText 10", "Ui.PasteText 11",
                 "State.Set 0",
             ],
             Places(errors, first));
@@ -149,9 +149,8 @@ internal static class ThreadTests
                 column.Children(button);
                 ui.CopyText("x");
                 ui.PasteText(_ => { });
-                ui.Has(Capability.NativeHost);
             });
-            foreach (var wait in Until(() => errors.Count == 13))
+            foreach (var wait in Until(() => errors.Count == 12))
             {
                 yield return wait;
             }
@@ -160,7 +159,7 @@ internal static class ThreadTests
             Check.Contains("text=String(\"\")", $"text={Library.Property(button, "text")}");
             // And it is still an error if the same value is set.
             OnThread(() => count.Set(1, "ThreadTests.cs", first));
-            foreach (var wait in Until(() => errors.Count == 14))
+            foreach (var wait in Until(() => errors.Count == 13))
             {
                 yield return wait;
             }
@@ -169,8 +168,16 @@ internal static class ThreadTests
 
     public static void Those_while_the_interface_is_built_belong_to_it() =>
         Check.Lines(
-            ["Ui.Label: this is another thread than that of the application: use Ui.Post"],
-            Refusal(ui => OnThread(() => ui.Label())));
+            [
+                "Ui.Label: this is another thread than that of the application: use Ui.Post",
+                // What is made of a state that could not be made is no error of its own.
+                "Ui.State: this is another thread than that of the application: use Ui.Post",
+            ],
+            Refusal(ui => OnThread(() =>
+            {
+                ui.Label();
+                ui.State(1).Map(n => n);
+            })));
 
     public static void Without_a_handler_they_are_printed()
     {
