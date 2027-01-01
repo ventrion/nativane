@@ -691,6 +691,19 @@ static napi_value test_loop(napi_env env, napi_callback_info info)
     return result;
 }
 
+#ifdef _WIN32
+/* testCtrlC(): presses it in the console of this process, for all that are in it. */
+static napi_value test_ctrl_c(napi_env env, napi_callback_info info)
+{
+    (void)env;
+    (void)info;
+    /* A program that was started without Ctrl-C needs it back. */
+    SetConsoleCtrlHandler(NULL, FALSE);
+    GenerateConsoleCtrlEvent(CTRL_C_EVENT, 0);
+    return NULL;
+}
+#endif
+
 /* testBlind(): has the loop of this thread do without the watcher of libuv, if no
    application has run on it yet. */
 static napi_value test_blind(napi_env env, napi_callback_info info)
@@ -718,6 +731,9 @@ bool nativane_add_loop(napi_env env, napi_value exports)
             && add(env, exports, "testNested", nativane_test_nested)
             && add(env, exports, "testIsNested", nativane_test_is_nested)
             && add(env, exports, "testEndNested", nativane_test_end_nested);
+#ifdef _WIN32
+    is_good = is_good && add(env, exports, "testCtrlC", test_ctrl_c);
+#endif
 #endif
     return is_good;
 }
