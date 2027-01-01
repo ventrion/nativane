@@ -17,9 +17,9 @@ use std::sync::Arc;
 use nativane_core::{
     Action, ActionError, Answer, Application, Backend, BackendError, BackendInfo, Capability,
     CaptureError, CopyRequest, EnumValue, Image, ImageFile, ImageFileError, ImageFit, InputEvent,
-    InputSink, Insets, LayoutMode, MeasureRequest, NodeId, Observed, Op, PasteRequest, Pictures,
-    PropertyId, Rect, ScrollAxis, ShownFile, Size, Strings, TextStyle, TurnError, Value,
-    WidgetKind,
+    InputRequest, InputSink, Insets, LayoutMode, MeasureRequest, NodeId, Observed, Op,
+    PasteRequest, Pictures, PropertyId, Rect, ScrollAxis, ShownFile, Size, Strings, TextStyle,
+    TurnError, Value, WidgetKind,
 };
 use objc2::MainThreadMarker;
 use objc2::rc::{Retained, autoreleasepool};
@@ -2258,6 +2258,12 @@ impl Backend for AppKitBackend {
         let result = autoreleasepool(|_| self.shared.act(node, action));
         self.shared.is_acting.set(false);
         result
+    }
+
+    fn input(&mut self, _: NodeId, request: InputRequest) {
+        let reason = "the backend for macOS has no pointer and no keys for a NativeHost yet; they \
+                      come with a later version";
+        request.answer(Err(ActionError::NotPossible(reason.into())));
     }
 
     fn copy_text(&mut self, request: CopyRequest) {

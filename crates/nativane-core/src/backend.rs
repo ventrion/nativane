@@ -247,14 +247,7 @@ pub trait Backend {
     /// the host, and that the first place is in it. A backend without the capability
     /// `host_input` answers [`NotPossible`](ActionError::NotPossible), with what to do
     /// instead.
-    fn input(&mut self, node: NodeId, request: InputRequest) {
-        let _ = node;
-        let name = self.info().name;
-        request.answer(Err(ActionError::NotPossible(format!(
-            "the backend {name:?} has no pointer and no keys for a NativeHost yet; they come \
-             with a later version"
-        ))));
-    }
+    fn input(&mut self, node: NodeId, request: InputRequest);
 
     /// Puts a text on the clipboard of the platform, in place of what is there, also if it
     /// is empty. Line breaks are written as the platform has them.
