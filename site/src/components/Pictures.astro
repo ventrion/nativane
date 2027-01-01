@@ -9,8 +9,10 @@ interface Props {
   state?: string;
   /** Only the first picture of each platform. */
   first?: boolean;
+  /** Leaves out the platforms that have none, instead of saying why. */
+  taken?: boolean;
 }
-const { kind, state, first } = Astro.props;
+const { kind, state, first, taken } = Astro.props;
 const found = await gallery();
 const matches = (entry: any) => entry.kind === kind && (!state || entry.state === state);
 const shown = platforms.map((platform) => {
@@ -33,7 +35,7 @@ const shown = platforms.map((platform) => {
 
 <div class="pictures">
   {
-    shown.map((platform) => (
+    shown.filter((platform) => !taken || platform.pictures.length).map((platform) => (
       <figure data-platform={platform.id}>
         {platform.pictures.map(({ light, dark }) => (
           <picture>
