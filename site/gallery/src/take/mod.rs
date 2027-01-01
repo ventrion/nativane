@@ -429,70 +429,136 @@ fn fill(app: &App, name: &str) -> Result<()> {
 /// platform, among the others. What the run lacks stays as it was.
 fn update(new: &Path, directory: &Path) -> Result<()> {
     merge(new)?;
-    let read = |directory: &Path| -> Result<Value> {
-        let text = std::fs::read_to_string(directory.join("gallery.json"))?;
-        Ok(serde_json::from_str(&text)?)
-    };
-    let (from, mut all) = (read(new)?, read(directory)?);
-    let is_same =
-        |one: &Value, other: &Value, keys: &[&str]| keys.iter().all(|key| one[*key] == other[*key]);
-    let of = |list: &Value, key: &str| list[key].as_array().cloned().unwrap_or_default();
-    let place = ["kind", "state", "platform"];
-    let (taken, mut pictures, mut absent) = (
-        of(&from, "pictures"),
-        of(&all, "pictures"),
-        of(&all, "missing"),
-    );
-    pictures.retain(|old| !taken.iter().any(|one| is_same(one, old, &["file"])));
-    absent.retain(|old| !taken.iter().any(|one| is_same(one, old, &place)));
-    for picture in &taken {
+    let (from, all) = (gallery(new)?, gallery(directory)?);
+    let from = from.ok_or("the run has no pictures")?;
+    let all = all.ok_or("there is no gallery.json to put them into")?;
+    for picture in entries(&from, "pictures") {
         let file = picture["file"].as_str().ok_or("a picture has no file")?;
         let to = directory.join(file);
         std::fs::create_dir_all(to.parent().ok_or("no directory")?)?;
         std::fs::copy(new.join(file), to)?;
     }
-    for one in of(&from, "missing") {
-        let is_there = |list: &[Value]| list.iter().any(|old| is_same(&one, old, &place));
-        if !is_there(&pictures) && !is_there(&taken) && !is_there(&absent) {
-            absent.push(one);
+    // `gallery.json` says what is there: the lists of the platforms may be older
+    // than it, or missing, as in the branch `site-media`.
+    for platform in PLATFORMS {
+        let list = joined(&of_platform(&all, platform), &of_platform(&from, platform));
+        if !is_empty(&list) {
+            write_json(&directory.join(format!("gallery.{platform}.json")), &list)?;
         }
     }
-    println!("{} new among {}", taken.len(), pictures.len() + taken.len());
-    pictures.extend(taken);
-    all["pictures"] = pictures.into();
-    all["missing"] = absent.into();
-    std::fs::write(
-        directory.join("gallery.json"),
-        serde_json::to_string_pretty(&all)?,
-    )?;
-    Ok(())
+    println!("{} new", entries(&from, "pictures").len());
+    merge(directory)
 }
 
-/// One `gallery.json` of the lists of the platforms that are there.
+/// The list of a platform after a run that gave `new`: what the run tells of a
+/// picture takes the place of what was told before, and the rest stays.
+fn joined(old: &Value, new: &Value) -> Value {
+    let has = |list: &[Value], one: &Value, keys: &[&str]| {
+        let is_same = |other: &Value| keys.iter().all(|key| one[*key] == other[*key]);
+        list.iter().any(is_same)
+    };
+    let taken = entries(new, "pictures");
+    let mut pictures = entries(old, "pictures");
+    pictures.retain(|one| !has(&taken, one, &["file"]));
+    pictures.extend(taken.iter().cloned());
+
+    // A picture that is there needs no reason: some come from another machine than
+    // that of the run, such as the dialogs of macOS.
+    let shot = ["kind", "state"];
+    let reasons = entries(new, "missing");
+    let mut missing = entries(old, "missing");
+    missing.retain(|one| !has(&reasons, one, &shot));
+    missing.extend(reasons);
+    missing.retain(|one| !has(&pictures, one, &shot));
+
+    let failures = entries(new, "failed");
+    let mut failed = entries(old, "failed");
+    failed.retain(|one| {
+        let file = file_of(one);
+        !taken.iter().any(|picture| picture["file"] == *file)
+            && !failures.iter().any(|other| file_of(other) == file)
+    });
+    failed.extend(failures);
+    json!({ "pictures": pictures, "missing": missing, "failed": failed })
+}
+
+/// Whether a list tells of nothing: no picture, no reason and no failure.
+fn is_empty(list: &Value) -> bool {
+    ["pictures", "missing", "failed"]
+        .iter()
+        .all(|key| entries(list, key).is_empty())
+}
+
+/// One `gallery.json` of the lists of the platforms. Of a platform without a list
+/// it keeps what it had.
 fn merge(directory: &Path) -> Result<()> {
+    let before = gallery(directory)?;
     let (mut pictures, mut absent, mut failed) = (Vec::new(), Vec::new(), Vec::new());
     let mut platforms = Vec::new();
     for platform in PLATFORMS {
         let file = directory.join(format!("gallery.{platform}.json"));
-        let Ok(text) = std::fs::read_to_string(&file) else {
-            println!("no pictures of {platform}");
-            continue;
+        let list = match (read_json(&file)?, &before) {
+            (Some(list), _) => list,
+            (None, Some(before)) => of_platform(before, platform),
+            (None, None) => Value::Null,
         };
-        let mut list: Value = serde_json::from_str(&text)?;
-        for (key, all) in [("pictures", &mut pictures), ("missing", &mut absent)] {
-            all.append(list[key].as_array_mut().ok_or("a list is not one")?);
+        if entries(&list, "pictures").is_empty() {
+            println!("no pictures of {platform}");
         }
-        failed.append(list["failed"].as_array_mut().ok_or("a list is not one")?);
+        if is_empty(&list) {
+            continue;
+        }
+        pictures.append(&mut entries(&list, "pictures"));
+        absent.append(&mut entries(&list, "missing"));
+        failed.append(&mut entries(&list, "failed"));
         platforms.push(platform);
     }
     let gallery = json!({
         "platforms": platforms, "pictures": pictures,
         "missing": absent, "failed": failed,
     });
-    std::fs::write(
-        directory.join("gallery.json"),
-        serde_json::to_string_pretty(&gallery)?,
-    )?;
+    write_json(&directory.join("gallery.json"), &gallery)?;
     println!("{} pictures of {platforms:?}", pictures.len());
     Ok(())
+}
+
+/// The `gallery.json` of a directory, if it has one.
+fn gallery(directory: &Path) -> Result<Option<Value>> {
+    read_json(&directory.join("gallery.json"))
+}
+
+/// What is in a file, if it is there. One that cannot be read is an error, or its
+/// pictures would be taken for lost.
+fn read_json(file: &Path) -> Result<Option<Value>> {
+    match std::fs::read_to_string(file) {
+        Ok(text) => Ok(Some(serde_json::from_str(&text)?)),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(None),
+        Err(error) => Err(error.into()),
+    }
+}
+
+fn entries(list: &Value, key: &str) -> Vec<Value> {
+    list[key].as_array().cloned().unwrap_or_default()
+}
+
+/// The file that a failure is about: a failure is a text that begins with it.
+fn file_of(failure: &Value) -> &str {
+    let text = failure.as_str().unwrap_or_default();
+    text.split_once(": ").map_or(text, |(file, _)| file)
+}
+
+/// The part of a `gallery.json` that is the list of one platform.
+fn of_platform(all: &Value, platform: &str) -> Value {
+    let of = |key| {
+        let mut list = entries(all, key);
+        list.retain(|one| one["platform"] == platform);
+        list
+    };
+    let mut failed = entries(all, "failed");
+    failed.retain(|one| file_of(one).starts_with(&format!("{platform}/")));
+    json!({ "pictures": of("pictures"), "missing": of("missing"), "failed": failed })
+}
+
+fn write_json(file: &Path, value: &Value) -> Result<()> {
+    Ok(std::fs::write(file, serde_json::to_string_pretty(value)?)?)
 }
