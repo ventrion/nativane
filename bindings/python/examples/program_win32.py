@@ -46,6 +46,18 @@ class Header(ctypes.Structure):
     _fields_ = [("window", HWND), ("id", ctypes.c_size_t), ("code", UINT)]
 
 
+class Metrics(ctypes.Structure):
+    """``NONCLIENTMETRICSW``, of which only the font of messages is used."""
+
+    # winuser.h: 504 bytes, with ``lfMessageFont``, a ``LOGFONTW`` of 92, at byte 408.
+    _fields_ = [
+        ("size", UINT),
+        ("before", ctypes.c_byte * 404),
+        ("message_font", ctypes.c_byte * 92),
+        ("after", ctypes.c_byte * 4),
+    ]
+
+
 def function(library: str, name: str, returns: Any, *parameters: Any) -> Any:
     found = getattr(ctypes.WinDLL(library), name)
     found.restype, found.argtypes = returns, list(parameters)
@@ -79,6 +91,13 @@ MoveWindow = user32("MoveWindow", BOOL, HWND, INT, INT, INT, INT, BOOL)
 ShowWindow = user32("ShowWindow", BOOL, HWND, INT)
 GetClientRect = user32("GetClientRect", BOOL, HWND, ctypes.POINTER(wintypes.RECT))
 GetDpiForWindow = user32("GetDpiForWindow", UINT, HWND)
+SetWindowPos = user32("SetWindowPos", BOOL, HWND, HWND, INT, INT, INT, INT, UINT)
+SystemParametersInfoForDpi = user32(
+    "SystemParametersInfoForDpi", BOOL, UINT, UINT, ctypes.c_void_p, UINT, UINT
+)
+CreateFontIndirect = function(
+    "gdi32", "CreateFontIndirectW", wintypes.HFONT, ctypes.c_void_p
+)
 
 
 class Preferences:
@@ -112,6 +131,16 @@ class Preferences:
             None,
             None,
         )
+        # Sizes are in pixels of the screen, whose scale the window knows once it is
+        # there. The flags are SWP_NOMOVE, SWP_NOZORDER and SWP_NOACTIVATE.
+        dpi = GetDpiForWindow(self.window)
+        width, height = 560 * dpi // 96, 320 * dpi // 96
+        SetWindowPos(self.window, None, 0, 0, width, height, 0x0002 | 0x0004 | 0x0010)
+        look = Metrics(size=ctypes.sizeof(Metrics))
+        # SPI_GETNONCLIENTMETRICS
+        SystemParametersInfoForDpi(0x0029, look.size, ctypes.byref(look), 0, dpi)
+        # The controls have it until the process ends.
+        self.font = CreateFontIndirect(look.message_font)
         style = WS_VISIBLE | WS_TABSTOP | WS_BORDER | LBS_NOTIFY | LBS_NOINTEGRALHEIGHT
         self.list = self._child("ListBox", "", style)
         for name in ("General", "Appearance"):
@@ -134,8 +163,7 @@ class Preferences:
             None,
             None,
         )
-        stock = function("gdi32", "GetStockObject", wintypes.HGDIOBJ, INT)
-        SendMessage(made, WM_SETFONT, stock(17), 0)  # DEFAULT_GUI_FONT
+        SendMessage(made, WM_SETFONT, self.font, 0)
         return made
 
     # snippet: embedded-win32

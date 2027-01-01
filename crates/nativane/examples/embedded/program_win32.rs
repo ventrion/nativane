@@ -4,11 +4,10 @@
 use std::cell::Cell;
 
 use nativane::win32::windows::Win32::Foundation::{HWND, LPARAM, LRESULT, WPARAM};
-use nativane::win32::windows::Win32::Graphics::Gdi::{
-    COLOR_WINDOW, DEFAULT_GUI_FONT, GetStockObject, HBRUSH,
-};
+use nativane::win32::windows::Win32::Graphics::Gdi::{COLOR_WINDOW, CreateFontIndirectW, HBRUSH};
 use nativane::win32::windows::Win32::UI::HiDpi::{
     DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2, GetDpiForWindow, SetProcessDpiAwarenessContext,
+    SystemParametersInfoForDpi,
 };
 use nativane::win32::windows::Win32::UI::WindowsAndMessaging as wm;
 use nativane::win32::windows::core::{Result, w};
@@ -133,6 +132,20 @@ fn create_window() -> Result<HWND> {
             None,
             None,
         )?;
+        // Sizes are in pixels of the screen, whose scale the window knows once it is there.
+        let scale = GetDpiForWindow(window);
+        let [width, height] = [560, 320].map(|size| size * scale as i32 / 96);
+        let keep = wm::SWP_NOMOVE | wm::SWP_NOZORDER | wm::SWP_NOACTIVATE;
+        wm::SetWindowPos(window, None, 0, 0, width, height, keep)?;
+        let mut look = wm::NONCLIENTMETRICSW {
+            cbSize: size_of::<wm::NONCLIENTMETRICSW>() as u32,
+            ..Default::default()
+        };
+        let what = wm::SPI_GETNONCLIENTMETRICS.0;
+        let to = Some((&raw mut look).cast());
+        SystemParametersInfoForDpi(what, look.cbSize, to, 0, scale)?;
+        // The controls have it until the process ends.
+        let font = CreateFontIndirectW(&look.lfMessageFont);
         let child = |class, text, style| {
             let style = wm::WS_CHILD | style;
             let window = Some(window);
@@ -141,7 +154,7 @@ fn create_window() -> Result<HWND> {
                 none, class, text, style, 0, 0, 0, 0, window, None, None, None,
             );
             made.inspect(|made| {
-                let font = Some(WPARAM(GetStockObject(DEFAULT_GUI_FONT).0 as usize));
+                let font = Some(WPARAM(font.0 as usize));
                 wm::SendMessageW(*made, wm::WM_SETFONT, font, None);
             })
         };

@@ -42,7 +42,9 @@ var (
 	isDialogMessage  = user32.NewProc("IsDialogMessageW")
 	translateMessage = user32.NewProc("TranslateMessage")
 	dispatchMessage  = user32.NewProc("DispatchMessageW")
-	getStockObject   = gdi32.NewProc("GetStockObject")
+	setWindowPos     = user32.NewProc("SetWindowPos")
+	parametersForDpi = user32.NewProc("SystemParametersInfoForDpi")
+	createFont       = gdi32.NewProc("CreateFontIndirectW")
 )
 
 type class struct {
@@ -68,9 +70,19 @@ type header struct {
 	code       uint32
 }
 
+// metrics is NONCLIENTMETRICSW, of which only the font of messages is used.
+// winuser.h: 504 bytes, with lfMessageFont, a LOGFONTW of 92, at byte 408.
+type metrics struct {
+	size        uint32
+	before      [404]byte
+	messageFont [92]byte
+	after       [4]byte
+}
+
 // preferences is the window with its list and its own page. page is that of Nativane.
 type preferences struct {
 	window, list, general, page uintptr
+	font                        uintptr
 }
 
 func text(value string) *uint16 {
@@ -81,8 +93,7 @@ func text(value string) *uint16 {
 func (p *preferences) child(of, name string, style uintptr) uintptr {
 	made, _, _ := createWindow.Call(0, uintptr(unsafe.Pointer(text(of))),
 		uintptr(unsafe.Pointer(text(name))), wsChild|style, 0, 0, 0, 0, p.window, 0, 0, 0)
-	font, _, _ := getStockObject.Call(17) // DEFAULT_GUI_FONT
-	sendMessage.Call(made, wmSetFont, font, 0)
+	sendMessage.Call(made, wmSetFont, p.font, 0)
 	return made
 }
 
@@ -100,6 +111,16 @@ func newPreferences() *preferences {
 	p.window, _, _ = createWindow.Call(0, uintptr(unsafe.Pointer(kind.name)),
 		uintptr(unsafe.Pointer(kind.name)), wsOverlappedWindow|wsClipChildren,
 		everywhere, everywhere, 560, 320, 0, 0, 0, 0)
+	// Sizes are in pixels of the screen, whose scale the window knows once it is there.
+	// The flags are SWP_NOMOVE, SWP_NOZORDER and SWP_NOACTIVATE.
+	dpi, _, _ := getDpiForWindow.Call(p.window)
+	setWindowPos.Call(p.window, 0, 0, 0, 560*dpi/96, 320*dpi/96, 0x0002|0x0004|0x0010)
+	look := metrics{}
+	look.size = uint32(unsafe.Sizeof(look))
+	// SPI_GETNONCLIENTMETRICS
+	parametersForDpi.Call(0x0029, uintptr(look.size), uintptr(unsafe.Pointer(&look)), 0, dpi)
+	// The controls have it until the process ends.
+	p.font, _, _ = createFont.Call(uintptr(unsafe.Pointer(&look.messageFont)))
 	p.list = p.child("ListBox", "",
 		wsVisible|wsTabStop|wsBorder|lbsNotify|lbsNoIntegralSize)
 	for _, name := range []string{"General", "Appearance"} {

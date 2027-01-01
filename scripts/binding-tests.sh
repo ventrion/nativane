@@ -5,6 +5,7 @@
 #   scripts/binding-tests.sh cpp headless|gtk|win32|appkit [address]
 #   scripts/binding-tests.sh python headless|gtk|win32|appkit
 #   scripts/binding-tests.sh go headless|gtk|win32|appkit [race]
+#   scripts/binding-tests.sh typescript headless
 #   scripts/binding-tests.sh blood headless|gtk|appkit [address]
 #
 # With `address` everything runs with AddressSanitizer, which on Linux also finds
@@ -46,10 +47,13 @@ usage() {
     echo "usage: scripts/binding-tests.sh cpp headless|gtk|win32|appkit [address]" >&2
     echo "       scripts/binding-tests.sh python headless|gtk|win32|appkit" >&2
     echo "       scripts/binding-tests.sh go headless|gtk|win32|appkit [race]" >&2
+    echo "       scripts/binding-tests.sh typescript headless" >&2
     echo "       scripts/binding-tests.sh blood headless|gtk|appkit [address]" >&2
     exit 2
 }
 [[ $language-$backend != blood-win32 ]] || usage
+# The binding for TypeScript is not whole yet: it has no examples and no program for the suite.
+[[ $language != typescript || $backend == headless ]] || usage
 case $language-$sanitizer in
     *- | cpp-address | go-race | blood-address) ;;
     *) usage ;;
@@ -726,6 +730,23 @@ replace $binding => "$root/bindings/go"
 END
     go -C "$module" vet "$@" .
     go -C "$module" build "$@" -o "$program" .
+}
+
+# The addon is compiled with the headers of Node-API from npm. It has the functions by which
+# a test acts as the user, so it only loads with a library that has `test-support`.
+test_typescript() {
+    local files=$root/bindings/typescript addon=$out/nativane.node flags=()
+    # Where the tools of Windows and macOS differ is for when the binding has run there.
+    [[ ! $is_windows && ! $is_macos ]] || { echo "typescript runs on Linux only so far" >&2; return 1; }
+    cd "$files"
+    npm ci --no-audit --no-fund
+    flags=(-std=c11 -Wall -Wextra -Werror -O2 -fPIC -shared -DNATIVANE_TEST_SUPPORT
+        -I "$files/node_modules/node-api-headers/include" -I "$root/crates/nativane-ffi/include")
+    "${CC:-cc}" "${flags[@]}" native/calls.c native/generated.c -o "$addon" \
+        -L "$out" -lnativane_ffi -lm "-Wl,-rpath,$out"
+    run 60 npm run check
+    NATIVANE_ADDON=$addon run 60 npm test
+    cd "$root"
 }
 
 test_blood() {
