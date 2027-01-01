@@ -3,7 +3,7 @@
   { "language": "python", "registry": "PyPI", "name": "nativane", "install": "pip install nativane", "published": true },
   { "language": "go", "registry": "pkg.go.dev", "name": "nativane", "install": "go get github.com/ventrion/nativane/bindings/go", "published": true },
   { "language": "cpp", "registry": "vcpkg and Conan", "name": "nativane", "install": null, "published": false },
-  { "language": "rust", "registry": "crates.io", "name": "nativane-canvas", "install": "cargo add nativane-canvas", "published": false },
-  { "language": "python", "registry": "PyPI", "name": "nativane-canvas", "install": "pip install nativane-canvas", "published": false },
-  { "language": "go", "registry": "pkg.go.dev", "name": "nativane-canvas", "install": "go get github.com/ventrion/nativane/extensions/canvas/go", "published": false }
+  { "language": "rust", "registry": "crates.io", "name": "nativane-canvas", "install": "cargo add nativane-canvas", "published": true },
+  { "language": "python", "registry": "PyPI", "name": "nativane-canvas", "install": "pip install nativane-canvas", "published": true },
+  { "language": "go", "registry": "pkg.go.dev", "name": "nativane-canvas", "install": "go get github.com/ventrion/nativane/extensions/canvas/go", "published": true }
 ]

@@ -55,49 +55,6 @@ archive=$name-$version-$platform
 crates=(nativane nativane-appkit nativane-core nativane-gtk nativane-headless nativane-inspect
     nativane-web nativane-win32)
 
-# Rust puts the paths of the sources into a library, for what it says when it panics. These
-# are not to be those of the author's computer: has the next builds write others.
-remap=()
-remap_paths() {
-    local one from flags=() quoted=''
-    for one in "$(rustc --print sysroot | tr -d '\r')=/rust" "${CARGO_HOME:-$HOME/.cargo}=/cargo" \
-        "$root=/nativane" "$directory=/$name" "$cargo_target=/target"; do
-        from=${one%=*}
-        [[ ! $is_windows ]] || from=$(cygpath -w "$from")
-        flags+=("--remap-path-prefix=$from=${one##*=}")
-    done
-    # MSVC writes where its file of symbols is.
-    [[ ! $is_windows ]] || flags+=('-Clink-arg=/PDBALTPATH:%_PDB%')
-    if [[ -n ${CARGO_ENCODED_RUSTFLAGS+set}${RUSTFLAGS+set} ]]; then
-        # A variable counts instead of all that the configuration of Cargo says.
-        one=${CARGO_ENCODED_RUSTFLAGS-$(printf %s "${RUSTFLAGS-}" | tr ' ' '\037')}
-        CARGO_ENCODED_RUSTFLAGS=$one$(printf '\037%s' "${flags[@]}")
-        export CARGO_ENCODED_RUSTFLAGS=${CARGO_ENCODED_RUSTFLAGS#$'\037'}
-    else
-        # Added to what the author's configuration says for a target.
-        for one in "${flags[@]}"; do
-            one=${one//\\/\\\\}
-            quoted+="\"${one//\"/\\\"}\","
-        done
-        remap=(--config "target.'cfg(all())'.rustflags=[$quoted]")
-    fi
-}
-
-# What is left would name the author to everybody who gets the library.
-without_home() {
-    local home=$HOME homes found
-    homes=("$home/")
-    [[ ! $is_windows ]] || homes=("$(cygpath -w "$home")\\" "$(cygpath -m "$home")/")
-    for home in "${homes[@]}"; do
-        ! LC_ALL=C grep -q -a -F -e "$home" "$1" || {
-            echo "extension: $library names the directory $home, as here:" >&2
-            found=$(LC_ALL=C tr -c '[:print:]' '\n' < "$1" | grep -F -e "$home" | head -n 3) || true
-            printf '%s\n' "$found" >&2
-            exit 1
-        }
-    done
-}
-
 build_library() {
     local one built=()
     if [[ $quick ]]; then
@@ -105,7 +62,7 @@ build_library() {
             --features c-abi
         built=("$cargo_target/debug/$library")
     else
-        remap_paths
+        remap_paths "$directory=/$name" "$cargo_target=/target"
         for one in "${targets[@]}"; do
             cargo build --manifest-path "$directory/Cargo.toml" $lock --release --lib \
                 --no-default-features --features "c-abi widget" --target "$one" \
@@ -121,7 +78,7 @@ build_library() {
         codesign --force --sign - "$work/lib/$library"
     fi
     # Last, as on macOS the lines above replace such a path.
-    [[ $quick ]] || without_home "$work/lib/$library"
+    [[ $quick ]] || without_build_paths "$work/lib/$library" "$directory"
 }
 
 # The licences that go with the library: that of the extension, and of what is in it.

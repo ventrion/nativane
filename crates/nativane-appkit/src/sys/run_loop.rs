@@ -2,13 +2,15 @@
 
 use std::cell::Cell;
 use std::ptr::NonNull;
+use std::rc::Rc;
+use std::time::Duration;
 
 use block2::RcBlock;
 use objc2::MainThreadMarker;
 use objc2_app_kit::{NSApplication, NSEvent, NSEventModifierFlags, NSEventType};
 use objc2_core_foundation::{
-    CFIndex, CFRetained, CFRunLoop, CFRunLoopActivity, CFRunLoopObserver, kCFRunLoopCommonModes,
-    kCFRunLoopDefaultMode,
+    CFAbsoluteTimeGetCurrent, CFIndex, CFRetained, CFRunLoop, CFRunLoopActivity, CFRunLoopObserver,
+    CFRunLoopTimer, kCFRunLoopCommonModes, kCFRunLoopDefaultMode,
 };
 use objc2_foundation::NSPoint;
 
@@ -88,6 +90,42 @@ impl Drop for Observer {
     }
 }
 
+/// Wakes the loop of the main thread once, after a time, also in a loop of AppKit that follows
+/// the mouse. Not any more when this is dropped.
+pub(crate) struct Alarm {
+    timer: Option<CFRetained<CFRunLoopTimer>>,
+    has_rung: Rc<Cell<bool>>,
+}
+
+impl Alarm {
+    pub fn after(_: MainThreadMarker, time: Duration) -> Alarm {
+        let has_rung = Rc::new(Cell::new(false));
+        let rings = Rc::clone(&has_rung);
+        let block = RcBlock::new(move |_: *mut CFRunLoopTimer| rings.set(true));
+        let when = CFAbsoluteTimeGetCurrent() + time.as_secs_f64();
+        // SAFETY: the block is called with this argument, and only on the main thread, which
+        // this is. Core Foundation holds a copy of it.
+        let timer = unsafe { CFRunLoopTimer::with_handler(None, when, 0.0, 0, 0, Some(&block)) };
+        if let Some(main) = CFRunLoop::main() {
+            // SAFETY: a constant of the system.
+            main.add_timer(timer.as_deref(), unsafe { kCFRunLoopCommonModes });
+        }
+        Alarm { timer, has_rung }
+    }
+
+    pub fn has_rung(&self) -> bool {
+        self.has_rung.get()
+    }
+}
+
+impl Drop for Alarm {
+    fn drop(&mut self) {
+        if let Some(timer) = &self.timer {
+            timer.invalidate();
+        }
+    }
+}
+
 /// Has the loop of the main thread, which this is, go round once without waiting.
 pub(crate) fn pass_once() {
     // SAFETY: a constant of the system.
@@ -132,6 +170,11 @@ pub(crate) fn stop(app: &NSApplication) {
     }
     app.stop(None);
     // It looks after the next event.
+    post_nothing(app);
+}
+
+/// An event that means nothing.
+pub(crate) fn post_nothing(app: &NSApplication) {
     let event = NSEvent::otherEventWithType_location_modifierFlags_timestamp_windowNumber_context_subtype_data1_data2(
         NSEventType::ApplicationDefined,
         NSPoint::ZERO,

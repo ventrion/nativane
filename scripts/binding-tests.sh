@@ -38,6 +38,8 @@ elif [[ ${OS:-} == Windows_NT ]]; then
     root=$(cygpath -m "$root")
 fi
 cd "$root"
+# shellcheck source=scripts/build-lock.sh
+source scripts/build-lock.sh
 language=${1:-} backend=${2:-} sanitizer=${3:-}
 target=${CARGO_TARGET_DIR:-$root/target}
 
@@ -63,6 +65,15 @@ case $backend in
     *) usage ;;
 esac
 
+# Cargo lets the tests that it runs search its own build directory for libraries before
+# where a program says its library is. There, one with other features can be at this
+# moment, from what runs beside. So the programs that a test starts take the one that was
+# built for them here.
+if [[ ! $is_windows && ! $is_macos ]]; then
+    triple=$(rustc -vV | sed -n 's/^host: //p' | tr 'a-z-' 'A-Z_')
+    export "CARGO_TARGET_${triple}_RUNNER=env -u LD_LIBRARY_PATH"
+fi
+
 # Where everything goes that is made here.
 out=$target/bindings/$language/$backend${sanitizer:+-$sanitizer}
 # The library, with the functions by which a test acts as the user.
@@ -78,7 +89,7 @@ build_library() {
 build_shared() {
     local library=$1
     shift
-    [[ ! $is_macos ]] || lock_builds "$target"
+    [[ $is_windows ]] || lock_builds "$target"
     cargo build --locked --no-default-features "$@"
     mkdir -p "$out"
     local file files=("${library##*/}")
@@ -92,7 +103,7 @@ build_shared() {
         rm -f "$out/$file"
         cp "$target/debug/$file" "$out/$file"
     done
-    [[ ! $is_macos ]] || unlock_builds
+    [[ $is_windows ]] || unlock_builds
 }
 
 # The library of the extension that the tests of Python and Go have a handle of: with
@@ -139,11 +150,11 @@ sample_program() {
     program=$(IFS='|' && echo "$*")
     [[ $backend != headless ]] || features=(--no-default-features --features "nativane c-abi")
     # Cargo puts another library of the sample where `build_shared` takes one from.
-    [[ ! $is_macos ]] || lock_builds "$target"
+    [[ $is_windows ]] || lock_builds "$target"
     NATIVANE_SAMPLE_PROGRAM=$program timeout --kill-after=10 120 \
         cargo test --locked -p nativane-sample "${features[@]}" --test programs \
         | tee "$out/sample.log"
-    [[ ! $is_macos ]] || unlock_builds
+    [[ $is_windows ]] || unlock_builds
     grep -q "^test result: ok. 1 passed" "$out/sample.log"
 }
 
@@ -167,9 +178,12 @@ canvas_programs() {
             a_screen_reader_gets_the_parts_and_chooses_one)
         expected=4
     fi
+    # Cargo puts another library of the canvas where `build_shared` takes one from.
+    [[ $is_windows ]] || lock_builds "$target"
     NATIVANE_CANVAS_CHART=$1 NATIVANE_CANVAS_STARS=$2 timeout --kill-after=10 180 \
         cargo test --locked -p nativane-canvas "${features[@]}" --test programs \
         -- --exact "${names[@]}" | tee "$out/canvas.log"
+    [[ $is_windows ]] || unlock_builds
     grep -q "^test result: ok. $expected passed" "$out/canvas.log"
 }
 
@@ -374,6 +388,8 @@ cpp_pkg_config() {
     # shellcheck disable=SC2162
     read -a flags < <(PKG_CONFIG_PATH=$config pkg-config --cflags --libs \
         "nativane${components:+-$components}")
+    # Where the program finds the installed library when it runs, as the README says it.
+    flags+=("-Wl,-rpath,$libdir")
     rm -rf "$with"
     mkdir -p "$with"
     "${CXX:-c++}" -std=c++20 bindings/cpp/examples/counter.cpp -o "$with/counter" "${flags[@]}"
@@ -381,7 +397,7 @@ cpp_pkg_config() {
         "${CXX:-c++}" -std=c++20 bindings/cpp/tests/package/content.cpp -o "$with/content" \
             "${flags[@]}"
     fi
-    LD_LIBRARY_PATH=$libdir examples "$with" the_counter_counts
+    examples "$with" the_counter_counts
 }
 
 # On the host with versions of Python that uv installs, and in the container with
@@ -680,7 +696,11 @@ go_canvas() {
 go_with_static_library() {
     local static=$out/static
     mkdir -p "$static"
+    # Built again, as one for other features may have taken its place.
+    lock_builds "$target"
+    cargo build --locked --no-default-features -p nativane-ffi --features "$backend inspect test-support"
     cp "$target/debug/libnativane_ffi.a" "$static/"
+    unlock_builds
     CGO_LDFLAGS="'-L$static' $(pkg-config --libs gtk4) $CGO_LDFLAGS" \
         go -C bindings/go test -c ${flags[@]+"${flags[@]}"} -o "$static/tests" .
     if ldd "$static/tests" | grep -q libnativane_ffi; then

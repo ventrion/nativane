@@ -15,7 +15,7 @@ use crate::error::export;
 use crate::{by_hand, node};
 
 /// The version of the C ABI: the major and the minor part.
-pub(crate) const ABI_VERSION: (u16, u16) = (0, 7);
+pub(crate) const ABI_VERSION: (u16, u16) = (0, 8);
 
 /// The numbers of the statuses.
 #[allow(missing_docs)]
@@ -144,6 +144,13 @@ unsafe extern "C" fn nva_app_new_within(abi_version: u32, id: *const c_char, id_
 #[unsafe(no_mangle)]
 extern "C" fn nva_app_run(app: u64) -> i32 {
     export(c"nva_app_run", app, move || by_hand::app_run(app))
+}
+
+#[unsafe(no_mangle)]
+extern "C" fn nva_app_step(app: u64, timeout_ms: f64) -> i32 {
+    export(c"nva_app_step", app, move || {
+        by_hand::app_step(app, timeout_ms)
+    })
 }
 
 #[unsafe(no_mangle)]

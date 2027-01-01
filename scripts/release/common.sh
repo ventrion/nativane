@@ -93,3 +93,55 @@ build_wheel() {
     fi
     rm -rf "$into"
 }
+
+# Rust puts the paths of the sources into a library, for what it says when it panics. These
+# are not to be those of the computer that builds it.
+#
+# remap_paths [<directory>=<as>...]: has the next builds write others, for the toolchain, for
+# what Cargo has fetched, for this checkout and for what is named. `cargo build` takes
+# ${remap[@]+"${remap[@]}"}.
+remap=()
+remap_paths() {
+    local one from flags=() quoted=''
+    for one in "$(rustc --print sysroot | tr -d '\r')=/rust" "${CARGO_HOME:-$HOME/.cargo}=/cargo" \
+        "$root=/nativane" "$@"; do
+        from=${one%=*}
+        [[ ! $is_windows ]] || from=$(cygpath -w "$from")
+        flags+=("--remap-path-prefix=$from=${one##*=}")
+    done
+    # MSVC writes where its file of symbols is.
+    [[ ! $is_windows ]] || flags+=('-Clink-arg=/PDBALTPATH:%_PDB%')
+    if [[ -n ${CARGO_ENCODED_RUSTFLAGS+set}${RUSTFLAGS+set} ]]; then
+        # A variable counts instead of all that the configuration of Cargo says.
+        one=${CARGO_ENCODED_RUSTFLAGS-$(printf %s "${RUSTFLAGS-}" | tr ' ' '\037')}
+        CARGO_ENCODED_RUSTFLAGS=$one$(printf '\037%s' "${flags[@]}")
+        export CARGO_ENCODED_RUSTFLAGS=${CARGO_ENCODED_RUSTFLAGS#$'\037'}
+    else
+        # Added to what the author's configuration says for a target.
+        for one in "${flags[@]}"; do
+            one=${one//\\/\\\\}
+            quoted+="\"${one//\"/\\\"}\","
+        done
+        remap=(--config "target.'cfg(all())'.rustflags=[$quoted]")
+    fi
+}
+
+# without_build_paths <library> [<directory>...]: fails if the library names the home
+# directory, this checkout or one of these directories, which everybody who gets it would
+# see.
+without_build_paths() {
+    local library=$1 one places place found
+    shift
+    for one in "$HOME" "$root" "$@"; do
+        places=("$one/")
+        [[ ! $is_windows ]] || places=("$(cygpath -w "$one")\\" "$(cygpath -m "$one")/")
+        for place in "${places[@]}"; do
+            ! LC_ALL=C grep -q -a -F -e "$place" "$library" || {
+                echo "${library##*/} names the directory $place, as here:" >&2
+                found=$(LC_ALL=C tr -c '[:print:]' '\n' < "$library" | grep -F -e "$place" | head -n 3) || true
+                printf '%s\n' "$found" >&2
+                exit 1
+            }
+        done
+    done
+}

@@ -73,6 +73,18 @@ nva_status nva_test_panic_in_turn(nva_app app);
         CHECK(nva_last_error() == (status));                                   \
     } while (0)
 
+/* Runs the application, which makes no difference to it with one call or in steps. With
+   NATIVANE_TEST_STEPS=1 it is in steps, and so all programs are a test for them too. */
+static inline nva_status test_run(nva_app app)
+{
+    if (getenv("NATIVANE_TEST_STEPS") == NULL)
+        return nva_app_run(app);
+    int32_t answer;
+    while ((answer = nva_app_step(app, -1)) == 1)
+        continue;
+    return answer;
+}
+
 /* User data of a callback, on the heap so that a use after the release is
    found. The counts outlive it. */
 struct counts {
@@ -144,7 +156,7 @@ static inline void run_steps(nva_app app, void (*const *of)(void), size_t count)
 {
     struct steps steps = {app, of, count, 0};
     CHECK(nva_app_post(app, run_next_step, &steps, NULL) == NVA_OK);
-    CHECK(nva_app_run(app) == NVA_OK);
+    CHECK(test_run(app) == NVA_OK);
     CHECK(steps.next == count);
 }
 

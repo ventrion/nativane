@@ -36,15 +36,3 @@ if ! command -v nproc > /dev/null; then
         sysctl -n hw.ncpu
     }
 fi
-
-# The scripts for C and the bindings may run at the same time there, and `cargo` puts
-# each library that they build into the same file. So they take it away before the next
-# one builds: lock_builds <target directory>, and unlock_builds.
-lock_builds() {
-    mkdir -p "$1"
-    exec 9> "$1/library.lock"
-    perl -e 'use Fcntl ":flock"; flock(STDIN, LOCK_EX) or die "cannot lock: $!\n"' <&9
-}
-unlock_builds() {
-    exec 9>&-
-}

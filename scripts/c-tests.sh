@@ -15,6 +15,8 @@ root=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 # On Windows as all programs understand it, such as D:/nativane.
 [[ ${OS:-} != Windows_NT ]] || root=$(cygpath -m "$root")
 cd "$root"
+# shellcheck source=scripts/build-lock.sh
+source scripts/build-lock.sh
 backend=${1:-} sanitizer=${2:-}
 tests=crates/nativane-ffi/tests/c
 include=crates/nativane-ffi/include
@@ -35,7 +37,7 @@ case $backend in
     *) echo "usage: scripts/c-tests.sh headless|gtk|win32|appkit [address]" >&2; exit 2 ;;
 esac
 
-[[ ! $is_macos ]] || lock_builds "$target"
+[[ $is_windows ]] || lock_builds "$target"
 cargo build --locked -p nativane-ffi --no-default-features --features "$backend inspect test-support"
 # Away from where the next build puts one without the functions for tests.
 library=$target/c-tests/$backend
@@ -54,12 +56,10 @@ else
     # A file of its own each time, as macOS ends a program whose library was written over.
     rm -f "$library/$file"
     cp "$target/debug/$file" "$library/"
-    if [[ $is_macos ]]; then
-        # Without a copy, as it is large. Cargo makes a new file, too.
-        ln -f "$archive" "$library/"
-        archive=$library/libnativane_ffi.a
-        unlock_builds
-    fi
+    # Without a copy, as it is large. Cargo makes a new file, too.
+    ln -f "$archive" "$library/"
+    archive=$library/libnativane_ffi.a
+    unlock_builds
 fi
 
 # The programs find it by their own search paths, wherever it is.
@@ -190,6 +190,10 @@ for source in "$tests"/*.c "$tests/$backend"/*.c "$tests/$backend"/*.m; do
     echo "running $(basename "$program")"
     # A window that never closes ends here.
     timeout --kill-after=5 60 "$program"
+    if grep -qE 'test_run|RUN_STEPS' "$source"; then
+        echo "running $(basename "$program") in steps"
+        NATIVANE_TEST_STEPS=1 timeout --kill-after=5 60 "$program"
+    fi
     count=$((count + 1))
 done
 

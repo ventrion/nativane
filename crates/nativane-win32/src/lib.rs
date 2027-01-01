@@ -136,6 +136,7 @@ mod window;
 
 use std::cell::RefCell;
 use std::collections::HashMap;
+use std::time::Duration;
 
 use ::windows::Win32::Foundation::HWND;
 use ::windows::Win32::UI::WindowsAndMessaging::WINDOW_STYLE;
@@ -524,6 +525,27 @@ pub fn run_application(app: &Application, win32: &Win32) -> Result<(), RunError>
     run_until(app, win32, || false)
 }
 
+/// [`run_application`] in steps, for a program that has a loop of its own: one round of the
+/// loop, which waits for at most `timeout` if there is nothing to do. Returns whether the
+/// application goes on. The error is the first one of a turn, as that of `run_application`,
+/// and comes with the end.
+pub fn step_application(
+    app: &Application,
+    win32: &Win32,
+    timeout: Option<Duration>,
+) -> Result<bool, RunError> {
+    if event_loop::step(app, || win32.is_over(app), timeout) {
+        return Ok(true);
+    }
+    first_error(win32).map(|()| false)
+}
+
+/// What is returned at the end.
+fn first_error(win32: &Win32) -> Result<(), RunError> {
+    let first = win32.take_errors().into_iter().next();
+    first.map_or(Ok(()), |error| Err(error.into()))
+}
+
 /// The same, but returns as soon as `is_done` returns `true` as well. It is asked
 /// whenever the messages that have waited are handled. For tests.
 pub fn run_until(
@@ -532,6 +554,5 @@ pub fn run_until(
     mut is_done: impl FnMut() -> bool,
 ) -> Result<(), RunError> {
     event_loop::run(app, || win32.is_over(app) || is_done());
-    let first = win32.take_errors().into_iter().next();
-    first.map_or(Ok(()), |error| Err(error.into()))
+    first_error(win32)
 }

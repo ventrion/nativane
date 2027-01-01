@@ -425,7 +425,7 @@ static void equal_texts_of_a_signal_leave_the_list_as_it_is(void)
 
 static void refuse_the_end(void)
 {
-    CHECK_REFUSED(nva_app_run(at.app), NVA_ERROR_STATE);
+    CHECK_REFUSED(test_run(at.app), NVA_ERROR_STATE);
     CHECK_REFUSED(nva_app_destroy(at.app), NVA_ERROR_STATE);
     CHECK_TOLD(1, NVA_ERROR_STATE, "nva_app_destroy");
 }
@@ -474,7 +474,7 @@ static void a_callback_may_call_what_the_contract_says(void)
     start();
     use_the_application();
     /* The refused calls count as those that build the interface. */
-    CHECK_REFUSED(nva_app_run(at.app), NVA_ERROR_INTERFACE);
+    CHECK_REFUSED(test_run(at.app), NVA_ERROR_INTERFACE);
     CHECK(at.a.releases == 1 && at.b.releases == 1 && at.c.releases == 1 && at.c.calls == 0);
 
     /* In a turn they do not prevent the start. */
@@ -597,7 +597,7 @@ static void a_failure_prevents_the_start(void)
     CHECK(at.returned == 1 && at.a.calls == 1 && at.a.releases == 1);
     CHECK_TOLD(1, NVA_ERROR_CALLBACK, "nva_derived_new");
     CHECK(nva_last_error() == NVA_ERROR_CALLBACK);
-    CHECK_REFUSED(nva_app_run(at.app), NVA_ERROR_INTERFACE);
+    CHECK_REFUSED(test_run(at.app), NVA_ERROR_INTERFACE);
 
     /* A property has a value without it. */
     start();
@@ -605,7 +605,7 @@ static void a_failure_prevents_the_start(void)
     CHECK(bind_text(&at.a) == NVA_OK);
     check_failure("nva_label_bind_text");
     CHECK(at.a.releases == 0);
-    CHECK_REFUSED(nva_app_run(at.app), NVA_ERROR_INTERFACE);
+    CHECK_REFUSED(test_run(at.app), NVA_ERROR_INTERFACE);
     CHECK(strstr(nva_last_error_message(), "nva_label_bind_text: Gr") != NULL);
     CHECK(at.a.releases == 1);
 

@@ -13,7 +13,7 @@ use nativane_appkit::objc2_app_kit::{
     NSApplication, NSControl, NSEvent, NSEventMask, NSEventModifierFlags, NSEventType, NSImage,
     NSImageNameApplicationIcon, NSPasteboard, NSView, NSWindow,
 };
-use nativane_appkit::{AppKit, run_until};
+use nativane_appkit::{AppKit, RunError, run_until, step_application};
 use nativane_core::{
     Application, EventKind, NodeId, Observed, PropertyId, UsageError, Value, WidgetKind,
 };
@@ -225,6 +225,20 @@ pub fn others_behind(number: isize) -> usize {
     behind
         .filter(|(_, level, is_own)| *level == 0 && !is_own)
         .count()
+}
+
+thread_local! {
+    /// Whether [`run_application`] does it in steps.
+    pub static IS_IN_STEPS: Cell<bool> = const { Cell::new(false) };
+}
+
+/// That of the backend, in one call or in steps, which makes no difference.
+pub fn run_application(app: &Application, appkit: &AppKit) -> Result<(), RunError> {
+    if !IS_IN_STEPS.get() {
+        return nativane_appkit::run_application(app, appkit);
+    }
+    while step_application(app, appkit, None)? {}
+    Ok(())
 }
 
 /// Calls a function again and again, whatever loop is under way.

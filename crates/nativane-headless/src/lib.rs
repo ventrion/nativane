@@ -86,6 +86,7 @@ use std::rc::Rc;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::thread::{self, Thread};
+use std::time::Duration;
 
 use nativane_core::{
     Action, ActionError, Application, Around, Backend, BackendError, BackendInfo, Capability,
@@ -312,21 +313,30 @@ impl Headless {
     /// in between, until the last root is gone. An error ends it as well; call
     /// it again to go on.
     pub fn run_until_finished(&self) -> Result<(), TurnError> {
-        loop {
-            let is_requested = self.0.requested.swap(false, Ordering::SeqCst);
-            if is_requested {
-                self.0.sink.run_turn()?;
-            }
-            if self.0.sink.is_finished() {
-                return Ok(());
-            }
-            // After every turn, as the next may be requested already each time.
-            self.ask_for_minimum_sizes()?;
-            if !is_requested {
-                // Returns at once if a request has come in since.
-                thread::park();
+        while self.step(None)? {}
+        Ok(())
+    }
+
+    /// One round of [`run_until_finished`](Self::run_until_finished): runs the turn that is
+    /// requested, or waits for a request first, at most for `timeout`. It may return without
+    /// either. Returns whether a root is left.
+    pub fn step(&self, timeout: Option<Duration>) -> Result<bool, TurnError> {
+        if !self.0.requested.load(Ordering::SeqCst) && !self.0.sink.is_finished() {
+            // Both return at once if a request has come in since.
+            match timeout {
+                Some(timeout) => thread::park_timeout(timeout),
+                None => thread::park(),
             }
         }
+        if self.0.requested.swap(false, Ordering::SeqCst) {
+            self.0.sink.run_turn()?;
+        }
+        if self.0.sink.is_finished() {
+            return Ok(false);
+        }
+        // After every turn, as the next may be requested already each time.
+        self.ask_for_minimum_sizes()?;
+        Ok(true)
     }
 
     /// Grows the windows that a resize left lower than their minimum size:

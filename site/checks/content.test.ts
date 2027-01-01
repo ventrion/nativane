@@ -6,6 +6,7 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
+import { isPlanned, unpublished } from '../src/lib/packages.ts';
 import { DATA } from '../src/lib/repo.ts';
 
 test('a new kind of the spec is a finding until its page is whole', () => {
@@ -35,4 +36,26 @@ test('a new kind of the spec is a finding until its page is whole', () => {
   } finally {
     rmSync(directory, { recursive: true, force: true });
   }
+});
+
+test('a command for a package that is not published is a finding', () => {
+  const rust = { language: 'rust', registry: 'crates.io', name: 'nativane', install: 'cargo add nativane', published: true };
+  const go = { language: 'go', registry: 'pkg.go.dev', name: 'nativane', install: 'go get github.com/ventrion/nativane/bindings/go', published: true };
+  const canvas = { ...rust, name: 'nativane-canvas', install: 'cargo add nativane-canvas', published: false };
+  const text = `cargo add nativane
+    cargo add nativane-canvas
+    cargo install --locked nativane-cli.
+    pip install nativane
+    pip install pyobjc-framework-Cocoa
+    go get github.com/ventrion/nativane/bindings/go@v0.2.0
+    go get github.com/ventrion/nativane/extensions/canvas/go`;
+  assert.deepEqual(unpublished(text, [rust, go, canvas]), [
+    'cargo add nativane-canvas',
+    'pip install nativane',
+    'go get github.com/ventrion/nativane/extensions/canvas/go',
+  ]);
+  assert.ok(isPlanned('cargo add nativane-canvas', [rust, go, canvas]));
+  const all = [rust, go, { ...canvas, published: true }];
+  assert.ok(!unpublished(text, all).includes('cargo add nativane-canvas'));
+  assert.ok(!isPlanned('cargo add nativane-canvas', all));
 });

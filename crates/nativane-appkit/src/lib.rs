@@ -145,6 +145,7 @@ mod window;
 
 use std::cell::RefCell;
 use std::collections::HashMap;
+use std::time::Duration;
 
 use nativane_core::{Application, BackendError, NodeId, TurnError, UsageError};
 use objc2::MainThreadMarker;
@@ -486,6 +487,29 @@ pub fn run_application(app: &Application, appkit: &AppKit) -> Result<(), RunErro
     run_until(app, appkit, || false)
 }
 
+/// [`run_application`] in steps, for a program that has a loop of its own: `NSApplication::run`
+/// until a turn has run, or for at most `timeout` if there is none. Returns whether the
+/// application goes on. The error is the first one of a turn, as that of `run_application`,
+/// and comes with the end.
+pub fn step_application(
+    app: &Application,
+    appkit: &AppKit,
+    timeout: Option<Duration>,
+) -> Result<bool, RunError> {
+    let main = main_thread()?;
+    presence::prepare(main);
+    if event_loop::step(main, app, || appkit.is_over(app), timeout) {
+        return Ok(true);
+    }
+    first_error(appkit).map(|()| false)
+}
+
+/// What is returned at the end.
+fn first_error(appkit: &AppKit) -> Result<(), RunError> {
+    let first = appkit.take_errors().into_iter().next();
+    first.map_or(Ok(()), |error| Err(error.into()))
+}
+
 /// The same, but returns as soon as `is_done` returns `true` as well. It is asked
 /// whenever the loop is about to sleep. For tests.
 pub fn run_until(
@@ -496,8 +520,7 @@ pub fn run_until(
     let main = main_thread()?;
     presence::prepare(main);
     event_loop::run(main, app, || appkit.is_over(app) || is_done());
-    let first = appkit.take_errors().into_iter().next();
-    first.map_or(Ok(()), |error| Err(error.into()))
+    first_error(appkit)
 }
 
 fn main_thread() -> Result<MainThreadMarker, BackendError> {

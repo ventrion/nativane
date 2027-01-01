@@ -45,7 +45,7 @@ static void finish(void *user_data)
     CHECK(counter->errors == 0);
     CHECK_REFUSED(nva_button_set_width(counter->button, -8), NVA_ERROR_VALUE);
     CHECK(counter->errors == 1 && counter->last == NVA_ERROR_VALUE);
-    CHECK_REFUSED(nva_app_run(counter->app), NVA_ERROR_STATE);
+    CHECK_REFUSED(test_run(counter->app), NVA_ERROR_STATE);
     CHECK_REFUSED(nva_app_destroy(counter->app), NVA_ERROR_STATE);
 
     /* A node takes its handlers along. */
@@ -107,7 +107,7 @@ static void runs_until_the_window_is_closed(void)
     CHECK_TEXT(nva_test_property(counter.reset, "enabled"), "Bool(false)");
 
     CHECK(nva_app_post(app, start, &counter, NULL) == NVA_OK);
-    CHECK(nva_app_run(app) == NVA_OK);
+    CHECK(test_run(app) == NVA_OK);
     CHECK(counter.clicks == 1);
     CHECK(counter.released == 3);
     CHECK_REFUSED(nva_button_set_text(button, "", 0), NVA_ERROR_ENDED);
@@ -169,10 +169,10 @@ static void a_wrong_call_changes_nothing_and_prevents_the_start(void)
     /* A failed start releases the rest, also what was posted. */
     CHECK(nva_button_on_click(button, nothing, data_new(&counts), data_release) == NVA_OK);
     CHECK(nva_app_post(app, nothing_posted, data_new(&counts), data_release) == NVA_OK);
-    CHECK_REFUSED(nva_app_run(app), NVA_ERROR_INTERFACE);
+    CHECK_REFUSED(test_run(app), NVA_ERROR_INTERFACE);
     CHECK(strstr(nva_last_error_message(), "nva_column_set_gap: property \"gap\"") != NULL);
     CHECK(counts.releases == 5 && counts.calls == 0);
-    CHECK_REFUSED(nva_app_run(app), NVA_ERROR_ENDED);
+    CHECK_REFUSED(test_run(app), NVA_ERROR_ENDED);
     CHECK_REFUSED(nva_app_post(app, nothing_posted, data_new(&counts), data_release),
                   NVA_ERROR_ENDED);
     CHECK(counts.releases == 6 && counts.calls == 0);
@@ -191,7 +191,7 @@ static void the_header_and_the_library_have_to_fit(void)
     CHECK(nva_last_error() == NVA_ERROR_VALUE);
 
     nva_app app = test_app();
-    CHECK_REFUSED(nva_app_run(app), NVA_ERROR_INTERFACE);
+    CHECK_REFUSED(test_run(app), NVA_ERROR_INTERFACE);
 }
 
 struct work {
@@ -212,7 +212,7 @@ static void *on_another_thread(void *user_data)
     struct work *work = user_data;
     CHECK(nva_last_error() == NVA_OK);
     CHECK_REFUSED(nva_label_set_text(work->label, "", 0), NVA_ERROR_THREAD);
-    CHECK_REFUSED(nva_app_run(work->app), NVA_ERROR_THREAD);
+    CHECK_REFUSED(test_run(work->app), NVA_ERROR_THREAD);
     CHECK(nva_window_new(work->app) == 0);
     CHECK(nva_app_post(work->app, close_window, work, NULL) == NVA_OK);
     return NULL;
@@ -227,7 +227,7 @@ static void another_thread_only_posts(void)
     work.label = nva_label_new(work.app);
     CHECK(nva_node_append(work.window, work.label) == NVA_OK);
     CHECK(pthread_create(&thread, NULL, on_another_thread, &work) == 0);
-    CHECK(nva_app_run(work.app) == NVA_OK);
+    CHECK(test_run(work.app) == NVA_OK);
     CHECK(pthread_join(thread, NULL) == 0);
     CHECK(counts.calls == 1);
 }
@@ -281,7 +281,7 @@ static void a_failed_turn_is_told_and_returned_at_the_end(void)
     struct chain chain = {test_app(), 0, 0};
     CHECK(nva_app_on_error(chain.app, turn_failed, &chain, NULL) == NVA_OK);
     open_and_close(&chain);
-    CHECK_REFUSED(nva_app_run(chain.app), NVA_ERROR_TURN);
+    CHECK_REFUSED(test_run(chain.app), NVA_ERROR_TURN);
     CHECK(chain.windows == 250 && chain.errors == 2);
 }
 
@@ -305,11 +305,11 @@ static void two_applications_live_on_one_thread(void)
         CHECK(nva_node_append(two[i].window, two[i].label) == NVA_OK);
     }
     CHECK(nva_app_post(two[0].app, close_the_first, NULL, NULL) == NVA_OK);
-    CHECK(nva_app_run(two[0].app) == NVA_OK);
+    CHECK(test_run(two[0].app) == NVA_OK);
     CHECK_REFUSED(nva_label_set_text(two[0].label, "", 0), NVA_ERROR_ENDED);
     CHECK_TEXT(nva_test_property(two[1].label, "text"), "String(\"second\")");
     CHECK(nva_app_post(two[1].app, close_window, &two[1], NULL) == NVA_OK);
-    CHECK(nva_app_run(two[1].app) == NVA_OK);
+    CHECK(test_run(two[1].app) == NVA_OK);
     CHECK(counts.calls == 1);
 }
 
@@ -388,7 +388,7 @@ static void an_application_quits(void)
     pthread_t thread;
     three_windows();
     CHECK(pthread_create(&thread, NULL, quit_from_another_thread, &three.app) == 0);
-    CHECK(nva_app_run(three.app) == NVA_OK);
+    CHECK(test_run(three.app) == NVA_OK);
     CHECK(pthread_join(thread, NULL) == 0);
     CHECK(three.closed == 3 && three.asked == 0);
 
@@ -396,7 +396,7 @@ static void an_application_quits(void)
     three_windows();
     CHECK(nva_app_post(three.app, quit_in_a_callback, NULL, NULL) == NVA_OK);
     CHECK(nva_app_post(three.app, nothing_posted, data_new(&three.late), data_release) == NVA_OK);
-    CHECK(nva_app_run(three.app) == NVA_OK);
+    CHECK(test_run(three.app) == NVA_OK);
     CHECK(three.closed == 3 && three.asked == 0);
     /* It overtakes what waits, which is released. */
     CHECK(three.late.calls == 0 && three.late.releases == 1);
@@ -405,7 +405,7 @@ static void an_application_quits(void)
     three_windows();
     CHECK(nva_app_post(three.app, nothing_posted, data_new(&three.late), data_release) == NVA_OK);
     CHECK(nva_app_quit(three.app) == NVA_OK && three.closed == 0);
-    CHECK(nva_app_run(three.app) == NVA_OK);
+    CHECK(test_run(three.app) == NVA_OK);
     CHECK(three.closed == 3 && three.asked == 0);
     CHECK(three.late.calls == 0 && three.late.releases == 1);
     CHECK_REFUSED(nva_app_quit(three.app), NVA_ERROR_ENDED);
@@ -413,7 +413,7 @@ static void an_application_quits(void)
     /* That does not make up for a window. */
     nva_app app = test_app();
     CHECK(nva_app_quit(app) == NVA_OK);
-    CHECK_REFUSED(nva_app_run(app), NVA_ERROR_INTERFACE);
+    CHECK_REFUSED(test_run(app), NVA_ERROR_INTERFACE);
 }
 
 int main(void)
