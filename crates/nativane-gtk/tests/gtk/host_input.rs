@@ -60,6 +60,13 @@ fn form() -> Form {
     }
 }
 
+/// A place as it is compared. GTK reckons with `f32`, whose last digits differ between
+/// processors: 12 may be 12.000001. Adding 0 makes 0 of -0.
+fn near(x: f64, y: f64) -> String {
+    let rounded = |n: f64| (n * 100.0).round() / 100.0 + 0.0;
+    format!("{},{}", rounded(x), rounded(y))
+}
+
 /// A control that writes down what it gets, with the place and what is held.
 fn logging() -> (gtk4::DrawingArea, Log) {
     let area = gtk4::DrawingArea::new();
@@ -79,24 +86,28 @@ fn logging() -> (gtk4::DrawingArea, Log) {
     click.connect_pressed(move |click, n, x, y| {
         focused.grab_focus();
         let (button, state) = (click.current_button(), state(click.upcast_ref()));
-        write(format!("press {button} {n} {x},{y} {state:#x}"));
+        write(format!("press {button} {n} {} {state:#x}", near(x, y)));
     });
     let write = say(&log);
     click.connect_released(move |click, n, x, y| {
         let (button, state) = (click.current_button(), state(click.upcast_ref()));
-        write(format!("release {button} {n} {x},{y} {state:#x}"));
+        write(format!("release {button} {n} {} {state:#x}", near(x, y)));
     });
     area.add_controller(click);
     let drag = gtk4::GestureDrag::new();
     let write = say(&log);
-    drag.connect_drag_update(move |_, x, y| write(format!("drag {x},{y}")));
+    drag.connect_drag_update(move |_, x, y| write(format!("drag {}", near(x, y))));
     let write = say(&log);
-    drag.connect_drag_end(move |_, x, y| write(format!("dragged {x},{y}")));
+    drag.connect_drag_end(move |_, x, y| write(format!("dragged {}", near(x, y))));
     area.add_controller(drag);
     let motion = gtk4::EventControllerMotion::new();
     let write = say(&log);
     motion.connect_motion(move |motion, x, y| {
-        write(format!("motion {x},{y} {:#x}", state(motion.upcast_ref())));
+        write(format!(
+            "motion {} {:#x}",
+            near(x, y),
+            state(motion.upcast_ref())
+        ));
     });
     let write = say(&log);
     motion.connect_leave(move |_| write("leave".into()));
