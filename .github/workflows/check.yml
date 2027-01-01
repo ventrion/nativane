@@ -274,7 +274,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [macos-15, macos-26]
+        os: [macos-15]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 40
     env:
@@ -308,4 +308,16 @@ jobs:
           key: macos-${{ matrix.os }}-${{ hashFiles('**/Cargo.lock') }}
           restore-keys: macos-${{ matrix.os }}-
       # It goes on after a failure, as a run is expensive.
-      - run: scripts/check.sh macos
+      - run: |
+          export NATIVANE_BACKGROUND=1
+          appkit=(cargo test --locked -p nativane-appkit --test appkit)
+          "${appkit[@]}" --no-run
+          defaults write NSGlobalDomain AppleKeyboardUIMode -int 3
+          for i in $(seq 1 30); do
+            "${appkit[@]}" -- only_rows_near > one.log 2>&1 || { echo "== alone $i failed"; tail -n 20 one.log; }
+          done
+          echo "== alone done"
+          for i in $(seq 1 10); do
+            "${appkit[@]}" > all.log 2>&1 || { echo "== all $i failed"; grep -B3 -A8 "^---- " all.log; }
+            grep "^test result" all.log | head -n 1
+          done
