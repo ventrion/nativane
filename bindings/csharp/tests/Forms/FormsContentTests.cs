@@ -17,11 +17,11 @@ internal static class FormsContentTests
 
     public static void A_control_is_shown_with_the_loop_of_Nativane()
     {
-        using var box = new TextBox { Text = "first", Width = 120 };
-        Run(Shows);
+        RunApart(Shows);
 
         IEnumerable Shows(Ui ui)
         {
+            using var box = new TextBox { Text = "first", Width = 120 };
             var (own, threads) = (Environment.CurrentManagedThreadId, new List<int>());
             var text = ui.State("first");
             // What Windows Forms calls is in the loop of Nativane, so this is its context.
@@ -59,9 +59,15 @@ internal static class FormsContentTests
 
     public static void One_that_Windows_Forms_has_put_away_is_refused()
     {
-        using var box = new TextBox();
-        var error = Wrong(ui => ui.Window().Child(ui.NativeHost().Content(box.Handle)))[0];
-        Check.Contains("it has a parent already", error.Message);
+        OnThread(
+            () =>
+            {
+                using var box = new TextBox();
+                var error = Wrong(
+                    ui => ui.Window().Child(ui.NativeHost().Content(box.Handle)))[0];
+                Check.Contains("it has a parent already", error.Message);
+            },
+            thread => thread.SetApartmentState(ApartmentState.STA));
     }
 
     public static void A_control_is_in_a_page_in_a_form()

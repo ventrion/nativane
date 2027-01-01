@@ -73,8 +73,8 @@ internal static class WpfTests
                 SizeOf(place.Handle).Height);
         });
         Check.Equal(0, page.Errors.Count);
-        // It was started twice, as it was taken out of the window.
-        Check.Equal(2, page.Closed);
+        // WPF keeps it while it is in no window.
+        Check.Equal(1, page.Closed);
     }
 
     public static void An_await_goes_on_with_the_thread_of_the_window()
@@ -138,11 +138,9 @@ internal static class WpfTests
 
     public static void A_control_of_WPF_is_shown_with_the_loop_of_Nativane()
     {
-        HwndSource? source = null;
-        Support.Run(Shows);
-        source!.Dispose();
+        Support.RunApart(Shows);
 
-        IEnumerable Shows(Ui ui)
+        static IEnumerable Shows(Ui ui)
         {
             var (own, threads) = (Environment.CurrentManagedThreadId, new List<int>());
             var clicks = ui.State(0);
@@ -154,7 +152,7 @@ internal static class WpfTests
                 threads.Add(Environment.CurrentManagedThreadId);
             };
             // A window for it, as a child of HWND_MESSAGE, with WS_CHILD and WS_TABSTOP.
-            source = new HwndSource(new HwndSourceParameters("Inner", 120, 30)
+            using var source = new HwndSource(new HwndSourceParameters("Inner", 120, 30)
             {
                 ParentWindow = -3,
                 WindowStyle = 0x40010000,

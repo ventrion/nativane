@@ -319,15 +319,18 @@ suite() {
 
 test_csharp() {
     local build=$out/dotnet tests=$out/tests examples=$out/examples refused=bindings/csharp/tests/Refused
-    local example built=(counter form tasks) fsharp=$out/fsharp conformance=$out/conformance
+    local example program scale built=(counter form tasks) fsharp=$out/fsharp conformance=$out/conformance
     export DOTNET_CLI_TELEMETRY_OPTOUT=1 DOTNET_NOLOGO=1
     part csharp_tests
     part csharp_tests_aot
     part csharp_refusals
     part csharp_fsharp
     if [[ $backend == win32 ]]; then
-        part csharp_within Forms
-        part csharp_within Wpf
+        for program in Forms Wpf; do
+            for scale in System PerMonitor; do
+                part csharp_within "$program" "$scale"
+            done
+        done
     elif [[ ! $is_windows && ! $is_macos && $backend == headless ]]; then
         # They run on Windows alone, but compile everywhere.
         part csharp_for_windows
@@ -385,16 +388,13 @@ csharp_fsharp() {
     run 60 "$fsharp/fsharp$suffix"
 }
 
-# csharp_within Forms|Wpf: a page in a program of Windows Forms or WPF, once with one scale for all
-# monitors and once with one for each, which a process says before its first window.
+# csharp_within Forms|Wpf System|PerMonitor: a page in a program of Windows Forms or WPF, with one
+# scale for all monitors or one for each, which a process says before its first window.
 csharp_within() {
-    local scale place
-    for scale in System PerMonitor; do
-        place=$out/$1-$scale
-        csharp_build -o "$place" "-p:Scale=$scale" "bindings/csharp/tests/$1"
-        csharp_library "$place"
-        run 120 "$place/$1.exe"
-    done
+    local place=$out/$1-$2
+    csharp_build -o "$place" "-p:Scale=$2" "bindings/csharp/tests/$1"
+    csharp_library "$place"
+    run 120 "$place/$1.exe"
 }
 
 csharp_for_windows() {

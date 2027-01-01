@@ -8,12 +8,24 @@ using Nativane;
 using Nativane.Win32;
 
 // Shows the Window that `build` makes. The page begins when the element comes into a window, and
-// ends when it leaves that.
-internal sealed partial class WpfPage(Nativane.App app, Func<Ui, Nativane.Window> build) : HwndHost
+// ends with that window: WPF keeps it until `Dispose`, or until the dispatcher ends.
+internal sealed partial class WpfPage : HwndHost
 {
     private const int Notify = 0x004E;
+    private readonly Nativane.App app;
+    private readonly Func<Ui, Nativane.Window> build;
     private nint page;
-    private HwndSource? around;
+
+    internal WpfPage(Nativane.App app, Func<Ui, Nativane.Window> build)
+    {
+        (this.app, this.build) = (app, build);
+        // What WPF calls the source is the HWND around.
+        PresentationSource.AddSourceChangedHandler(this, (_, change) =>
+        {
+            (change.OldSource as HwndSource)?.RemoveHook(Listen);
+            (change.NewSource as HwndSource)?.AddHook(Listen);
+        });
+    }
 
     internal Running? Running { get; private set; }
 
@@ -24,14 +36,12 @@ internal sealed partial class WpfPage(Nativane.App app, Func<Ui, Nativane.Window
             page = build(ui).Widget();
             SetParent(page, parent.Handle);
         });
-        around = HwndSource.FromHwnd(parent.Handle);
-        around?.AddHook(Listen);
+        System.Windows.Window.GetWindow(this)!.Closed += (_, _) => Dispose();
         return new HandleRef(this, page);
     }
 
     protected override void DestroyWindowCore(HandleRef window)
     {
-        around?.RemoveHook(Listen);
         // Its OnClosed runs here.
         Running?.Quit();
         DestroyWindow(window.Handle);

@@ -6,6 +6,7 @@ using System.Diagnostics;
 using System.Diagnostics.CodeAnalysis;
 using System.Linq;
 using System.Reflection;
+using System.Threading;
 
 namespace Nativane.Tests;
 
@@ -25,6 +26,9 @@ internal static class Runner
                 continue;
             }
             runs++;
+            // One that hangs is ended from outside, and nobody would know which.
+            using var patience = new Timer(
+                _ => Console.Error.WriteLine($"{name} still runs after 30 s"), null, 30_000, -1);
             try
             {
                 method.CreateDelegate<Action>()();

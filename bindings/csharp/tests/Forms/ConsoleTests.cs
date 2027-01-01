@@ -10,7 +10,7 @@ internal static partial class ConsoleTests
     public static void An_application_runs_and_ends()
     {
         Check.Equal(0, GetConsoleWindow());
-        Check.Equal(0, Alone());
+        Support.OnThread(() => Check.Equal(0, Alone()));
         Check.Equal(0, Environment.ExitCode);
     }
 

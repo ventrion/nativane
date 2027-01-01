@@ -259,10 +259,8 @@ internal static class RowTests
             }
             // About 200 rows in view and as many on each side.
             yield return UntilCollected(() => Living() <= 1_001);
-            // Those of the place that it was scrolled to last are built a turn later.
-            yield return null;
-            Collect();
-            Check.That(Living() > 100);
+            // Those of the place that it was scrolled to last are built in the next turns.
+            yield return UntilCollected(() => Living() is > 100 and <= 1_001);
             scene.List.Records(scene.Tasks, scene.Title);
             yield return UntilCollected(() => Living() == 0);
             things.Clear();
