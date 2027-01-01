@@ -396,17 +396,23 @@ class Extensions(unittest.TestCase):
         told: list[Error] = []
         library = self.library
 
+        def ending(ui: Ui, is_posted: bool) -> Stepper:
+            number = stepper(ui)
+
+            def change(_now: float) -> None:
+                if is_posted:
+                    ui.post(number.destroy)
+                else:
+                    number.destroy()
+
+            return number.on_change(change)
+
         def interface(ui: Ui) -> Iterator[None]:
             around = ui.column()
             ui.window().child(around)
             # The handler ends the node, or what it has posted does.
             for is_posted in (False, True):
-                number = stepper(ui)
-                end = number.destroy
-                number.on_change(
-                    lambda _now, e=end, p=is_posted: ui.post(e) if p else e()
-                )
-                around.child(number)
+                around.child(ending(ui, is_posted))
                 yield
                 library.step(1)
                 yield
@@ -436,9 +442,8 @@ class Extensions(unittest.TestCase):
             # It tells of another event within it.
             library.when_heard(2, 0)
             library.step(1)
-            yield
-            yield
-            yield
+            for _turn in range(4):
+                yield
             self.assertEqual(library.heard(), "change 1;change 3;")
             library.on_heard(lambda: number.amount(20))
             library.step(1)
@@ -454,7 +459,7 @@ class Extensions(unittest.TestCase):
 
         run(interface, told.append)
         self.assertEqual(told_of(told), ["Stepper.change_heard: it has ended"])
-        self.assertEqual(told[0].line, made)
+        self.assertEqual(told[0].lineno, made)
 
     def test_a_value_of_an_enum_that_is_unknown_runs_no_handler(self) -> None:
         told: list[Error] = []

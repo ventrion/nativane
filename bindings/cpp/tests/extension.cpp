@@ -853,6 +853,7 @@ void the_library_may_be_called_when_it_learns_of_an_event()
             },
             [] {},
             [] {},
+            [] {},
             [&] {
                 CHECK_EQUAL(heard(), "change 1;change 3;");
                 on_heard(give);

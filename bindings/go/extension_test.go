@@ -534,6 +534,7 @@ func TestTheLibraryOfAnExtensionMayBeCalledWhenItLearnsOfAnEvent(t *testing.T) {
 			},
 			func() {},
 			func() {},
+			func() {},
 			func() {
 				equal(t, extensiontest.Heard(), "change 1;change 3;")
 				extensiontest.WhenHeard(0, true)
