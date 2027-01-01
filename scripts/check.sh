@@ -481,6 +481,9 @@ gtk_lane_rust() {
     step bindings timeout --kill-after=10 120 \
         cargo test --locked -p nativane-conformance --test bindings
     step bindings-ran some_tests_ran "$logs/gtk/bindings.log"
+    # Here, as this lane ends first. One after the other, as both install the same packages of npm.
+    step typescript-binding scripts/binding-tests.sh typescript gtk
+    step typescript-binding-address scripts/binding-tests.sh typescript gtk address
 }
 
 # Each binding: its tests, its examples and the suite for bindings.
@@ -748,10 +751,18 @@ macos_go() {
     step go-binding-headless scripts/binding-tests.sh go headless
 }
 macos_typescript() {
-    # Nothing is installed for it on the Mac of somebody.
-    if [[ -z ${CI:-} ]] && ! command -v node > /dev/null; then
-        echo "[$part] typescript-binding: skipped, as there is no Node"
-        return
+    # On the Mac of somebody nothing is installed for it, and nothing fetched.
+    if [[ -z ${CI:-} ]]; then
+        local lacks='' headers='path.resolve(process.execPath, "../../include/node/uv.h")'
+        [[ -f $(node -p "$headers" 2> /dev/null) ]] ||
+            lacks="the headers of its Node, which would come from nodejs.org"
+        [[ -d bindings/typescript/node_modules ]] ||
+            lacks="its packages, which \`npm ci\` in bindings/typescript would fetch"
+        command -v node > /dev/null || lacks=Node
+        if [[ $lacks ]]; then
+            echo "[$part] typescript-binding: skipped, as this Mac does not have $lacks"
+            return
+        fi
     fi
     step typescript-binding scripts/binding-tests.sh typescript appkit
     step typescript-binding-headless scripts/binding-tests.sh typescript headless

@@ -58,6 +58,8 @@ export interface ForTests {
   testIsNested: () => boolean;
   /** Ends it. */
   testEndNested: () => void;
+  /** Presses Ctrl-C in the console of this process. Only on Windows. */
+  testCtrlC: () => void;
   /** Destroys an application when Node takes down the environment of this addon. */
   testDestroyAtEnd: (app: bigint) => void;
   /** Whether from now on no text fits into a string. */
