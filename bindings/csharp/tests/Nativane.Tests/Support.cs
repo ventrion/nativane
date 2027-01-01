@@ -231,6 +231,12 @@ internal static unsafe partial class Library
     private static partial byte* nva_test_parts(ulong node);
 
     [LibraryImport(Name)]
+    private static partial byte* nva_test_rows(ulong node);
+
+    [LibraryImport(Name)]
+    private static partial ulong nva_test_child(ulong node, nuint index);
+
+    [LibraryImport(Name)]
     private static partial byte* nva_last_error_message();
 
     [LibraryImport(Name)]
@@ -248,12 +254,14 @@ internal static unsafe partial class Library
 
     // Does what a user does: "click", "toggle", "submit", "close", "type <text>" or
     // "number <n>". The effect is there after the next turn.
-    internal static void Perform(Node node, string action)
+    internal static void Perform(Node node, string action) => Perform(node.Handle, action);
+
+    internal static void Perform(ulong node, string action)
     {
         fixed (byte* text = Encoding.UTF8.GetBytes(action + "\0"))
         {
             Check.That(
-                nva_test_perform(node.Handle, text) == 0,
+                nva_test_perform(node, text) == 0,
                 $"{action}: {Text(nva_last_error_message())}");
         }
     }
@@ -281,6 +289,23 @@ internal static unsafe partial class Library
 
     // The parts that a NativeHost tells, asked for now: "a=text 0,0,20,10; b= 20.5,0,20,10".
     internal static string PartsOf(Node node) => Text(nva_test_parts(node.Handle));
+
+    // The rows that the platform was sent: "3 rows, 0-2 in view, a=x|y, *b=" with a * for a
+    // selected one and a ? for one without texts. Of a List, the place and the text of each.
+    internal static string Rows(Node node) => Text(nva_test_rows(node.Handle));
+
+    // Those in view, as their key and their text.
+    internal static (string Key, string Text)[] RowsInView(Node node) =>
+        [
+            .. Rows(node).Split(" in view")[1].Split(", ").Skip(1).Select(row =>
+            {
+                var parts = row.Split('=', 2);
+                return (parts[0], parts.Length > 1 ? parts[1] : "");
+            }),
+        ];
+
+    // The handle of a child at its place, such as a column of a Table or a row of a List.
+    internal static ulong ChildOf(Node node, int index) => nva_test_child(node.Handle, (nuint)index);
 
     // Whether the library has given a signal up.
     internal static bool IsGone(ulong signal) => nva_signal_refresh(signal) != 0;

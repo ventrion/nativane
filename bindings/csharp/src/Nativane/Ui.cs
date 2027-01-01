@@ -44,8 +44,11 @@ public sealed unsafe partial class Ui
     // The functions that compute a signal and are running, the innermost on top.
     internal readonly Stack<Computed> Computations = new();
 
-    // How many functions are running that compute something else.
+    // How many functions are running that compute something else, such as the parts of a widget
+    // or a key of records, and how many that build a row of a List, in which the library refuses
+    // changes itself.
     private int computing;
+    private int building;
 
     internal Ui(ulong app, Action<NativaneException>? onError)
     {
@@ -263,7 +266,8 @@ public sealed unsafe partial class Ui
         return false;
     }
 
-    // Runs a function that only computes something, such as the parts of a widget.
+    // Runs a function that only computes something, such as the parts of a widget or a key of
+    // records.
     internal TResult Compute<TResult>(Func<TResult> run)
     {
         computing++;
@@ -274,6 +278,21 @@ public sealed unsafe partial class Ui
         finally
         {
             computing--;
+        }
+    }
+
+    // Runs what builds a row of a List. Its errors wait, as those of what computes: what the
+    // handler made would go with the row.
+    internal void BuildRow(Action run)
+    {
+        building++;
+        try
+        {
+            run();
+        }
+        finally
+        {
+            building--;
         }
     }
 
@@ -289,8 +308,10 @@ public sealed unsafe partial class Ui
         }
         if (reader.Line == 0 || told.Add((reader.File, reader.Line)))
         {
-            reader.Wrong(
-                $"this {type.ToLowerInvariant()} is read but is no input: name it with Combine");
+            reader.Wrong(type == "Records"
+                ? "these records are read but are no input: name what Selected or Map makes of them "
+                    + "with Combine"
+                : $"this {type.ToLowerInvariant()} is read but is no input: name it with Combine");
         }
     }
 
@@ -329,9 +350,16 @@ public sealed unsafe partial class Ui
     internal void Failed(string method, Exception e, string file, int line) =>
         Report(new NativaneException(method, NativaneException.Said(e), file, line, e));
 
-    // The library tells of this in the middle of its work.
-    internal void TurnFailed(string reason) =>
-        Report(new NativaneException(Starter, reason), isComputed: true);
+    // The library tells of this in the middle of its work. Of a callback that has failed the
+    // binding has told itself. A List may have too many rows once their height is known.
+    internal void TurnFailed(int status, string reason)
+    {
+        if (status != NativeStatus.Callback)
+        {
+            var method = status == NativeStatus.Limit ? "List.Records" : Starter;
+            Report(new NativaneException(method, reason), isComputed: true);
+        }
+    }
 
     // The interface is built. Returns what was wrong; later errors go to the handler.
     internal List<Exception> Built()
@@ -376,7 +404,8 @@ public sealed unsafe partial class Ui
                 return;
             }
             // What the handler itself computes is printed.
-            var isLater = IsElsewhere || (!isTelling && (isComputed || IsComputing));
+            var isLater = IsElsewhere
+                || (!isTelling && (isComputed || IsComputing || building > 0));
             if (!Ended && onError is not null && isLater)
             {
                 waiting.Enqueue(error);

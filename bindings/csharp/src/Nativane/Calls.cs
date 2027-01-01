@@ -9,7 +9,7 @@ namespace Nativane;
 // What the generated methods call: each takes the function of the library, and reports
 // what is wrong with the name of the method and the place of the call. With a line of 0
 // that is looked for in the stack.
-internal static unsafe class Calls
+internal static unsafe partial class Calls
 {
     internal static ulong Make(
         Ui ui, delegate*<ulong, ulong> make, string method, string file, int line) =>
@@ -306,6 +306,9 @@ internal static unsafe class Pass
 internal static unsafe class Utf8
 {
     private static readonly UTF8Encoding Strict = new(false, true);
+
+    // Whether the library would take it.
+    internal static void Check(string value) => _ = Encode(value);
 
     internal static byte[] Encode(string value) =>
         value is null ? throw new Refused("takes a text, not null") : Bytes(value);
