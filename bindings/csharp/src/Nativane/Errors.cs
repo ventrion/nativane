@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
+using System.Linq;
 
 namespace Nativane;
 
@@ -120,9 +121,28 @@ public sealed class NativaneException : Exception
 public sealed class InterfaceException : AggregateException
 {
     internal InterfaceException(IEnumerable<Exception> errors)
-        : base("the interface could not be built", errors)
+        : base(errors)
     {
     }
+
+    /// <summary>All that is wrong, each in a line.</summary>
+    public override string Message =>
+        "the interface could not be built:" + Lines(
+            error => error is NativaneException ? error.Message : NativaneException.Said(error));
+
+    /// <summary>All that is wrong, with the stacks of what the application has thrown and of this.
+    /// So it is printed if nobody catches it.</summary>
+    /// <returns>The text.</returns>
+    // That of the base would have each error twice, and all of them in one line first.
+    public override string ToString() =>
+        $"{GetType()}: the interface could not be built:" + Lines(
+            error => error is NativaneException { InnerException: null }
+                ? error.Message
+                : error.ToString().Replace("\n", "\n  "))
+        + $"{Environment.NewLine}{StackTrace}";
+
+    private string Lines(Func<Exception, string> text) =>
+        string.Concat(InnerExceptions.Select(error => "\n  " + text(error)));
 }
 
 // What is wrong with a value of the application, such as a text that is null. It never
