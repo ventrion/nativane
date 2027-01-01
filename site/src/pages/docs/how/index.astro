@@ -7,7 +7,8 @@ const architecture = document('docs/architecture.md');
 const parts = sections(architecture.body).filter((part) => /^[12]\. /.test(part.heading));
 ---
 
-<Page title="How it is built">
+<Page title="How Nativane is built: one core, native controls"
+  description="One core in Rust, a backend for each platform that drives its own controls, and typed bindings for C++, Python and Go: how the parts fit together.">
   <h1>How it is built</h1>
   <p>
     For those who want to know before they trust it. <a href="/docs/how/architecture/">The whole

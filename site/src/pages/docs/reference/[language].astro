@@ -12,7 +12,8 @@ const file = `skills/nativane/reference/${language.id}.md`;
 const { title, body } = document(file);
 ---
 
-<Page title={title} indexed={false}>
+<Page title={`${language.name} API reference: every control and method`}
+  description={`The whole API of Nativane for ${language.name} on one page: how to depend on it, a whole application, and every control, property, event and method.`} indexed={false}>
   <h1>{title}</h1>
   <Markdown text={body} from={file} />
 </Page>

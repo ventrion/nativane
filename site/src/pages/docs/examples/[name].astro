@@ -7,6 +7,7 @@ import Pictures from '../../../components/Pictures.astro';
 import { all, gallery } from '../../../lib/data.ts';
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
+import { bare } from '../../../lib/words.ts';
 import { PROGRAMS, read } from '../../../lib/repo.ts';
 
 export async function getStaticPaths() {
@@ -22,7 +23,8 @@ const runs = existsSync(join(PROGRAMS, example.name));
 const languagesOf = Object.keys(samples).length;
 ---
 
-<Page title={`Example ${example.name}`}>
+<Page title={`Example ${example.name}: a native app in ${languagesOf === 1 ? 'Rust' : `${languagesOf} languages`}`}
+  description={`${bare(example.about)} The source and pictures of an example of Nativane, the toolkit for native applications.`}>
   <h1>Example <code>{example.name}</code></h1>
   <Markdown text={example.about} />
   {has && (
