@@ -97,11 +97,10 @@ gtk4 = { version = "0.11", features = ["v4_14"], optional = true }
 [target.'cfg(windows)'.dependencies]
 windows = { version = "0.101", features = [
     "Win32_Graphics_Gdi",
-    "Win32_System_ApplicationInstallationAndServicing",
-    "Win32_System_LibraryLoader",
     "Win32_System_SystemServices",
     "Win32_UI_Controls",
     "Win32_UI_HiDpi",
+    "Win32_UI_Input_KeyboardAndMouse",
     "Win32_UI_Shell",
     "Win32_UI_WindowsAndMessaging",
 ], optional = true }
@@ -397,7 +396,7 @@ impl View {
 
 The others have the same functions with other controls:
 
-- [src/win32.rs](../extensions/sample/src/win32.rs) for Windows. The buttons are in a window of their own, a child of `HWND_MESSAGE` that has its natural size from the start. Its procedure hears of the clicks, passes the font on to what is in it, and asks the window around it for the colours. The buttons look as those of today without you doing anything, except within a program with a loop of its own, where Nativane gives the thread that look only while `start` builds the interface and in its turns, so that what is made at another time has the look that the program's manifest asks for. All calls of Win32 are `unsafe`: say above each why it holds.
+- [src/win32.rs](../extensions/sample/src/win32.rs) for Windows. The buttons are in a window of their own, a child of `HWND_MESSAGE` that has its natural size from the start. Its procedure hears of the clicks, passes the font on to what is in it, and asks the window around it for the colours. The buttons look as those of today without you doing anything, except within a program with a loop of its own, where Nativane gives the thread that look only while `start` builds the interface and in its turns, so that what is made at another time has the look that the program's manifest asks for. When the node is disabled, Nativane disables the window around yours and has it painted anew, of which Windows tells nobody in it: a control of Windows looks disabled only if you disable it, as the sample does on `WM_PAINT` after asking each window around with `IsWindowEnabled`. All calls of Win32 are `unsafe`: say above each why it holds.
 - [src/appkit.rs](../extensions/sample/src/appkit.rs) for macOS. A class of Objective-C, defined with `define_class!`, is what the buttons call. AppKit counts from the bottom, so `frames` turns the places around.
 
 [src/view.rs](../extensions/sample/src/view.rs) is for tests without a screen, and for a platform that you leave out. To leave one out, delete its line in `src/lib.rs`, and its file if you like.

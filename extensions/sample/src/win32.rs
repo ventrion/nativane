@@ -11,12 +11,14 @@ use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, POINT, RECT, WPARAM};
 use windows::Win32::Graphics::Gdi::MapWindowPoints;
 use windows::Win32::System::SystemServices::{SS_CENTER, SS_CENTERIMAGE};
 use windows::Win32::UI::HiDpi::GetDpiForWindow;
+use windows::Win32::UI::Input::KeyboardAndMouse::{EnableWindow, IsWindowEnabled};
 use windows::Win32::UI::Shell::{DefSubclassProc, SetWindowSubclass};
 use windows::Win32::UI::WindowsAndMessaging::{
-    CreateWindowExW, DestroyWindow, GetParent, GetWindowRect, HWND_MESSAGE, PostMessageW,
-    SWP_NOACTIVATE, SWP_NOZORDER, SendMessageW, SetWindowPos, SetWindowTextW, WINDOW_EX_STYLE,
-    WINDOW_STYLE, WM_APP, WM_COMMAND, WM_CTLCOLORBTN, WM_CTLCOLORSTATIC, WM_SETFONT, WM_SIZE,
-    WS_CHILD, WS_CLIPCHILDREN, WS_EX_CONTROLPARENT, WS_TABSTOP, WS_VISIBLE,
+    CreateWindowExW, DestroyWindow, GA_PARENT, GWL_STYLE, GetAncestor, GetParent,
+    GetWindowLongPtrW, GetWindowRect, HWND_MESSAGE, PostMessageW, SWP_NOACTIVATE, SWP_NOZORDER,
+    SendMessageW, SetWindowPos, SetWindowTextW, WINDOW_EX_STYLE, WINDOW_STYLE, WM_APP, WM_COMMAND,
+    WM_CTLCOLORBTN, WM_CTLCOLORSTATIC, WM_PAINT, WM_SETFONT, WM_SIZE, WS_CHILD, WS_CLIPCHILDREN,
+    WS_EX_CONTROLPARENT, WS_TABSTOP, WS_VISIBLE,
 };
 use windows::core::{HSTRING, PCWSTR, w};
 
@@ -196,6 +198,25 @@ fn send(window: HWND, message: u32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
     unsafe { SendMessageW(window, message, Some(wparam), Some(lparam)) }
 }
 
+/// Whether the windows around this one are enabled. Who disables a node of Nativane disables
+/// the window around the widget, of which Windows tells nobody in it.
+fn is_enabled(window: HWND) -> bool {
+    let around = |window: &HWND| {
+        // SAFETY: takes a handle, valid or not.
+        Some(unsafe { GetAncestor(*window, GA_PARENT) })
+    };
+    // Up to the window of the application, which is disabled while a Dialog is over it: that
+    // greys nothing.
+    let is_child = |window: &HWND| {
+        // SAFETY: takes a handle, valid or not. One that is none has no style.
+        let style = unsafe { GetWindowLongPtrW(*window, GWL_STYLE) };
+        style as u32 & WS_CHILD.0 != 0
+    };
+    let mut all = std::iter::successors(around(&window), around).take_while(is_child);
+    // SAFETY: takes a handle, valid or not.
+    all.all(|window| unsafe { IsWindowEnabled(window) }.as_bool())
+}
+
 /// What Windows and the buttons tell the window around them.
 unsafe extern "system" fn procedure(
     window: HWND,
@@ -240,6 +261,17 @@ unsafe extern "system" fn procedure(
             }
             LRESULT(0)
         }
+        // A NativeHost that is disabled has this window painted anew, and nothing more: the
+        // buttons and the text look disabled only once they are themselves.
+        WM_PAINT => {
+            let is_enabled = is_enabled(window);
+            for part in own.parts.get() {
+                // SAFETY: takes a handle, valid or not.
+                let _ = unsafe { EnableWindow(part, is_enabled) };
+            }
+            // SAFETY: passes on what it was called with.
+            unsafe { DefSubclassProc(window, message, wparam, lparam) }
+        }
         // The font of Nativane, for all of them.
         WM_SETFONT => {
             for part in own.parts.get() {
@@ -266,7 +298,10 @@ unsafe extern "system" fn procedure(
 mod tests {
     use std::cell::RefCell;
 
-    use windows::Win32::UI::WindowsAndMessaging::{DispatchMessageW, MSG, PM_REMOVE, PeekMessageW};
+    use windows::Win32::UI::Input::KeyboardAndMouse::{EnableWindow, IsWindowEnabled};
+    use windows::Win32::UI::WindowsAndMessaging::{
+        DispatchMessageW, MSG, PM_REMOVE, PeekMessageW, SetParent, WM_PAINT,
+    };
 
     use super::*;
     use crate::library::Stepper as _;
@@ -306,6 +341,35 @@ mod tests {
         run_loop();
         assert_eq!(heard.take(), [0.0; 0]);
         Ok(())
+    }
+
+    #[test]
+    fn the_controls_follow_what_is_disabled_around_them() -> Result<(), Error> {
+        let view = View::new()?;
+        // As the window around the widget that a NativeHost has.
+        let around = child(
+            HWND_MESSAGE,
+            w!("STATIC"),
+            w!(""),
+            WINDOW_STYLE::default(),
+            WINDOW_EX_STYLE::default(),
+        )?;
+        // SAFETY: both windows were just made.
+        unsafe { SetParent(view.all, Some(around)) }.map_err(failed)?;
+        for is_enabled in [false, true] {
+            // SAFETY: takes a handle.
+            let _ = unsafe { EnableWindow(around, is_enabled) };
+            // What Nativane then has Windows do.
+            send(view.all, WM_PAINT, WPARAM(0), LPARAM(0));
+            for part in view.own.parts.get() {
+                // SAFETY: takes a handle.
+                let follows = unsafe { IsWindowEnabled(part) };
+                assert_eq!(follows.as_bool(), is_enabled);
+            }
+        }
+        drop(view);
+        // SAFETY: made above, and destroyed once.
+        unsafe { DestroyWindow(around) }.map_err(failed)
     }
 
     #[test]
