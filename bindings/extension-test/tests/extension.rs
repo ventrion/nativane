@@ -978,3 +978,48 @@ fn an_instance_is_never_freed_within_an_internal_event() {
     assert_eq!(library.freed_within.get(), Some(false));
     assert_eq!(running.errors(), [""; 0]);
 }
+
+#[test]
+fn an_internal_event_does_not_run_after_it_has_ended_its_node() {
+    let calls: Rc<Cell<usize>> = Rc::default();
+    let called = Rc::clone(&calls);
+    let (running, (_, node)) = start(|ui| {
+        asking(ui, move |node, _| {
+            called.set(called.get() + 1);
+            node.host().destroy();
+        })
+    });
+    // The library has not returned from its call when it asks again.
+    node.call("ask", |own| {
+        own.0.ask();
+        own.0.ask();
+        Ok::<_, String>(())
+    });
+    assert_eq!(calls.get(), 1);
+    assert_eq!(running.errors(), [""; 0]);
+}
+
+#[test]
+fn an_event_that_waits_does_not_run_after_an_internal_event_has_ended_its_node() {
+    let tell: Rc<RefCell<Option<Tell>>> = Rc::default();
+    let log: Rc<Cell<usize>> = Rc::default();
+    let (given, heard) = (Rc::clone(&tell), Rc::clone(&log));
+    let (running, (library, _)) = start(|ui| {
+        let (library, node) = asking(ui, |node, _| node.host().destroy());
+        node.on(
+            "on_done",
+            move |()| heard.set(heard.get() + 1),
+            |_, new| {
+                given.replace(Some(new));
+                Ok::<_, String>(())
+            },
+        );
+        (library, node)
+    });
+    // It waits for its turn when the code of the package ends the node.
+    tell.borrow().as_ref().unwrap()(());
+    library.ask();
+    running.turn();
+    assert_eq!(log.get(), 0);
+    assert_eq!(running.errors(), [""; 0]);
+}

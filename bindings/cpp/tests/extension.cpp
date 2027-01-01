@@ -547,6 +547,26 @@ void an_internal_event_is_heard_at_once_and_only_computes()
     CHECK_EQUAL(told->at(0), refused);
 }
 
+void an_event_that_waits_does_not_run_after_an_internal_event_has_ended_its_node()
+{
+    int changed = 0;
+    const auto told = run([&](nativane::ui ui) {
+        const asked number(ui);
+        ui.window().child(number);
+        number.on_ask([=] { number.destroy(); });
+        number.on_change([&](double) { ++changed; });
+        run_steps(ui, {
+            [] {
+                // It waits for its turn when the code of the package ends the node.
+                nativane_extension_test_test_step(1);
+                nativane_extension_test_test_ask();
+            },
+        });
+    });
+    CHECK(told->empty());
+    CHECK(changed == 0);
+}
+
 void an_instance_is_never_freed_within_an_internal_event()
 {
     const auto make = [](nativane::ui ui, bool is_around, bool has_failed) {
@@ -1054,6 +1074,7 @@ int main()
     RUN(a_handler_that_takes_over_what_the_widget_keeps_gives_nothing_back);
     RUN(the_instance_is_freed_when_its_node_ends_whatever_ends_that);
     RUN(an_internal_event_is_heard_at_once_and_only_computes);
+    RUN(an_event_that_waits_does_not_run_after_an_internal_event_has_ended_its_node);
     RUN(an_instance_is_never_freed_within_an_internal_event);
     RUN(an_error_names_the_line_of_the_application);
     RUN(an_agent_enters_a_value_and_clicks_a_part);

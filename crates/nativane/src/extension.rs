@@ -287,6 +287,12 @@ impl<T> Slot<T> {
     }
 }
 
+/// Whether the node is still there.
+fn has_node(ui: Ui, node: NodeId) -> bool {
+    let app = ui.application();
+    app.is_some_and(|app| app.kind(node).is_ok())
+}
+
 /// The value for an agent. A number is written as in the other languages.
 fn text_of<T: Display + 'static>(value: &T) -> String {
     match (value as &dyn Any).downcast_ref::<f64>() {
@@ -705,8 +711,9 @@ impl<I: 'static> Extension<I> {
                     ui,
                     held: weak.upgrade().map(|held| held as Rc<dyn Any>),
                 };
-                // Never within itself, whatever the library does.
+                // Never within itself, whatever the library does, nor once the node has ended.
                 if let Some(app) = ui.application()
+                    && app.kind(id).is_ok()
                     && let Ok(mut handler) = handler.try_borrow_mut()
                 {
                     let compute = || app.compute(|| computing(ui, || handler(value)));
@@ -899,9 +906,13 @@ impl<I: 'static> Held<I> {
             heard: OnceCell::new(),
         });
         let weak = Rc::downgrade(&slot);
+        let (ui, node) = (self.ui, self.node);
         let sender = Sender::open(app, move |value| {
-            // Gone with the node.
-            if let Some(slot) = weak.upgrade() {
+            // An internal event keeps an instance, and with it its slots, for longer than its
+            // node.
+            if has_node(ui, node)
+                && let Some(slot) = weak.upgrade()
+            {
                 slot.run(value);
             }
         })?;

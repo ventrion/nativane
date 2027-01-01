@@ -972,6 +972,26 @@ class Extensions(unittest.TestCase):
         self.assertEqual(told[1].lineno, at)
         self.assertIsInstance(told[1].__cause__, ValueError)
 
+    def test_a_waiting_event_is_dropped_when_an_internal_event_ends_its_node(
+        self,
+    ) -> None:
+        told: list[Error] = []
+        library = self.library
+        changed: list[float] = []
+
+        def interface(ui: Ui) -> Iterator[None]:
+            number = stepper(ui).on_change(changed.append)
+            ui.window().child(number)
+            number._hear("test_on_ask", None, number.destroy)
+            yield
+            # It waits for its turn when the code of the package ends the node.
+            library.step(1)
+            library.ask()
+            yield
+
+        run(interface, told.append)
+        self.assertEqual((changed, told), ([], []))
+
     def test_an_instance_is_never_freed_within_an_internal_event(self) -> None:
         told: list[Error] = []
         library = self.library

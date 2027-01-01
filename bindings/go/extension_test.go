@@ -922,6 +922,23 @@ func TestAnInternalEventWithAValueGivesItAtOnce(t *testing.T) {
 	}
 }
 
+func TestAnEventThatWaitsDoesNotRunAfterAnInternalEventHasEndedItsNode(t *testing.T) {
+	var changed int
+	told := run(t, func(ui nativane.UI) []func() {
+		number := extensiontest.NewStepper(ui)
+		ui.Window().Child(number)
+		number.OnAsk(number.Destroy)
+		number.OnChange(func(float64) { changed++ })
+		return []func(){func() {
+			// It waits for its turn when the code of the package ends the node.
+			extensiontest.Step(1)
+			extensiontest.Ask()
+		}, func() {}}
+	})
+	equal(t, messages(told), "")
+	equal(t, changed, 0)
+}
+
 func TestAnInstanceIsNeverFreedWithinAnInternalEvent(t *testing.T) {
 	var states []int
 	look := func() { states = append(states, extensiontest.Count(), extensiontest.FreedWithin()) }
