@@ -2,6 +2,7 @@
 using System;
 using System.Collections;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.Linq;
 using System.Runtime.CompilerServices;
 using System.Threading;
@@ -77,6 +78,59 @@ internal static class RecordTests
             }
             Check.Equal(2, files.Count);
             yield return scene.Expect("c2 d1");
+            // And each sees what there is when it begins.
+            files.Update("d", file => file with { Size = 7 });
+            Check.Equal("27", string.Concat(files.Select(file => file.Size)));
+            files.SortByDescending(file => file.Size);
+            Check.Equal("72", string.Concat(files.Select(file => file.Size)));
+            Action<File> put = files.Put;
+            put(new("e", 5));
+            Check.Equal("725", string.Concat(files.Select(file => file.Size)));
+            files.Remove("d");
+            files.Insert(0, new("f", 1));
+            Check.Equal("125", string.Concat(files.Select(file => file.Size)));
+        }
+    }
+
+    public static void What_they_are_in_cannot_be_changed_from_outside()
+    {
+        InScene(Changes);
+
+        static IEnumerable Changes(Scene scene)
+        {
+            var files = scene.Files;
+            var all = files.Map(all => all).Value;
+            Check.That(all is not (IList or ICollection<File>));
+            // A loop over what the function gets may change the records too.
+            foreach (var file in all)
+            {
+                files.Update(file.Name, file => file with { Size = file.Size + 1 });
+                files.Remove("d");
+            }
+            Check.Equal(3, all.Count);
+            Check.Equal(new File("b", 4), all[1]);
+            yield return scene.Expect("a5 b4 c3");
+        }
+    }
+
+    public static void Reading_all_copies_them_once_for_a_change()
+    {
+        InScene(Reads);
+
+        static IEnumerable Reads(Scene scene)
+        {
+            var files = scene.Files;
+            files.Set(Enumerable.Range(0, 100_000).Select(n => new File($"{n}", n)));
+            var all = files.Map(all => all).Value;
+            Check.Equal(0, files.First().Size);
+            var before = GC.GetAllocatedBytesForCurrentThread();
+            for (var i = 0; i < 100; i++)
+            {
+                Check.That(files.Any() && files.First().Size == 0 && all.First().Size == 0);
+            }
+            // One copy has 800 kB.
+            Check.That(GC.GetAllocatedBytesForCurrentThread() - before < 400_000);
+            yield break;
         }
     }
 
@@ -375,12 +429,17 @@ internal static class RecordTests
             files.Map((Func<IReadOnlyList<File>, int>)null!);
             files.Selected((Signal<string[]>)null!);
             files.Selected(ui.State<string[]>([null!]));
+            files.Get("\ud800");
+            Check.That(!files.TryGet("\ud800", out _));
+            Check.That(!files.Remove("\ud800"));
+            Check.That(!files.Update("\ud800", file => file));
+            files.Selected(ui.State<string[]>(["a", "\ud800"]));
             scene.Table.Records((Records<File>)null!, _ => []);
             scene.Table.Records(files, null!);
             yield return scene.Expect("a4 b3 c2 d1");
             Check.Equal("", scene.Asked);
             Check.Lines(
-                Enumerable.Range(0, 22).Select(n => $"{n}"),
+                Enumerable.Range(0, 27).Select(n => $"{n}"),
                 errors.Select(error => $"{((NativaneException)error).Line - first}"));
             Check.Lines(
                 [
@@ -406,6 +465,8 @@ internal static class RecordTests
                     "Records.Map: takes a function, not null",
                     "Records.Selected: takes a signal of keys, not null",
                     "Records.Selected: takes keys, not null",
+                    .. new[] { "Get", "TryGet", "Remove", "Update", "Selected" }.Select(method =>
+                        $"Records.{method}: takes a text, not one with half of a surrogate pair"),
                     "Table.Records: takes records, not null",
                     "Table.Records: takes a function, not null",
                 ],
@@ -464,6 +525,23 @@ internal static class RecordTests
             yield return null;
             yield return null;
             Told($"Records.SortBy: {Computes}", $"Records.Set: {Computes}");
+
+            // The key of one record as well.
+            var isSetting = false;
+            var keyed = ui.Records([1], n =>
+            {
+                if (isSetting)
+                {
+                    state.Set(1);
+                }
+                return $"{n}";
+            });
+            isSetting = true;
+            keyed.Put(2);
+            Check.Equal(0, state.Value);
+            yield return null;
+            yield return null;
+            Told($"State.Set: {Computes}");
         }
 
         void Told(params string[] expected)
@@ -611,6 +689,80 @@ internal static class RecordTests
         }
     }
 
+    public static void A_hundred_thousand_that_are_kept_sorted_neither()
+    {
+        InScene(Many);
+
+        static IEnumerable Many(Scene scene)
+        {
+            const int count = 300;
+            var all = Enumerable.Range(0, 100_000).Select(n => new File($"{n}", 2 * n)).ToList();
+            var sorted = scene.Ui.Records(all, file => file.Name);
+            sorted.KeepSorted(scene.Ui.TableColumn(), file => file.Size);
+            scene.Files.Set(all);
+            yield return null;
+            // That moves all records by one, but looks for none.
+            var watch = Stopwatch.StartNew();
+            for (var n = 0; n < count; n++)
+            {
+                scene.Files.Insert(0, new($"new {n}", 1));
+            }
+            var inserting = watch.Elapsed;
+            watch.Restart();
+            for (var n = 0; n < count; n++)
+            {
+                // Two places on.
+                sorted.Update($"{n * 7}", file => file with { Size = file.Size + 5 });
+            }
+            var moving = watch.Elapsed;
+            Check.Equal("1 2 0 3", string.Join(" ", sorted.Take(4).Select(file => file.Name)));
+            // Many times that, if the places of all are written again.
+            Check.That(
+                moving < (10 * inserting) + TimeSpan.FromMilliseconds(500),
+                $"{moving} for moving, {inserting} for inserting");
+        }
+    }
+
+    public static void Those_that_are_kept_sorted_are_found_after_any_changes()
+    {
+        Run(Changes);
+
+        static IEnumerable Changes(Ui ui)
+        {
+            ui.Window();
+            var random = new Random(11);
+            var files = ui.Records<File>([], file => file.Name);
+            files.KeepSorted(ui.TableColumn(), file => file.Size);
+            var plain = new Dictionary<string, File>();
+            for (var turn = 0; turn < 5000; turn++)
+            {
+                var file = new File($"{random.Next(12)}", random.Next(9));
+                if (random.Next(6) == 0)
+                {
+                    Check.Equal(plain.Remove(file.Name), files.Remove(file.Name));
+                }
+                else
+                {
+                    files.Put(file);
+                    plain[file.Name] = file;
+                }
+                var name = $"{random.Next(12)}";
+                Check.Equal(plain.GetValueOrDefault(name), files.Get(name));
+                if (turn % 5 == 0)
+                {
+                    foreach (var one in plain.Values)
+                    {
+                        Check.Equal(one, files.Get(one.Name));
+                    }
+                    Check.That(files.Count == plain.Count);
+                    Check.That(files.Select(one => one.Size).Order()
+                        .SequenceEqual(files.Select(one => one.Size)));
+                }
+            }
+            yield break;
+        }
+    }
+
     public static void Another_thread_is_told_to_post()
     {
         var errors = new List<Exception>();
@@ -633,6 +785,12 @@ internal static class RecordTests
                 files.Map(int (_) => throw new TimeoutException());
                 Check.Equal(0, files.Count);
                 Check.Equal(0, files.ToArray().Length);
+                // It has nothing to give, and is not told of a second time.
+                var error = Check.Throws<NativaneException>(() => _ = files[0]);
+                Check.Contains(
+                    "Records.Item: this is another thread than that of the application: use "
+                        + "Ui.Post",
+                    error.Message);
                 Check.Equal("<Records>", $"{files}");
                 ui.Post(() => files.Put(new("f", 1)));
             });
@@ -677,6 +835,48 @@ internal static class RecordTests
             // The places are not looked up again before the end.
             files.Insert(0, new("z", 5));
             yield break;
+        }
+    }
+
+    public static void After_the_end_looking_for_a_record_changes_nothing()
+    {
+        const int count = 50_000;
+        for (var round = 0; round < 5; round++)
+        {
+            Records<File>? files = null;
+            InScene(Ends);
+            // None has the place in which it was found before. All threads look at once.
+            using var start = new Barrier(4);
+            var wrong = 0;
+            var threads = Enumerable.Range(0, 4).Select(of => new Thread(() =>
+            {
+                start.SignalAndWait();
+                for (var n = of; n < count; n += count / 20)
+                {
+                    try
+                    {
+                        if (files!.Get($"{n}")?.Name != $"{n}")
+                        {
+                            Interlocked.Increment(ref wrong);
+                        }
+                    }
+                    catch (Exception)
+                    {
+                        Interlocked.Increment(ref wrong);
+                    }
+                }
+            })).ToList();
+            threads.ForEach(thread => thread.Start());
+            threads.ForEach(thread => thread.Join());
+            Check.Equal(0, wrong);
+
+            IEnumerable Ends(Scene scene)
+            {
+                files = scene.Ui.Records(
+                    Enumerable.Range(0, count).Select(n => new File($"{n}", n)), file => file.Name);
+                files.Insert(0, new("first", 0));
+                yield break;
+            }
         }
     }
 

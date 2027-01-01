@@ -48,8 +48,8 @@ namespace Nativane;
 /// given it, and nothing has changed.</para>
 /// <para>Reading them, as with <c>foreach</c>, follows nothing: <c>Map</c> and <c>Selected</c>
 /// make signals. A loop goes through the records that were there when it began, so it may change
-/// them. On another thread than that of the application, reading is an error and finds
-/// none.</para>
+/// them. On another thread than that of the application, reading is an error and finds none; a
+/// record by its place is an exception there.</para>
 /// </remarks>
 /// <typeparam name="T">The type of a record.</typeparam>
 public sealed class Records<T> : IReadOnlyList<T>
@@ -67,7 +67,7 @@ public sealed class Records<T> : IReadOnlyList<T>
     {
         this.ui = ui;
         this.key = key;
-        var cell = new Cell<IReadOnlyList<T>> { Value = items.All, Has = true };
+        var cell = new Cell<IReadOnlyList<T>> { Value = items.View, Has = true };
         source = new Signal<IReadOnlyList<T>>(ui, handle, cell);
         if (handle == 0)
         {
@@ -90,17 +90,33 @@ public sealed class Records<T> : IReadOnlyList<T>
     public ulong Handle => source.Handle;
 
     /// <summary>How many records there are.</summary>
-    public int Count => Read("Records.Count").Count;
+    public int Count => MayRead("Records.Count") ? items.All.Count : 0;
 
     /// <summary>The record at a place, counted from 0.</summary>
     /// <param name="index">The place.</param>
     /// <exception cref="ArgumentOutOfRangeException">There are not so many.</exception>
-    public T this[int index] => Read("Records.Item")[index];
+    /// <exception cref="NativaneException">This is another thread than that of the
+    /// application.</exception>
+    public T this[int index]
+    {
+        get
+        {
+            const string method = "Records.Item";
+            // There is nothing to return, so this is no error that is reported.
+            if (ui.IsElsewhere)
+            {
+                var (file, line) = NativaneException.Caller();
+                throw new NativaneException(method, NativaneException.Elsewhere, file, line);
+            }
+            ui.Reads(source.Handle, "Records");
+            return items.All[index];
+        }
+    }
 
     /// <summary>Goes through the records in their order, as they are now.</summary>
     /// <returns>The enumerator.</returns>
     public IEnumerator<T> GetEnumerator() =>
-        ((IEnumerable<T>)Read("Records.GetEnumerator").ToArray()).GetEnumerator();
+        (MayRead("Records.GetEnumerator") ? items.View : Enumerable.Empty<T>()).GetEnumerator();
 
     IEnumerator IEnumerable.GetEnumerator() => GetEnumerator();
 
@@ -134,8 +150,9 @@ public sealed class Records<T> : IReadOnlyList<T>
     /// computed again after every change of one of them.</summary>
     /// <remarks>
     /// <code>var open = tasks.Map(all => all.Count(task => !task.IsDone));</code>
-    /// The function gets the list that the records are in, and takes a copy of what is to stay. For
-    /// the rest it is like <see cref="Signal{T}.Map{TResult}(Func{T, TResult}, string, int)"/>.
+    /// The function gets a list that always has the present records, and takes a copy of what is to
+    /// stay. For the rest it is like
+    /// <see cref="Signal{T}.Map{TResult}(Func{T, TResult}, string, int)"/>.
     /// </remarks>
     /// <typeparam name="TResult">The type of the value.</typeparam>
     /// <param name="compute">Computes it, at once and after each change.</param>
@@ -153,7 +170,7 @@ public sealed class Records<T> : IReadOnlyList<T>
             ui.Wrong(method, "takes a function, not null", file, line);
             return new Signal<TResult>(ui, 0, new Cell<TResult>());
         }
-        var all = items.All;
+        var all = items.View;
         return Signal.Derive(() => compute(all), method, file, line, Input);
     }
 
@@ -203,6 +220,11 @@ public sealed class Records<T> : IReadOnlyList<T>
                     {
                         places.Add(place);
                     }
+                    else if (WrongKey(one) is { } reason)
+                    {
+                        app.Wrong(method, reason, file, line);
+                        return new Found<T>([]);
+                    }
                 }
                 return new Found<T>([.. places.Select(place => all.All[place])]);
             },
@@ -214,27 +236,15 @@ public sealed class Records<T> : IReadOnlyList<T>
     /// <param name="record">The record.</param>
     /// <param name="file">Filled in by the compiler.</param>
     /// <param name="line">Filled in by the compiler.</param>
+    // Preferred for `Put(record)`, as `State.Set` is, which has the other one for the same reason.
+    [OverloadResolutionPriority(1)]
     public void Put(
         T record, [CallerFilePath] string file = "", [CallerLineNumber] int line = 0) =>
-        Change(new("Records.Put", file, line), call =>
-        {
-            var key = KeyOf(record);
-            var place = items.Place(key);
-            if (place >= 0)
-            {
-                Replace(call, place, record);
-                return;
-            }
-            CheckNumber(items.All.Count + 1);
-            var to = kept is { } order
-                ? ui.Compute(() => order.PlaceOfNew(items.All, record))
-                : items.All.Count;
-            if (Announce(call))
-            {
-                items.Insert(to, record, key);
-                Tell(call);
-            }
-        });
+        Put(record, new Call("Records.Put", file, line));
+
+    /// <summary>Puts a record in its place, for a method that is given as a handler.</summary>
+    /// <param name="record">The record.</param>
+    public void Put(T record) => Put(record, new Call("Records.Put", "", 0));
 
     /// <summary>Puts another record in, so that it is at <c>index</c> afterwards, counted from
     /// 0.</summary>
@@ -581,8 +591,29 @@ public sealed class Records<T> : IReadOnlyList<T>
         }
     }
 
-    // The records for the application to read, or none on another thread.
-    private List<T> Read(string method, string file = "", int line = 0)
+    private void Put(T record, Call call) =>
+        Change(call, call =>
+        {
+            var key = KeyOf(record);
+            var place = items.Place(key);
+            if (place >= 0)
+            {
+                Replace(call, place, record);
+                return;
+            }
+            CheckNumber(items.All.Count + 1);
+            var to = kept is { } order
+                ? ui.Compute(() => order.PlaceOfNew(items.All, record))
+                : items.All.Count;
+            if (Announce(call))
+            {
+                items.Insert(to, record, key);
+                Tell(call);
+            }
+        });
+
+    // Whether the application may read the records here. On another thread that is an error.
+    private bool MayRead(string method, string file = "", int line = 0)
     {
         if (ui.IsElsewhere)
         {
@@ -590,29 +621,30 @@ public sealed class Records<T> : IReadOnlyList<T>
             {
                 ui.Wrong(method, NativaneException.Elsewhere, file, line);
             }
-            return [];
+            return false;
         }
         ui.Reads(source.Handle, "Records");
-        return items.All;
+        return true;
     }
 
     private bool Find(
         string method, string key, string file, int line, [MaybeNullWhen(false)] out T record)
     {
-        var all = Read(method, file, line);
         record = default;
-        if (key is null)
-        {
-            ui.Wrong(method, "takes a key, not null", file, line);
-            return false;
-        }
-        // Those of another thread are none.
-        if (all != items.All || items.Place(key, !ui.Ended) is not (>= 0 and var place))
+        if (!MayRead(method, file, line))
         {
             return false;
         }
-        record = all[place];
-        return true;
+        if (key is not null && items.Place(key, !ui.Ended) is >= 0 and var place)
+        {
+            record = items.All[place];
+            return true;
+        }
+        if (WrongKey(key) is { } reason)
+        {
+            ui.Wrong(method, reason, file, line);
+        }
+        return false;
     }
 
     private void Sort(Ordering<T>? by, bool isReversed, Call call) =>
@@ -712,7 +744,7 @@ public sealed class Records<T> : IReadOnlyList<T>
         {
             return;
         }
-        items.All[place] = record;
+        items.Put(place, record);
         items.HasReplaced(items.Keys[place]);
         if (to == place)
         {
@@ -796,7 +828,25 @@ public sealed class Records<T> : IReadOnlyList<T>
     }
 
     private static string CheckText(string key) =>
-        key ?? throw new Refused("takes a key, not null");
+        WrongKey(key) is { } reason ? throw new Refused(reason) : key;
+
+    // Why no record can have this key, if that is so. An empty one is only not there.
+    private static string? WrongKey(string? key)
+    {
+        if (key is null)
+        {
+            return "takes a key, not null";
+        }
+        try
+        {
+            Utf8.Check(key);
+            return null;
+        }
+        catch (Refused e)
+        {
+            return e.Message;
+        }
+    }
 
     private static void CheckFunction([NotNull] object? function)
     {
@@ -885,10 +935,21 @@ internal sealed class RecordItems<T>
     // the front with little work for each.
     private int settled;
 
-    // It stays the same object, as signals are computed from it.
+    // A copy of the records, until the next change.
+    private T[]? copy;
+
+    internal RecordItems() => View = new RecordView<T>(this);
+
+    // Only this class changes it.
     internal List<T> All { get; } = [];
 
     internal List<string> Keys { get; } = [];
+
+    // What the application gets. It stays the same object, as signals are computed from it.
+    internal RecordView<T> View { get; }
+
+    // For a loop, which may change the records.
+    internal T[] Copy => copy ??= [.. All];
 
     // What the library has for the Tables and Lists that show them.
     internal List<ShownRecords> Showing { get; } = [];
@@ -917,14 +978,23 @@ internal sealed class RecordItems<T>
 
     internal void Insert(int place, T record, string key)
     {
+        copy = null;
         settled = place == settled && place == Keys.Count ? settled + 1 : Math.Min(settled, place);
         All.Insert(place, record);
         Keys.Insert(place, key);
         places[key] = place;
     }
 
+    // In place of the one that is there, which has the same key.
+    internal void Put(int place, T record)
+    {
+        copy = null;
+        All[place] = record;
+    }
+
     internal void Remove(int place)
     {
+        copy = null;
         settled = Math.Min(settled, place);
         places.Remove(Keys[place]);
         All.RemoveAt(place);
@@ -933,12 +1003,23 @@ internal sealed class RecordItems<T>
 
     internal void Move(int place, int to)
     {
-        settled = Math.Min(settled, Math.Min(place, to));
+        copy = null;
         var (record, key) = (All[place], Keys[place]);
         All.RemoveAt(place);
         Keys.RemoveAt(place);
         All.Insert(to, record);
         Keys.Insert(to, key);
+        var (first, last) = (Math.Min(place, to), Math.Max(place, to));
+        if (last >= settled)
+        {
+            settled = Math.Min(settled, first);
+            return;
+        }
+        // The others keep their places.
+        for (var at = first; at <= last; at++)
+        {
+            places[Keys[at]] = at;
+        }
     }
 
     // Where the record with this key is, or -1. After the end of the application nothing is
@@ -975,11 +1056,25 @@ internal sealed class RecordItems<T>
 
     private void Refill(T[] all, string[] keys)
     {
+        copy = null;
         All.Clear();
         All.AddRange(all);
         Keys.Clear();
         Keys.AddRange(keys);
     }
+}
+
+// The records as the application sees them: always the present ones, which nobody can change
+// through it. A loop goes through those that were there when it began.
+internal sealed class RecordView<T>(RecordItems<T> items) : IReadOnlyList<T>
+{
+    public int Count => items.All.Count;
+
+    public T this[int index] => items.All[index];
+
+    public IEnumerator<T> GetEnumerator() => ((IEnumerable<T>)items.Copy).GetEnumerator();
+
+    IEnumerator IEnumerable.GetEnumerator() => GetEnumerator();
 }
 
 // What `Records.Selected` has found. None is the same as none, so that nothing changes then.

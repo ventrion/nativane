@@ -106,6 +106,7 @@ const NAMES: &[&str] = &[
     "RecordItems",
     "Records",
     "RecordUpdate",
+    "RecordView",
     "Refused",
     "Rest",
     "RowSignal",

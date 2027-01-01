@@ -171,6 +171,32 @@ internal static class RowTests
         }
     }
 
+    public static void A_row_whose_node_could_not_be_made_is_told_of_once()
+    {
+        var errors = new List<Exception>();
+        InList(2, Fails, errors);
+
+        IEnumerable Fails(Scene scene)
+        {
+            scene.List.Records(scene.Tasks, task =>
+            {
+                var row = scene.Title(task);
+                if (task.Value.Key == "0")
+                {
+                    OnThread(() => row = scene.Ui.Label());
+                }
+                return row;
+            });
+            yield return scene.Expect("? t1");
+            yield return null;
+            yield return null;
+            Check.Lines(
+                ["Ui.Label: this is another thread than that of the application: use Ui.Post"],
+                errors.Select(Without));
+            errors.Clear();
+        }
+    }
+
     public static void A_row_function_may_destroy_its_list()
     {
         var errors = new List<Exception>();

@@ -186,6 +186,27 @@ internal static class KeepSortedTests
         }
     }
 
+    public static void A_column_has_the_arrow_of_the_records_that_it_sorts()
+    {
+        InScene(Arrows);
+
+        static IEnumerable Arrows(Scene scene)
+        {
+            var (files, ui) = (scene.Files, scene.Ui);
+            // Its arrow is from other records, and does not hold for these.
+            ui.Records([1], n => $"{n}").KeepSorted(scene.Size, n => n);
+            Check.Equal("-^", scene.Arrows());
+            scene.Keep();
+            Check.Equal("^-", scene.Arrows());
+            // Now this one sorts others, which these do not take its arrow from.
+            ui.Records([1], n => $"{n}").KeepSorted(scene.Name, n => n);
+            yield return null;
+            scene.Click(1);
+            yield return scene.Expect("a1 d1 b2 c2");
+            Check.Equal("^^", scene.Arrows());
+        }
+    }
+
     public static void Any_comparer_gives_an_order()
     {
         InScene(Orders);
