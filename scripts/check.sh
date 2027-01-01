@@ -193,6 +193,7 @@ steps_core() {
     step cpp-binding scripts/binding-tests.sh cpp headless
     step python-binding scripts/binding-tests.sh python headless
     step go-binding scripts/binding-tests.sh go headless
+    step typescript-binding scripts/binding-tests.sh typescript headless
     step wasm-build cargo build --locked -p nativane-core -p nativane-inspect \
         --target wasm32-unknown-unknown
     step macos-check check_target aarch64-apple-darwin
@@ -746,6 +747,15 @@ macos_go() {
     step go-binding-race scripts/binding-tests.sh go appkit race
     step go-binding-headless scripts/binding-tests.sh go headless
 }
+macos_typescript() {
+    # Nothing is installed for it on the Mac of somebody.
+    if [[ -z ${CI:-} ]] && ! command -v node > /dev/null; then
+        echo "[$part] typescript-binding: skipped, as there is no Node"
+        return
+    fi
+    step typescript-binding scripts/binding-tests.sh typescript appkit
+    step typescript-binding-headless scripts/binding-tests.sh typescript headless
+}
 
 # run_lanes <function...>: one after the other.
 run_lanes() {
@@ -839,10 +849,11 @@ steps_macos() {
     step ffi-test cargo test --locked --no-fail-fast "${ffi[@]}"
 
     # What these share is built by now, and they lock what they build themselves.
-    local lane lanes=() groups=(macos_c macos_cpp macos_python macos_go)
-    # On few processors, such as the three of GitHub's Macs, all four would only slow
+    local lane lanes=() groups
+    groups=(macos_c macos_cpp macos_python macos_go macos_typescript)
+    # On few processors, such as the three of GitHub's Macs, all of them would only slow
     # each other down until they reach their time limits.
-    (($(nproc) > 6)) || groups=("macos_c macos_python" "macos_cpp macos_go")
+    (($(nproc) > 6)) || groups=("macos_c macos_python" "macos_cpp macos_go macos_typescript")
     for lane in "${groups[@]}"; do
         # shellcheck disable=SC2086 # Each word is a function.
         run_lanes $lane &

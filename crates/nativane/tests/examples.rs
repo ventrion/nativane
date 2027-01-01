@@ -75,6 +75,7 @@ impl Example {
         }
     }
 
+    #[track_caller]
     fn act(&mut self, target: &str, action: ActionKind, value: Option<Argument>) -> Option<Node> {
         let target = target.into();
         let action = Call::Action(ActionParams {
@@ -88,6 +89,7 @@ impl Example {
         result.node
     }
 
+    #[track_caller]
     fn node(&mut self, target: &str) -> Node {
         let target = NodeParams {
             target: target.into(),
@@ -98,23 +100,32 @@ impl Example {
         self.answered(answer)
     }
 
-    /// What the program has answered. Where it has not, the failure says whether it
-    /// has ended, and how: a program may die without a word, of a signal.
+    /// What the program has answered. Where it has not, the failure says why, at which
+    /// request, and whether the program has ended, and how: one may die without a word, of a
+    /// signal.
     #[track_caller]
-    fn answered<T, E: std::fmt::Display>(&mut self, answer: Result<T, E>) -> T {
-        answer.unwrap_or_else(|error| {
-            // The connection breaks a moment before the program is gone.
-            let deadline = Instant::now() + Duration::from_secs(5);
-            let mut end = self.process.try_wait().unwrap();
-            while end.is_none() && Instant::now() < deadline {
-                std::thread::yield_now();
-                end = self.process.try_wait().unwrap();
-            }
-            match end {
-                Some(status) => panic!("{error}: the program has ended with {status}"),
-                None => panic!("{error}: the program still runs"),
-            }
-        })
+    fn answered<T, E: std::error::Error>(&mut self, answer: Result<T, E>) -> T {
+        let error = match answer {
+            Ok(answer) => return answer,
+            Err(error) => error,
+        };
+        let mut why = error.to_string();
+        let mut cause = error.source();
+        while let Some(next) = cause {
+            why += &format!(": {next}");
+            cause = next.source();
+        }
+        // The connection breaks a moment before the program is gone.
+        let deadline = Instant::now() + Duration::from_secs(5);
+        let mut end = self.process.try_wait().unwrap();
+        while end.is_none() && Instant::now() < deadline {
+            std::thread::yield_now();
+            end = self.process.try_wait().unwrap();
+        }
+        match end {
+            Some(status) => panic!("{why}: the program has ended with {status}"),
+            None => panic!("{why}: the program still runs"),
+        }
     }
 
     fn issues(&mut self) -> Vec<FoundIssue> {
@@ -129,6 +140,7 @@ impl Example {
         first_drawn(|| self.text(target), |text| is_expected(text));
     }
 
+    #[track_caller]
     fn text(&mut self, target: &str) -> String {
         match self.node(target).properties.get("text") {
             Some(PropertyValue::String(text)) => text.clone(),
@@ -137,6 +149,7 @@ impl Example {
     }
 
     /// The value of a ProgressBar.
+    #[track_caller]
     fn number(&mut self, target: &str) -> f64 {
         match self.node(target).properties.get("value") {
             Some(PropertyValue::Number(value)) => *value,
@@ -289,6 +302,7 @@ impl Example {
         }
     }
 
+    #[track_caller]
     fn close(mut self) {
         assert!(self.act("main", ActionKind::Close, None).is_none());
         assert!(self.process.wait().unwrap().success());
