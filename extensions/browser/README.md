@@ -38,7 +38,13 @@ On macOS nothing: WKWebView is part of the system. On Linux it needs GTK 4.14 an
 
 Nothing else of Nativane needs WebKitGTK.
 
-**Ubuntu 24.04 needs one thing more: an AppArmor profile for your application.** The sandbox of the engine needs user namespaces, which Ubuntu 24.04 gives only to a program whose profile says so. Without one the application ends at its first view, with `bwrap: setting up uid map: Permission denied`, also while you develop it. This file, say `/etc/apparmor.d/my-application`, allows it to the program that it names, and `sudo apparmor_parser -r /etc/apparmor.d/my-application` loads it. The package of your application should bring it along:
+**Ubuntu 24.04 needs one thing more: an AppArmor profile for your application.** The sandbox of the engine needs user namespaces, which Ubuntu 24.04 gives only to a program whose profile says so. Without one no view of the engine is made, also while you develop the application: the place of the view stays empty, the application runs on, each address or HTML that it gives is an `on_error`, and the first one also writes a line to the standard error. The error says:
+
+```text
+The sandbox of the web engine is not allowed for this program on this system, so no page is shown. On Ubuntu 24.04 give your program an AppArmor profile with `userns`, as in https://nativane.dev/docs/browser/#what-it-needs.
+```
+
+To find this out, the library runs `bwrap` once before the first view, which takes a few milliseconds. The sandbox stays on: nothing here switches it off. This file, say `/etc/apparmor.d/my-application`, allows it to the program that it names, and `sudo apparmor_parser -r /etc/apparmor.d/my-application` loads it. The package of your application should bring it along:
 
 ```text
 abi <abi/4.0>,
