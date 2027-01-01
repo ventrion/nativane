@@ -504,7 +504,7 @@ func (s InnerPicture) tellURLChange(function, data unsafe.Pointer) int32 {
 //
 // It replaces the handler set before.
 func (s InnerPicture) onDrawingWanted(handler func()) InnerPicture {
-	return nativane.ExtensionOnEvent(s, "OnDrawingWanted", handler, s.tellDrawingWanted)
+	return nativane.ExtensionHearEvent(s, "OnDrawingWanted", handler, s.tellDrawingWanted)
 }
 
 func (s InnerPicture) tellDrawingWanted(function, data unsafe.Pointer) int32 {

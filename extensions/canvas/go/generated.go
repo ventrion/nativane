@@ -207,7 +207,7 @@ func (s Canvas) tellChange(function, data unsafe.Pointer) int32 {
 //
 // It replaces the handler set before.
 func (s Canvas) onFrame(handler func()) Canvas {
-	return nativane.ExtensionOnEvent(s, "OnFrame", handler, s.tellFrame)
+	return nativane.ExtensionHearEvent(s, "OnFrame", handler, s.tellFrame)
 }
 
 func (s Canvas) tellFrame(function, data unsafe.Pointer) int32 {

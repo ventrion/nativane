@@ -321,6 +321,28 @@ func (app *application) compute(function func()) {
 	function()
 }
 
+// attempt runs a function of the application that the library of an extension has called,
+// or nobody: it only computes, and its panic is an error of the application. Whether
+// there was none.
+func (app *application) attempt(c *callback, function func()) bool {
+	// The loop of an application of Start is not that of a call of this package.
+	if app.current != 0 {
+		defer C.nativane_go_set_current(C.nativane_go_set_current(app.current))
+	}
+	before := app.running
+	app.running = c
+	defer func() { app.running = before }()
+	isDone := true
+	app.compute(func() {
+		// Told here, so that the error waits until nothing is computed any more.
+		if failed := c.try(function); failed != nil {
+			isDone = false
+			app.report(failed)
+		}
+	})
+	return isDone
+}
+
 // signalFunction is a function of the application that computes a signal, and what that
 // signal follows.
 type signalFunction struct {

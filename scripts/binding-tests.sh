@@ -585,7 +585,7 @@ test_go() {
     diff <(sed -n '/^```go$/,/^```$/p' bindings/go/README.md | sed '1d;$d') \
         <(sed 1d bindings/go/examples/counter/main.go)
     local unformatted
-    unformatted=$(gofmt -l bindings/go docs/guides extensions/sample/go)
+    unformatted=$(gofmt -l bindings/go docs/guides extensions/sample/go extensions/canvas/go)
     [[ -z $unformatted ]] || { echo "not as gofmt wants it: $unformatted" >&2; return 1; }
     if [[ -z $sanitizer ]]; then
         go -C bindings/go vet ${flags[@]+"${flags[@]}"} ./...
@@ -626,7 +626,49 @@ test_go() {
     # No tag for the backend: the binding finds at run time how a widget is shown.
     go -C extensions/sample/go build ${sanitizer:+-race} -o "$programs/number$suffix" ./examples/number
     sample_program "$programs/number$suffix"
+    go_canvas "$programs"
     suite "$programs/conformance"
+}
+
+# The pen of the canvas in Go: its tests, with a library in whose hand a test has the clock,
+# which the linker has to take for that of the canvas, and with GTK4, which alone shows a
+# canvas yet, its two programs.
+go_canvas() {
+    local programs=$1 module=extensions/canvas/go of=$out/stand-in suffix=''
+    local source=$root/extensions/canvas/tests/stand_in.c
+    mkdir -p "$of"
+    if [[ $is_windows ]]; then
+        suffix=.exe
+        (
+            # shellcheck source=scripts/windows/msvc.sh
+            source scripts/windows/msvc.sh
+            use_msvc
+            cd "$of"
+            cl -nologo -LD -O2 "$source" -Fe:nativane_canvas.dll
+        )
+    elif [[ $is_macos ]]; then
+        clang -dynamiclib -O2 -install_name @rpath/libnativane_canvas.dylib "$source" \
+            -o "$of/libnativane_canvas.dylib"
+    else
+        "${CC:-cc}" -shared -fPIC -O2 "$source" -o "$of/libnativane_canvas.so"
+    fi
+    (
+        export CGO_LDFLAGS="'-L$of' $CGO_LDFLAGS"
+        if [[ $is_windows ]]; then
+            PATH=$(cygpath "$of"):$PATH
+        else
+            CGO_LDFLAGS="'-Wl,-rpath,$of' $CGO_LDFLAGS"
+        fi
+        go -C "$module" vet -tags standin ./...
+        go -C "$module" test -timeout 60s -count=1 ${sanitizer:+-race} -tags standin ./...
+    )
+    [[ $backend == gtk ]] || return 0
+    build_canvas
+    local name
+    for name in chart stars; do
+        go -C "$module" build ${sanitizer:+-race} -o "$programs/$name$suffix" "./examples/$name"
+    done
+    canvas_programs "$programs/chart$suffix" "$programs/stars$suffix"
 }
 
 # The tests of the root package once more, linked with the static library, whose functions

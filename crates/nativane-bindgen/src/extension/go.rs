@@ -292,7 +292,10 @@ fn handle(out: &mut String, extension: &Extension, kind: &ExtensionKind, package
     }
     for event in &kind.events {
         let own = name(&event.name);
+        // One that only the package hears runs at once, within the library.
+        let is_heard = kind.is_heard(event);
         let (function, handler, of) = match &event.payload {
+            None if is_heard => ("ExtensionHearEvent", String::new(), "fn"),
             None => ("ExtensionOnEvent", String::new(), "fn"),
             Some(payload) => {
                 let of = match payload.ty {
@@ -302,7 +305,11 @@ fn handle(out: &mut String, extension: &Extension, kind: &ExtensionKind, package
                 };
                 let value = parameter(&payload.name);
                 let handler = format!("{value} {}", go_type(&payload.ty));
-                ("ExtensionOn", handler, of)
+                let function = match is_heard {
+                    true => "ExtensionHear",
+                    false => "ExtensionOn",
+                };
+                (function, handler, of)
             }
         };
         let on = seen(kind, &event.name, format!("On{own}"));
