@@ -396,6 +396,9 @@ gtk_builds() {
 gtk_lane_gtk() {
     step test gtk_tests
     step tests-ran gtk_tests_ran "$logs/gtk/test.log"
+    # Here, as these tests wait nearly all of their time and are soon done. With the
+    # race detector, which also checks the use of pointers.
+    step go-binding-race scripts/binding-tests.sh go gtk race
 }
 
 gtk_lane_rust() {
@@ -434,23 +437,30 @@ gtk_lane_cpp() {
     step python-binding scripts/binding-tests.sh python gtk
 }
 
-gtk_lane_checked() {
+gtk_lane_address() {
     step cpp-binding-address scripts/binding-tests.sh cpp gtk address
-    # With the race detector, which also checks the use of pointers.
-    step go-binding-race scripts/binding-tests.sh go gtk race
 }
 
-# Runs in the container, under the virtual display.
-steps_gtk_inside() {
-    step inotify inotify_instance_left
-    step lock-file check_lock_file
-    step format cargo fmt -p nativane-gtk --check
-    gtk_builds
+# The skill says how to depend on Nativane from a checkout: follow it, one
+# language after the other, until the application is on the screen.
+gtk_lane_reference() {
+    local language
+    for language in rust cpp python go; do
+        step "reference-setup-$language" timeout --kill-after=10 300 scripts/reference-setup.sh "$language"
+    done
+}
 
-    # From here on a failure does not stop what runs beside it, and all are named.
-    goes_on=1
-    local number=120 lane lanes=()
-    for lane in gtk rust cpp checked; do
+# So does the page for whoever writes an extension, from an empty directory on.
+gtk_lane_extension() {
+    step extension-setup timeout --kill-after=10 900 scripts/extension-setup.sh
+}
+
+# run_gtk_lanes <number> <name...>: runs these lanes side by side, each on a display of
+# its own, with numbers from this one on.
+run_gtk_lanes() {
+    local number=$1 lane lanes=()
+    shift
+    for lane in "$@"; do
         # Counted here, as what runs beside has a copy of the number.
         number=$((number + 1))
         on_own_display "$number" "$script" __steps gtk-lane "$lane" &
@@ -462,15 +472,23 @@ steps_gtk_inside() {
         echo "[$part] ${lane#* }: FAILED outside its steps"
         echo "${lane#* }" >> "$logs/$part/failed"
     done
+}
 
-    # The skill says how to depend on Nativane from a checkout: follow it, one
-    # language after the other, until the application is on the screen.
-    local language
-    for language in rust cpp python go; do
-        step "reference-setup-$language" timeout --kill-after=10 300 scripts/reference-setup.sh "$language"
-    done
-    # So does the page for whoever writes an extension, from an empty directory on.
-    step extension-setup timeout --kill-after=10 900 scripts/extension-setup.sh
+# Runs in the container, under the virtual display.
+steps_gtk_inside() {
+    step inotify inotify_instance_left
+    step lock-file check_lock_file
+    step format cargo fmt -p nativane-gtk --check
+    gtk_builds
+
+    # From here on a failure does not stop what runs beside it, and all are named.
+    goes_on=1
+    run_gtk_lanes 120 gtk rust cpp address
+    # The two that follow steps for a reader take the library for C as an application
+    # does, without what the tests before have built it with. So it is built for them
+    # first, and neither builds it while the other one uses it.
+    step reference-library cargo build --locked -p nativane-ffi
+    run_gtk_lanes 130 reference extension
     end_of_steps
 }
 
