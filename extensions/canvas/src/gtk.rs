@@ -947,10 +947,10 @@ fn rounded(
     [x, y, width, height]: [f64; 4],
     radius: f64,
 ) {
-    if width < 0.0 || height < 0.0 {
+    if width < 0.0 || height < 0.0 || radius < 0.0 {
         return;
     }
-    let radius = radius.clamp(0.0, width.min(height) / 2.0);
+    let radius = radius.min(width.min(height) / 2.0);
     if line < 0.0 {
         let frame = rect([x, y, width, height]);
         if radius > 0.0 {

@@ -268,10 +268,10 @@ fn around_letters(at: [f64; 2], room: [f64; 2], size: [f64; 2], font: f64) -> [f
 /// A rectangle, whose corners may be so round that it is a circle.
 fn rounded(color: &NSColor, line: f64, frame: [f64; 4], radius: f64) {
     let [_, _, width, height] = frame;
-    if width < 0.0 || height < 0.0 {
+    if width < 0.0 || height < 0.0 || radius < 0.0 {
         return;
     }
-    let radius = radius.clamp(0.0, width.min(height) / 2.0);
+    let radius = radius.min(width.min(height) / 2.0);
     let path = match radius > 0.0 {
         true => {
             NSBezierPath::bezierPathWithRoundedRect_xRadius_yRadius(rect(frame), radius, radius)

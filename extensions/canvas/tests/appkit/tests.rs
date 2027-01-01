@@ -218,9 +218,25 @@ fn shapes_are_where_they_should_be_at_each_scale() {
         assert_ne!(at(&open, 8, 51), RED);
         assert_eq!((at(&open, 30, 30), at(&closed, 30, 30)), (WHITE, RED));
 
+        // A radius below 0, as less than nothing of a size, shows nothing.
+        let less = only(|pen| {
+            let frame = Rect::new(20.0, 10.0, 30.0, 20.0);
+            pen.fill(OWN).round_rect(frame, -5.0);
+            pen.stroke(OWN, 4.0).round_rect(frame, -5.0);
+        });
+        assert_eq!(less.ink()[2..], [0, 0]);
+
         // Less than nothing, as in a small window, and lines without a width.
         let nothing = only(|pen| {
-            pen.fill(OWN).rect(Rect::new(10.0, 10.0, -8.0, 10.0));
+            let narrow = Rect::new(30.0, 10.0, -8.0, 10.0);
+            let low = Rect::new(10.0, 30.0, 10.0, -8.0);
+            pen.fill(OWN).rect(narrow);
+            pen.fill(OWN).rect(low);
+            pen.stroke(OWN, 3.0).rect(narrow);
+            pen.stroke(OWN, 3.0).rect(low);
+            pen.fill(OWN).round_rect(narrow, 3.0);
+            pen.stroke(OWN, 3.0).round_rect(low, 3.0);
+            pen.fill(OWN).circle(50.0, 30.0, -4.0);
             pen.stroke(OWN, 3.0).circle(50.0, 30.0, -4.0);
             pen.stroke(OWN, 0.0).polygon(&POINTS);
             pen.fill(OWN).polygon(&[]);
