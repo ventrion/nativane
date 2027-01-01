@@ -349,8 +349,11 @@ pub(super) fn distinct(extension: &Extension) -> Result<(), SpecError> {
         let setters = extension.kind_properties(kind);
         let setters = setters.map(|property| format!("set_{}", property.name));
         let events = kind.events.iter().map(|event| format!("on_{}", event.name));
+        let heard = kind.events.iter().filter(|event| event.heard);
+        let heard = heard.map(|event| format!("{}_heard", event.name));
         let methods = methods.into_iter().map(str::to_owned).chain(setters);
-        for method in methods.chain(events).chain(kind.calls.iter().cloned()) {
+        let methods = methods.chain(events).chain(heard);
+        for method in methods.chain(kind.calls.iter().cloned()) {
             add(&mut in_c, &entry, format!("{ty}_{method}"), in_c_twice)?;
         }
         add(&mut in_c, &entry, ty, in_c_twice)?;

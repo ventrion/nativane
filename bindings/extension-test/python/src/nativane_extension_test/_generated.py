@@ -120,9 +120,11 @@ class Stepper(Extension):
         super().__init__(ui, _LIBRARY, "stepper")
         self._value_for_agent("amount")
         self._edits("amount", "on_change", builtins.float)
+        self._heard("on_change", builtins.float, "change_heard")
         self._edits("wraps", "on_wraps_change", builtins.bool)
         self._edits("unit", "on_unit_change", builtins.str)
         self._edits("tone", "on_tone_change", Tone)
+        self._heard("on_limit", None, "limit_heard")
         self._parts()
 
     def amount(self, amount: builtins.float | Signal[builtins.float]) -> Self:

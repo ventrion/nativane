@@ -133,6 +133,11 @@ NATIVANE_EXTENSION_TEST_API int32_t nativane_extension_test_stepper_set_tone(
 NATIVANE_EXTENSION_TEST_API int32_t nativane_extension_test_stepper_on_change(
         nativane_extension_test_stepper *self, nativane_extension_test_f64_fn function, void *user_data);
 
+/* Called once for each event that on_change has told, in their order, when the
+ * application has handled it. */
+NATIVANE_EXTENSION_TEST_API int32_t nativane_extension_test_stepper_change_heard(
+        nativane_extension_test_stepper *self);
+
 /* It goes on from the other end now, or no longer. */
 NATIVANE_EXTENSION_TEST_API int32_t nativane_extension_test_stepper_on_wraps_change(
         nativane_extension_test_stepper *self, nativane_extension_test_i32_fn function, void *user_data);
@@ -148,6 +153,11 @@ NATIVANE_EXTENSION_TEST_API int32_t nativane_extension_test_stepper_on_tone_chan
 /* The number cannot go on in this direction. */
 NATIVANE_EXTENSION_TEST_API int32_t nativane_extension_test_stepper_on_limit(
         nativane_extension_test_stepper *self, nativane_extension_test_fn function, void *user_data);
+
+/* Called once for each event that on_limit has told, in their order, when the
+ * application has handled it. */
+NATIVANE_EXTENSION_TEST_API int32_t nativane_extension_test_stepper_limit_heard(
+        nativane_extension_test_stepper *self);
 
 /* Goes back to the number that it began with. */
 NATIVANE_EXTENSION_TEST_API int32_t nativane_extension_test_stepper_reset(

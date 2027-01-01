@@ -424,6 +424,15 @@ fn library(extension: &Extension) -> String {
                 event.name,
                 payload(event).map_or("", kept),
             );
+            if event.heard {
+                let _ = writeln!(
+                    out,
+                    "/// Called once for each event that `on_{0}` has told, in their order, when the\n\
+                     /// application has handled it.\n\
+                     fn {0}_heard(&self) -> Result<(), Error>;\n",
+                    event.name
+                );
+            }
         }
         for call in extension.kind_calls(kind) {
             let _ = writeln!(
@@ -546,6 +555,14 @@ fn handle(out: &mut String, extension: &Extension, kind: &ExtensionKind) {
                 tell(event)
             );
         }
+        if event.heard {
+            let _ = write!(
+                out,
+                "\n.heard(\"on_{0}\", {1}, \"{0}_heard\", Library_::{0}_heard)",
+                event.name,
+                tell(event)
+            );
+        }
     }
     if kind.parts {
         out.push_str(
@@ -579,7 +596,7 @@ fn handle(out: &mut String, extension: &Extension, kind: &ExtensionKind) {
             None => "move |()| handler()",
         };
         let mutable = if event.payload.is_none() { "mut " } else { "" };
-        let on = match kind.is_heard(event) {
+        let on = match kind.is_answered(event) {
             true => "hear",
             false => "on",
         };
@@ -929,6 +946,10 @@ fn exports(out: &mut String, extension: &Extension, kind: &ExtensionKind) {
             ),
         );
         function(&method, &parameter, status, &body);
+        if event.heard {
+            let method = format!("{}_heard", event.name);
+            function(&method, "", status, &call(&method, ""));
+        }
     }
     for one in extension.kind_calls(kind) {
         let given = one.parameters.iter().map(|p| from_c(&p.name, &p.ty));

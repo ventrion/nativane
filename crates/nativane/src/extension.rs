@@ -246,6 +246,8 @@ struct Slot<T> {
     handler: RefCell<Option<Handler<T>>>,
     /// Run before and after the handler, for an event that tells of a property.
     around: OnceCell<(Before<T>, After)>,
+    /// Has the library learn that an event was handled, if it is to.
+    heard: OnceCell<Sender<()>>,
 }
 
 type Before<T> = Box<dyn Fn(&T)>;
@@ -268,10 +270,18 @@ impl<T> Slot<T> {
                 handler(value);
             }
         }));
-        if let Some((_, after)) = around {
-            after();
+        let compared = catch_unwind(AssertUnwindSafe(|| {
+            if let Some((_, after)) = around {
+                after();
+            }
+        }));
+        // The turn settles all that the handler and the comparison have caused, however
+        // many rounds that takes, and what is posted in it has the next one.
+        if let Some(heard) = self.heard.get() {
+            // Fails only once the application has ended.
+            let _ = heard.send(());
         }
-        if let Err(panic) = outcome {
+        if let Err(panic) = outcome.and(compared) {
             resume_unwind(panic);
         }
     }
@@ -503,6 +513,41 @@ impl<I: 'static> Extension<I> {
             };
             // Given once, by the function that makes the handle.
             let _ = slot.around.set((Box::new(before), Box::new(after)));
+            Ok(())
+        })
+    }
+
+    /// Has the library learn, by `heard` with the name `name`, when the application has
+    /// handled an event of the method `method`: once for each, in their order, in the turn
+    /// after that of the handler. So all that the handler has caused is done, and the widget
+    /// has the value of a signal that says something else than the event. It does not learn
+    /// of it once the node has ended.
+    pub fn heard<T: Send + 'static, E: Display, F: Display>(
+        &self,
+        method: &'static str,
+        tell: impl FnOnce(&I, Box<dyn Fn(T)>) -> Result<(), E>,
+        name: &'static str,
+        heard: impl Fn(&I) -> Result<(), F> + 'static,
+    ) -> Extension<I> {
+        self.prepare(|app, held| {
+            let slot = held.slot(app, method, tell)?;
+            let weak = Rc::downgrade(held);
+            let sender = Sender::open(app, move |()| {
+                let held = weak.upgrade();
+                // An internal event keeps an instance for longer than its node.
+                let Some(held) = held.filter(|held| held.has_node()) else {
+                    return;
+                };
+                if let Err(error) = heard(&held.instance) {
+                    let call = Call {
+                        method: name,
+                        ..held.made
+                    };
+                    held.ui.report(call.error(wrong(error)));
+                }
+            })?;
+            // Given once, by the function that makes the handle.
+            let _ = slot.heard.set(sender);
             Ok(())
         })
     }
@@ -755,6 +800,11 @@ impl<I: 'static> Held<I> {
         held.ok_or(UsageError::StaleNode(id))
     }
 
+    fn has_node(&self) -> bool {
+        let app = self.ui.application();
+        app.is_some_and(|app| app.kind(self.node).is_ok())
+    }
+
     fn property(&self, name: &'static str) -> Rc<Tracked> {
         Rc::clone(self.properties.borrow_mut().entry(name).or_default())
     }
@@ -846,6 +896,7 @@ impl<I: 'static> Held<I> {
         let slot = Rc::new(Slot::<T> {
             handler: RefCell::default(),
             around: OnceCell::new(),
+            heard: OnceCell::new(),
         });
         let weak = Rc::downgrade(&slot);
         let sender = Sender::open(app, move |value| {

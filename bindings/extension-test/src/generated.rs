@@ -347,6 +347,10 @@ pub mod library {
         /// The user has changed the number.
         fn on_change(&self, tell: Box<dyn Fn(f64)>) -> Result<(), Error>;
 
+        /// Called once for each event that `on_change` has told, in their order, when the
+        /// application has handled it.
+        fn change_heard(&self) -> Result<(), Error>;
+
         /// It goes on from the other end now, or no longer.
         fn on_wraps_change(&self, tell: Box<dyn Fn(bool)>) -> Result<(), Error>;
 
@@ -358,6 +362,10 @@ pub mod library {
 
         /// The number cannot go on in this direction.
         fn on_limit(&self, tell: Box<dyn Fn()>) -> Result<(), Error>;
+
+        /// Called once for each event that `on_limit` has told, in their order, when the
+        /// application has handled it.
+        fn limit_heard(&self) -> Result<(), Error>;
 
         /// Goes back to the number that it began with.
         fn reset(&self) -> Result<(), Error>;
@@ -454,9 +462,23 @@ mod binding {
                 Extension::new(ui, "Stepper", <Control_ as Library_>::new, Library_::widget)
                     .value("amount", Library_::enter)
                     .edits("amount", "on_change", Library_::on_change)
+                    .heard(
+                        "on_change",
+                        Library_::on_change,
+                        "change_heard",
+                        Library_::change_heard,
+                    )
                     .edits("wraps", "on_wraps_change", Library_::on_wraps_change)
                     .edits("unit", "on_unit_change", Library_::on_unit_change)
                     .edits("tone", "on_tone_change", Library_::on_tone_change)
+                    .heard(
+                        "on_limit",
+                        |control_: &Control_, tell| {
+                            Library_::on_limit(control_, Box::new(move || tell(())))
+                        },
+                        "limit_heard",
+                        Library_::limit_heard,
+                    )
                     .parts(
                         |control_: &Control_| {
                             let parts = Library_::parts(control_).into_iter();
@@ -950,6 +972,11 @@ mod c_abi {
     }
 
     #[unsafe(no_mangle)]
+    extern "C" fn nativane_extension_test_stepper_change_heard(of: *mut platform::Stepper) -> i32 {
+        call(of, library::Stepper::change_heard)
+    }
+
+    #[unsafe(no_mangle)]
     unsafe extern "C" fn nativane_extension_test_stepper_on_wraps_change(
         of: *mut platform::Stepper,
         function: Option<unsafe extern "C" fn(*mut c_void, i32)>,
@@ -1023,6 +1050,11 @@ mod c_abi {
                 }),
             )
         })
+    }
+
+    #[unsafe(no_mangle)]
+    extern "C" fn nativane_extension_test_stepper_limit_heard(of: *mut platform::Stepper) -> i32 {
+        call(of, library::Stepper::limit_heard)
     }
 
     #[unsafe(no_mangle)]

@@ -19,7 +19,8 @@ application needs nothing of this module. It looks like this, for the functions 
 ``_on`` is for an event, ``_hear`` for one that only the package hears, at once, and
 ``_invoke`` for a call. In the constructor,
 ``_value_for_agent``, ``_edits`` and ``_parts`` are for what agents do and for events
-that tell of a property. The types are ``bool``, ``float``, ``str`` and the enums of the
+that tell of a property, and ``_heard`` is for a library that learns when the
+application has handled an event. The types are ``bool``, ``float``, ``str`` and the enums of the
 extension, whose values are those of its header and whose names those of its
 description. ``_ask`` is for a call that returns something, and ``_show`` for a
 ``Drawing``, whose subclasses have a method for each shape.
@@ -290,7 +291,7 @@ class _Effect:
 class _Slot:
     """One event, whose function the library of the extension is given once."""
 
-    __slots__ = ("handler", "instance", "name", "property", "type")
+    __slots__ = ("handler", "heard", "instance", "name", "property", "type")
 
     def __init__(self, instance: _Instance, name: str, type_: _Foreign | None) -> None:
         self.instance = instance
@@ -300,6 +301,8 @@ class _Slot:
         # The property that the event tells of.
         self.property: _Tracked | None = None
         self.handler: _Handler | None = None
+        # Tells the library that an event was handled, if it asks for that.
+        self.heard: Callable[[], None] | None = None
 
     def post(self, arguments: tuple[Any, ...]) -> None:
         """Called by the library, which may not be called before this returns."""
@@ -324,10 +327,17 @@ class _Slot:
                 instance.tell_value(tracked, self.type, arguments)
             self._tell(arguments)
         finally:
-            if tracked is not None:
-                tracked.is_handled = False
-                if tracked.queued == 0 and not instance.has_ended:
-                    instance.compare(tracked)
+            try:
+                if tracked is not None:
+                    tracked.is_handled = False
+                    if tracked.queued == 0 and not instance.has_ended:
+                        instance.compare(tracked)
+            finally:
+                # The turn settles all that this has caused, however many rounds that
+                # takes, and what is posted in it has the next one.
+                if self.heard is not None and not instance.has_ended:
+                    event = _Effect(instance.ui, instance.made, self.heard)
+                    instance.ui._posted.post(event)
 
     def _tell(self, arguments: tuple[Any, ...]) -> None:
         # That of now, also if it sets another one while it runs.
@@ -816,6 +826,28 @@ class Extension(HostProperties, Focusable, HasContextMenu, Child):
         slot = self._slot(instance, event, _foreign(type_), instance.made)
         if slot is not None:
             slot.property = instance.property(name)
+
+    def _heard(self, event: str, type_: type | None, name: str) -> None:
+        """Has the library learn, by its function of this name, when the application
+        has handled this event: once for each, in their order, in the turn after that
+        of the handler. So all that the handler has caused is done, and the widget has
+        the value of a signal that says something else than the event. It does not
+        learn of it once the node has ended."""
+        instance = self._instance
+        if instance is None:
+            return
+        foreign = None if type_ is None else _foreign(type_)
+        slot = self._slot(instance, event, foreign, instance.made)
+        if slot is None:
+            return
+        heard = instance.function(name, ctypes.c_int32, ctypes.c_void_p)
+        call = self._call(name)
+
+        def tell() -> None:
+            if not instance.has_ended:
+                instance.succeeds(heard(instance.handle), call)
+
+        slot.heard = tell
 
     def _parts(self) -> None:
         """Has an agent know the parts of the widget, and click them."""
