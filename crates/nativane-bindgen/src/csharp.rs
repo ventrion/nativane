@@ -763,8 +763,15 @@ fn handlers(out: &mut String, of: &Kind, event: &KindEvent, doc: &str) {
             xml(&payload.doc)
         )
     });
+    let saves = match event.name.as_str() {
+        "closed" => {
+            "\nA process that ends does not wait for what follows an <c>await</c>, so save a file\n\
+             without one."
+        }
+        _ => "",
+    };
     let remarks = format!(
-        "{}It replaces the handler set before.",
+        "{}It replaces the handler set before.{saves}",
         gets.unwrap_or_default()
     );
     for handler in [action, function] {

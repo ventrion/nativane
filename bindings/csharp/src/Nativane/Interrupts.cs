@@ -14,12 +14,25 @@ namespace Nativane;
 // in both ways, and the later one of its two calls decides: it has seen what the program has
 // set, whether that has asked before `Run` or after it. Only a `PosixSignalRegistration` from
 // before is not seen: it is called too, but the applications end all the same.
+//
+// With `Console.CancelKeyPress` .NET writes `ESC[?1h ESC=` to a terminal. That is the price of seeing
+// what the program has set.
 internal static class Interrupts
 {
     private static readonly List<Ui> Running = [];
+
+    // Those that have been told to end, and are still at it.
+    private static readonly HashSet<Ui> Interrupted = [];
     private static PosixSignalRegistration? registration;
-    private static bool isCalledOnce;
-    private static bool isInterrupted;
+
+    // In how many ways this has asked, and how many times it has begun to.
+    private static int ways;
+    private static int round;
+
+    // How many calls have come for the present signal, in this round. All for one come on one
+    // thread, and the next signal may come on another one meanwhile.
+    [ThreadStatic]
+    private static (int Round, int Count) calls;
 
     internal static void Begin(Ui ui)
     {
@@ -28,10 +41,10 @@ internal static class Interrupts
             Running.Add(ui);
             if (Running.Count == 1)
             {
-                isCalledOnce = isInterrupted = false;
-                registration = PosixSignalRegistration.Create(
-                    PosixSignal.SIGINT, context => context.Cancel |= IsTaken(context.Cancel));
-                Console.CancelKeyPress += Pressed;
+                round++;
+                ways = Try(() => registration = PosixSignalRegistration.Create(
+                    PosixSignal.SIGINT, context => context.Cancel |= IsTaken(context.Cancel)));
+                ways += Try(() => Console.CancelKeyPress += Pressed);
             }
         }
     }
@@ -41,11 +54,28 @@ internal static class Interrupts
         lock (Running)
         {
             Running.Remove(ui);
+            Interrupted.Remove(ui);
             if (Running.Count == 0)
             {
-                Console.CancelKeyPress -= Pressed;
-                registration?.Dispose();
+                Try(() => Console.CancelKeyPress -= Pressed);
+                Try(() => registration?.Dispose());
+                registration = null;
             }
+        }
+    }
+
+    // There may be no console. An application does not need Ctrl-C to run, nor to end.
+    // Returns 1 if it has worked.
+    private static int Try(Action ask)
+    {
+        try
+        {
+            ask();
+            return 1;
+        }
+        catch (Exception)
+        {
+            return 0;
         }
     }
 
@@ -62,20 +92,29 @@ internal static class Interrupts
     {
         lock (Running)
         {
-            isCalledOnce = !isCalledOnce;
-            // The second Ctrl-C ends the process, if something keeps an application from ending,
-            // and so does one while the interface is still being built.
-            if (isCalledOnce || isCancelled || isInterrupted || !Running.Any(ui => ui.IsBuilt))
+            calls = (round, calls.Round == round ? calls.Count + 1 : 1);
+            if (calls.Count < ways)
             {
                 return false;
             }
-            isInterrupted = true;
+            calls.Count = 0;
+            // The second Ctrl-C ends the process, if something keeps an application from ending,
+            // and so does one while the interface is still being built.
+            var all = Running.Where(ui => ui.IsBuilt && !Interrupted.Contains(ui)).ToList();
+            if (isCancelled || all.Count == 0)
+            {
+                return false;
+            }
             if (Environment.ExitCode == 0)
             {
                 // What a shell expects of a program that was interrupted.
                 Environment.ExitCode = 130;
             }
-            Running.ForEach(ui => ui.Quit());
+            foreach (var ui in all)
+            {
+                Interrupted.Add(ui);
+                ui.Quit();
+            }
             return true;
         }
     }

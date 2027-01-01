@@ -211,6 +211,34 @@ internal static class ErrorTests
         }
     }
 
+    public static void A_handler_that_returns_no_task_is_told_of_in_words()
+    {
+        var errors = new List<Exception>();
+        var first = 0;
+        Run(Returns, errors.Add);
+        Check.Lines(["Button.OnClick 0", "Ui.PasteText 1"], Places(errors, first).Order());
+        foreach (var error in errors)
+        {
+            Check.Equal(
+                "the function has returned null in place of a Task",
+                ((NativaneException)error).Reason);
+        }
+
+        IEnumerable Returns(Ui ui)
+        {
+            first = Line(1);
+            var button = ui.Button().OnClick(Task () => null!);
+            ui.PasteText(Task (_) => null!);
+            ui.Window().Child(button);
+            yield return null;
+            Perform(button, "click");
+            foreach (var wait in Until(() => errors.Count == 2))
+            {
+                yield return wait;
+            }
+        }
+    }
+
     public static void Later_values_and_functions_that_compute_are_told_of_with_their_line()
     {
         var errors = new List<Exception>();
@@ -460,17 +488,16 @@ internal static class ErrorTests
         var errors = new List<Exception>();
         var order = new List<string>();
         NativaneException? thrown = null;
-        // It is told of again after the last turn, which is printed.
+        // It is told of again after each further turn, and after the last one it is printed.
         Printed(() => thrown = Check.Throws<NativaneException>(() => Run(Restless, error =>
         {
             errors.Add(error);
             order.Add("error");
         })));
-        Check.Equal(1, errors.Count);
         Check.Equal("App.Run", ((NativaneException)errors[0]).Method);
         Check.Equal(errors[0].Message, thrown!.Message);
         // The library was in the middle of its work.
-        Check.Lines(["posted", "error"], order);
+        Check.Lines(["posted", "error"], order.Take(2));
 
         IEnumerable Restless(Ui ui)
         {

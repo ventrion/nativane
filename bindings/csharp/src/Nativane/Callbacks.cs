@@ -176,11 +176,12 @@ internal sealed class Held(Ui ui, Delegate function, string method, string file,
 
     // Tells of the exception of an `async` function, also that of a task that was cancelled: a
     // download whose time is over is. It goes on where the handlers run.
-    private async Task Watch(Task task)
+    private async Task Watch(Task? task)
     {
         try
         {
-            await task;
+            await (task
+                ?? throw new Refused("the function has returned null in place of a Task"));
         }
         catch (Exception e)
         {
@@ -214,7 +215,7 @@ internal sealed class Rest(Ui ui, Action function) : Given(ui, "App.Run", "", -1
 
     internal void CallAfterEnd()
     {
-        // What it awaits comes back to the others.
+        // What it awaits comes back to the others. The pool forgets this by itself.
         SynchronizationContext.SetSynchronizationContext(ui.Context);
         try
         {
@@ -223,10 +224,6 @@ internal sealed class Rest(Ui ui, Action function) : Given(ui, "App.Run", "", -1
         catch (Exception e)
         {
             Failed(e);
-        }
-        finally
-        {
-            SynchronizationContext.SetSynchronizationContext(null);
         }
     }
 }
