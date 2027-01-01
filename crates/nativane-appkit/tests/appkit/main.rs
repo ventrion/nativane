@@ -14,6 +14,8 @@ mod context_menu;
 #[cfg(target_os = "macos")]
 mod dialog;
 #[cfg(target_os = "macos")]
+mod embedded;
+#[cfg(target_os = "macos")]
 mod files;
 #[cfg(target_os = "macos")]
 mod image;
@@ -81,6 +83,7 @@ fn main() -> std::process::ExitCode {
         let name = name.to_str().unwrap();
         let mut all = lifecycle::CHILDREN
             .iter()
+            .chain(embedded::CHILDREN)
             .chain(files::CHILDREN)
             .chain(message::CHILDREN)
             .chain(clipboard::CHILDREN)
@@ -105,6 +108,7 @@ fn main() -> std::process::ExitCode {
         clipboard::TESTS,
         context_menu::TESTS,
         dialog::TESTS,
+        embedded::TESTS,
         files::TESTS,
         image::TESTS,
         input::TESTS,

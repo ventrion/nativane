@@ -56,6 +56,163 @@ test('every kind has its accessible name and description', async ({ page }) => {
   await expect(page.locator('.nv-label')).not.toHaveAttribute('aria-describedby');
 });
 
+test('a heading has the look and the role of one, also when its style changes', async ({ page }) => {
+  // The rules of the page for its own headings do not count.
+  await load(page, { style: 'h1, h2, label { color: red; font-size: 99px }' });
+  await mount(page, ['Window', {}, ['Column', {},
+    ['Label', { name: 'plain', text: 'Sound' }],
+    ['Label', { name: 'heading', text: 'Volume', style: 'heading' }],
+    ['Label', { name: 'title', text: 'Settings', style: 'title', accessible_label: 'All settings' }],
+  ]]);
+  const heading = (level, name) => page.getByRole('heading', { level, name, exact: true });
+  const font = (element) => element.evaluate((e) => {
+    const style = getComputedStyle(e);
+    return [parseFloat(style.fontSize), style.fontWeight];
+  });
+  // The lines grow with the letters.
+  const height = async (element) => (await element.boundingBox()).height;
+  const plain = page.getByText('Sound');
+  await expect(page.getByRole('heading')).toHaveCount(2);
+  const [size, weight] = await font(plain);
+  expect(weight).toBe('400');
+  expect(await font(heading(2, 'Volume'))).toEqual([size * 1.5, '700']);
+  expect(await font(heading(1, 'All settings'))).toEqual([size * 2, '700']);
+  expect(await height(heading(2, 'Volume'))).toBeGreaterThanOrEqual(size * 1.5);
+  expect(await height(heading(1, 'All settings'))).toBeGreaterThanOrEqual(size * 2);
+
+  await set(page, 'plain', 'style', 'title');
+  await set(page, 'heading', 'style', 'body');
+  await set(page, 'title', 'style', 'heading');
+  await expect(heading(1, 'Sound')).toHaveCount(1);
+  expect(await font(heading(1, 'Sound'))).toEqual([size * 2, '700']);
+  await expect(heading(2, 'All settings')).toHaveCount(1);
+  await expect(page.getByRole('heading')).toHaveCount(2);
+  expect(await font(page.getByText('Volume'))).toEqual([size, '400']);
+  await expect(page.getByText('Volume')).not.toHaveAttribute('role');
+  await expect(page.getByText('Volume')).not.toHaveAttribute('aria-level');
+});
+
+test('a Label names the control beside it, and a click on it goes there', async ({ page }) => {
+  await load(page);
+  const kinds = {
+    TextInput: 'textbox', TextArea: 'textbox', Select: 'combobox', Slider: 'slider',
+    Checkbox: 'checkbox', Toggle: 'switch', Button: 'button', ProgressBar: 'progressbar',
+    RadioGroup: 'radiogroup', Table: 'grid', List: 'list', Tabs: 'tablist', Row: 'group',
+    NativeHost: 'group', Image: 'img',
+  };
+  const texts = { Checkbox: { text: 'own' }, Toggle: { text: 'own' }, Button: { text: 'own' } };
+  await mount(page, ['Window', {}, ['Column', { name: 'Column' }, ...Object.keys(kinds).flatMap((kind) => [
+    ['Label', { name: `of${kind}`, text: `The ${kind}` }],
+    [kind, { name: kind, ...texts[kind] }],
+  ])]]);
+  const named = (kind, name) => page.getByRole(kinds[kind], { name, exact: true });
+  for (const kind of Object.keys(kinds)) {
+    await set(page, `of${kind}`, 'names', `@${kind}`);
+    await expect(named(kind, `The ${kind}`), kind).toHaveCount(1);
+    await set(page, `of${kind}`, 'text', `That ${kind}`);
+    await expect(named(kind, `That ${kind}`), kind).toHaveCount(1);
+  }
+  const of = (kind) => page.getByText(`That ${kind}`, { exact: true });
+  await call(page, 'on', '@Button', 'click');
+  await call(page, 'on', '@Checkbox', 'change');
+  for (const kind of ['TextInput', 'TextArea', 'Select', 'Slider']) {
+    await of(kind).click();
+    await expect(named(kind, `That ${kind}`), kind).toBeFocused();
+  }
+  // A click on it is one on the box, and presses no button.
+  await of('Checkbox').click();
+  await expect(named('Checkbox', 'That Checkbox')).toBeChecked();
+  await of('Button').click();
+  expect(await log(page)).toEqual(['change Checkbox true']);
+
+  // The name of the application wins, and comes back when that goes.
+  await set(page, 'TextInput', 'accessible_label', 'Mine');
+  await expect(named('TextInput', 'Mine')).toHaveCount(1);
+  await set(page, 'TextInput', 'accessible_label', '');
+  await expect(named('TextInput', 'That TextInput')).toHaveCount(1);
+  // Hidden or out of the page, the Label still gives the name.
+  await set(page, 'ofTextInput', 'visible', false);
+  await expect(named('TextInput', 'That TextInput')).toHaveCount(1);
+  await call(page, 'detach', '@ofTextInput');
+  await set(page, 'ofTextInput', 'text', 'Away');
+  await expect(named('TextInput', 'Away')).toHaveCount(1);
+  // One goes, and another takes its place.
+  await set(page, 'ofSlider', 'names', '@Column');
+  await call(page, 'destroy', '@ofSelect');
+  await expect(named('Select', 'That Select')).toHaveCount(0);
+  await expect(named('Select', '')).toHaveCount(1);
+  await set(page, 'ofTextArea', 'names', '@Select');
+  await expect(named('Select', 'That TextArea')).toHaveCount(1);
+  await expect(named('TextArea', 'That TextArea')).toHaveCount(0);
+  await of('TextArea').click();
+  await expect(named('Select', 'That TextArea')).toBeFocused();
+});
+
+test('a click on a Label goes to a control with a name of its own too', async ({ page }) => {
+  await load(page);
+  const roles = { TextInput: 'textbox', Checkbox: 'checkbox' };
+  // The name of the application comes after the Label, or was there before.
+  for (const [kind, isFirst] of [
+    ['TextInput', false], ['TextInput', true], ['Checkbox', false], ['Checkbox', true],
+  ]) {
+    const own = isFirst ? { accessible_label: 'Mine' } : {};
+    await mount(page, ['Window', {}, ['Column', {},
+      ['Label', { name: 'label', text: 'City' }],
+      [kind, { name: 'control', ...own }],
+      ['Button', { name: 'other', text: 'Other' }],
+    ]]);
+    const label = page.getByText('City', { exact: true });
+    const named = (name) => page.getByRole(roles[kind], { name, exact: true });
+    let isChecked = false;
+    const clickGoes = async (name) => {
+      await page.getByRole('button').click();
+      await label.click();
+      isChecked = !isChecked;
+      if (kind === 'TextInput') await expect(named(name), kind).toBeFocused();
+      else await expect(named(name), kind).toBeChecked({ checked: isChecked });
+    };
+    await set(page, 'label', 'names', '@control');
+    if (!isFirst) {
+      await clickGoes('City');
+      await set(page, 'control', 'accessible_label', 'Mine');
+    }
+    await clickGoes('Mine');
+    await expect(named('Mine')).not.toHaveAttribute('aria-labelledby');
+    await set(page, 'control', 'accessible_label', '');
+    await clickGoes('City');
+    await set(page, 'control', 'accessible_label', 'Mine');
+    await clickGoes('Mine');
+    // It names something else, and the click no longer goes here.
+    await set(page, 'label', 'names', '@other');
+    await expect(label).not.toHaveAttribute('for');
+    await set(page, 'label', 'names', '@control');
+    await clickGoes('Mine');
+    await call(page, 'destroy', '@label');
+    await expect(named('Mine')).toHaveCount(1);
+    await set(page, 'control', 'accessible_label', '');
+    await expect(named('')).toHaveCount(1);
+    await call(page, 'unmount');
+  }
+});
+
+test('a Label without a text leaves a control the name that it has', async ({ page }) => {
+  await load(page);
+  await mount(page, ['Window', {}, ['Column', {}, ...['Button', 'Checkbox'].flatMap((kind) => [
+    ['Label', { name: `of${kind}` }],
+    [kind, { name: kind, text: 'own' }],
+  ])]]);
+  for (const kind of ['Button', 'Checkbox']) {
+    const named = (name) => page.getByRole(kind.toLowerCase(), { name, exact: true });
+    await set(page, `of${kind}`, 'names', `@${kind}`);
+    await expect(named('own'), kind).toHaveCount(1);
+    await expect(named('own'), kind).not.toHaveAttribute('aria-labelledby');
+    await set(page, `of${kind}`, 'text', 'City');
+    await expect(named('City'), kind).toHaveCount(1);
+    await set(page, `of${kind}`, 'text', '');
+    await expect(named('own'), kind).not.toHaveAttribute('aria-labelledby');
+  }
+});
+
 test('destroyed nodes and unmounted applications leave no listener', async ({ page }) => {
   await load(page);
   await mount(page, ['Window', {}, ['Column', {},

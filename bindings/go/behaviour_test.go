@@ -98,6 +98,7 @@ func TestNilIsAnError(t *testing.T) {
 			column.Child((*nativane.Label)(nil))
 			column.Insert(0, struct{ *nativane.Label }{})
 			column.Insert(-1, ui.Label())
+			label.Names(nil)
 			label.BindText(nil)
 			label.BindWidth((*nativane.State[nativane.Length])(nil))
 			nativane.Map(none, func(n int) int { return n })
@@ -118,6 +119,7 @@ Column.Children: the child is nil
 Column.Child: the child is nil
 Column.Insert: the child is nil
 Column.Insert: there is no position -1
+Label.Names: the node is nil
 Label.BindText: the signal is nil
 Label.BindWidth: the signal is nil
 nativane.Map: the signal is nil
@@ -509,6 +511,41 @@ func TestOtherGoroutines(t *testing.T) {
 	}
 }
 
+// A column keeps its handler where the binding can reach it, which only the goroutine
+// of the application may do.
+func TestAColumnTakesNoClickHandlerOfAnotherGoroutine(t *testing.T) {
+	var ran []string
+	told := runSorted(t, func(s *sortedScene) []func() {
+		hears := func(name string) func() {
+			return func() { ran = append(ran, name) }
+		}
+		// One has a handler, the other is kept sorted as well.
+		s.name.OnClick(hears("name"))
+		s.size.OnClick(hears("size"))
+		s.files.KeepSorted(s.size, bySize)
+		return []func(){func() {
+			text := printed(t, func() {
+				done := make(chan bool)
+				go func() {
+					defer close(done)
+					for range 100 {
+						s.name.OnClick(hears("elsewhere"))
+						s.size.OnClick(hears("elsewhere"))
+					}
+				}()
+				// Meanwhile the application makes columns.
+				for range 100 {
+					s.ui.TableColumn().OnClick(func() {})
+				}
+				<-done
+			})
+			contains(t, text, "TableColumn.OnClick: this belongs to the goroutine")
+		}, func() { s.click(0); s.click(1) }, func() {}}
+	})
+	equal(t, told, "")
+	equal(t, strings.Join(ran, " "), "name size")
+}
+
 func TestPostRunsInOrder(t *testing.T) {
 	var got []int
 	told := run(t, func(ui nativane.UI) []func() {
@@ -662,7 +699,7 @@ func TestUnusedSignalsAreReleased(t *testing.T) {
 				state := nativane.NewState(ui, 0)
 				unused = state.Handle()
 				// Nobody has the result, which the library would compute each time.
-				nativane.Map(count, func(int) int { computed++; return state.Get() })
+				nativane.Map(count, func(int) uint64 { computed++; return state.Handle() })
 			}()
 			// The library keeps what a property needs.
 			label := ui.Label().BindWidth(nativane.Map(count, func(n int) nativane.Length {

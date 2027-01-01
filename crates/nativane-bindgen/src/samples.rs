@@ -19,6 +19,10 @@ pub const WINDOW: &str = "window";
 /// of the rest.
 pub const OWNER: &str = "owner";
 
+/// The id of the node that each property refers to whose value is a node. A program keeps it
+/// in a variable of this name, before it makes any that refers to it.
+pub const REFERRED: &str = "referred";
+
 /// Properties that are each set on a node of its own: those whose value that differs from
 /// the default hides a node or keeps the user from it, and one whose value is the same as
 /// that of another property of the kind, so that nobody would notice if a method set the other.
@@ -57,6 +61,8 @@ pub enum Sample {
     Bytes(Vec<u8>),
     /// Insets given as one number, for all four sides.
     Uniform(f64),
+    /// The node [`REFERRED`].
+    Referred,
     /// A value of an enum: its name in the spec, and that of the value.
     Enum(String, String),
 }
@@ -85,6 +91,9 @@ pub struct SampleNode {
 /// The keys of the records of a Table or a List, which are also the texts of their rows.
 pub const RECORD_KEYS: [&str; 2] = ["a", "b"];
 
+/// The name of the part of a NativeHost.
+pub const PART: &str = "part é🙂";
+
 impl SampleNode {
     /// The number of columns of a Table that needs records: a program gives it those
     /// of [`RECORD_KEYS`], each in a row that has its key in every column.
@@ -96,6 +105,12 @@ impl SampleNode {
     /// [`RECORD_KEYS`], each in a row that is a Label with its key.
     pub fn has_rows_of_records(&self) -> bool {
         self.kind == "List"
+    }
+
+    /// Whether it is the NativeHost with handlers, whose program tells one part: [`PART`], with the text
+    /// "text" and a frame with the numbers 1, 2, 3 and 4.
+    pub fn has_a_part(&self) -> bool {
+        self.kind == "NativeHost" && !self.events.is_empty()
     }
 }
 
@@ -141,6 +156,11 @@ pub fn every(spec: &Spec) -> Vec<SampleNode> {
     values_of_enums(spec, &mut nodes);
     other_forms(spec, &mut nodes);
     put_parts_in(spec, &mut nodes);
+    let referred = spec.properties.iter().find_map(|p| p.kinds.first());
+    if let Some(kind) = referred.and_then(|name| spec.kinds.iter().find(|k| k.name == *name)) {
+        // The first in the window.
+        nodes.insert(1, node(REFERRED.into(), kind, Vec::new(), Vec::new()));
+    }
     if let Some(owner) = spec
         .kinds
         .iter()
@@ -329,6 +349,7 @@ fn sample(spec: &Spec, kind: &Kind, property: &Property) -> Sample {
             Sample::Texts(texts.map(|name| text(name, kind)).to_vec())
         }
         Type::Bytes => Sample::Bytes(vec![137, 0, 255]),
+        Type::Node => Sample::Referred,
         Type::Enum(name) => {
             let values = spec.enums.iter().find(|e| e.name == *name);
             let mut values = values.into_iter().flat_map(|e| &e.values);

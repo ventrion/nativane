@@ -78,8 +78,7 @@ let is_locked = ui.state(false);
 let host = ui
     .native_host()
     .id("stars")
-    .enabled(is_locked.map(|is_locked| !is_locked))
-    .context_menu(menu);
+    .enabled(is_locked.map(|is_locked| !is_locked));
 stars.put_into(host);
 // Every change gets to the control through these, wherever it comes from.
 let shown = stars.clone();
@@ -94,7 +93,6 @@ auto is_locked = ui.state(false);
 auto host = ui.native_host()
                 .id("stars")
                 .enabled(is_locked.map([](bool is_on) { return !is_on; }))
-                .context_menu(menu)
                 .content(stars);
 // Every change gets to the control through these, wherever it comes from.
 host.follow(rating, [stars](int value) { stars_show(stars, value); })
@@ -109,7 +107,6 @@ host = (
     ui.native_host()
     .id("stars")
     .enabled(is_locked.map(lambda is_locked: not is_locked))
-    .context_menu(menu)
     .content(stars.widget)
     # Every change gets to the control through these, wherever it comes from.
     .follow(rating, stars.show)
@@ -123,8 +120,7 @@ host = (
 isLocked := nativane.NewState(ui, false)
 host := ui.NativeHost().
 	ID("stars").
-	BindEnabled(nativane.Map(isLocked, func(isLocked bool) bool { return !isLocked })).
-	ContextMenu(menu)
+	BindEnabled(nativane.Map(isLocked, func(isLocked bool) bool { return !isLocked }))
 content(host, stars)
 // Every change gets to the control through these, wherever it comes from.
 nativane.Follow(host, rating, stars.Show)
@@ -2821,66 +2817,97 @@ def fillMore(self) -> None:
 
 An animation that never ends also has to stop while nobody sees it. [Show 3D](3d.md#5-turn-and-rest) says how on each platform.
 
-## 9. For agents: a context menu
+## 9. For agents
 
-An agent sees the host, not what is in it. The type of the widget is there, its place, whether it is enabled and whether it has the focus. The value is not there, and there is no action for a widget that Nativane does not know: an agent can give it the focus, and no more.
+An agent sees the host and the type of the widget, not what is in it. Tell it: `kind_name` says what the control is, `value` what it shows, and `parts` where the stars are. Nobody else sees these. With `on_set_value` and `on_click_part` an agent rates as the user does. A value that the program does not take is a failed action for the agent, as `value` stays what it was.
 
-So offer the same by nodes. A Label says the value, and a context menu has an item for each. The menu is good for people too. An agent clicks its items without opening it.
-
-<!-- code: menu -->
+<!-- code: agent -->
 
 **Rust**
 
 ```rust
 // What the user can do with the mouse and the keys, an agent does with these.
-let menu = ui.menu();
-for value in 0..=5 {
-    menu.child(
-        ui.menu_item()
-            .id(format!("rate-{value}"))
-            .text(in_words(value))
-            .on_click(move || rating.set(value)),
-    );
-}
+let star = |value: u32| Part {
+    name: value.to_string(),
+    text: in_words(value),
+    frame: Rect {
+        x: f64::from(value - 1) * 28.0,
+        y: 0.0,
+        width: 24.0,
+        height: 24.0,
+    },
+};
+host.kind_name("Rating")
+    .value(rating.map(|value| value.to_string()))
+    .on_set_value(move |value| {
+        if let Ok(value @ 0..=5) = value.parse() {
+            rating.set(value);
+        }
+    })
+    .parts(move || (1..=5).map(star).collect())
+    .on_click_part(move |star| rating.set(star.parse().unwrap_or_default()));
 ```
 
 **C++**
 
 ```cpp
 // What the user can do with the mouse and the keys, an agent does with these.
-auto menu = ui.menu();
-for (int value = 0; value <= 5; value++)
-    menu.child(ui.menu_item()
-                   .id("rate-" + std::to_string(value))
-                   .text(in_words(value))
-                   .on_click([rating, value] { rating.set(value); }));
+const auto star = [](int value) {
+    return nativane::part{
+        std::to_string(value), in_words(value), {(value - 1) * 28.0, 0, 24, 24}};
+};
+host.kind_name("Rating")
+    .value(rating.map([](int value) { return std::to_string(value); }))
+    .on_set_value([rating](const std::string& value) {
+        if (value.size() == 1 && value[0] >= '0' && value[0] <= '5')
+            rating.set(value[0] - '0');
+    })
+    .parts([star] { return std::views::iota(1, 6) | std::views::transform(star); })
+    .on_click_part([rating](const std::string& name) { rating.set(std::stoi(name)); });
 ```
 
 **Python**
 
 ```python
 # What the user can do with the mouse and the keys, an agent does with these.
-menu = ui.menu()
-for value in range(6):
-    menu.child(
-        ui.menu_item()
-        .id(f"rate-{value}")
-        .text(in_words(value))
-        .on_click(partial(rating.set, value))
-    )
+def choose(value: str) -> None:
+    if value in ("0", "1", "2", "3", "4", "5"):
+        rating.set(int(value))
+
+def star(value: int) -> Part:
+    return Part(str(value), in_words(value), Rect((value - 1) * 28, 0, 24, 24))
+
+(
+    host.kind_name("Rating")
+    .value(rating.map(str))
+    .on_set_value(choose)
+    .parts(lambda: [star(value) for value in range(1, 6)])
+    .on_click_part(choose)
+)
 ```
 
 **Go**
 
 ```go
 // What the user can do with the mouse and the keys, an agent does with these.
-menu := ui.Menu()
-for value := range 6 {
-	menu.Child(ui.MenuItem().
-		ID(fmt.Sprint("rate-", value)).
-		Text(inWords(value)).
-		OnClick(func() { rating.Set(value) }))
+choose := func(text string) {
+	if value, err := strconv.Atoi(text); err == nil && value >= 0 && value <= 5 {
+		rating.Set(value)
+	}
 }
+parts := func() []nativane.Part {
+	all := make([]nativane.Part, 5)
+	for i := range all {
+		frame := nativane.Rect{X: float64(i) * 28, Width: 24, Height: 24}
+		all[i] = nativane.Part{Name: strconv.Itoa(i + 1), Text: inWords(i + 1), Frame: frame}
+	}
+	return all
+}
+host.KindName("Rating").
+	BindValue(nativane.Map(rating, strconv.Itoa)).
+	OnSetValue(choose).
+	Parts(parts).
+	OnClickPart(choose)
 ```
 
 <!-- end code -->
@@ -2889,17 +2916,21 @@ for value := range 6 {
 
 ```text
 $ nativane node stars
-stars  NativeHost  content="OwnStars"  0,0 136x24  focused
-  'main/column[0]/row[0]/native_host[0]/menu[0]'  Menu  (context menu, 6 items)
-$ nativane click rate-4
-rate-4  MenuItem  "4 stars"
+stars  Rating  value="3"  0,0 136x24  focused
+  part "1": "1 star"  0,0 24x24
+  part "2": "2 stars"  28,0 24x24
+  part "3": "3 stars"  56,0 24x24
+  part "4": "4 stars"  84,0 24x24
+  part "5": "5 stars"  112,0 24x24
+$ nativane click stars 4
+stars  Rating  value="4"  0,0 136x24  focused
+$ nativane set-value stars 2
+stars  Rating  value="2"  0,0 136x24  focused
 $ nativane node rating
-rating  Label  "4 stars"  148,3 51x18
+rating  Label  "2 stars"  148,3 51x18
 ```
 
 <!-- end file -->
-
-A browser shows no menus. If the program runs there too, add Buttons. <!-- for: rust -->
 
 The picture that an agent takes shows the stars, as they are at that moment, also in the middle of an animation. It does not show what another part of the system draws into the window, such as a video or a page of the web on some platforms.
 
@@ -2917,7 +2948,7 @@ The controls are in [docs/guides/own-control](own-control), in the files `stars_
 //! The program of the guide "A control of your own": a rating with stars that the
 //! application draws itself. The control is in a file for each platform.
 
-use nativane::{Align, App, RunError, Ui};
+use nativane::{Align, App, Part, Rect, RunError, Ui};
 
 use stars::Stars;
 
@@ -2962,28 +2993,37 @@ fn build(ui: Ui) {
     // The control has changed by itself when it calls this.
     let stars = Stars::new("Rating", move |value| rating.set(value));
 
-    // What the user can do with the mouse and the keys, an agent does with these.
-    let menu = ui.menu();
-    for value in 0..=5 {
-        menu.child(
-            ui.menu_item()
-                .id(format!("rate-{value}"))
-                .text(in_words(value))
-                .on_click(move || rating.set(value)),
-        );
-    }
-
     let is_locked = ui.state(false);
     let host = ui
         .native_host()
         .id("stars")
-        .enabled(is_locked.map(|is_locked| !is_locked))
-        .context_menu(menu);
+        .enabled(is_locked.map(|is_locked| !is_locked));
     stars.put_into(host);
     // Every change gets to the control through these, wherever it comes from.
     let shown = stars.clone();
     host.follow(rating, move |value| shown.show(*value))
         .follow(is_locked, move |is_locked| stars.enable(!is_locked));
+
+    // What the user can do with the mouse and the keys, an agent does with these.
+    let star = |value: u32| Part {
+        name: value.to_string(),
+        text: in_words(value),
+        frame: Rect {
+            x: f64::from(value - 1) * 28.0,
+            y: 0.0,
+            width: 24.0,
+            height: 24.0,
+        },
+    };
+    host.kind_name("Rating")
+        .value(rating.map(|value| value.to_string()))
+        .on_set_value(move |value| {
+            if let Ok(value @ 0..=5) = value.parse() {
+                rating.set(value);
+            }
+        })
+        .parts(move || (1..=5).map(star).collect())
+        .on_click_part(move |star| rating.set(star.parse().unwrap_or_default()));
 
     let lock = ui
         .checkbox()
@@ -3023,6 +3063,7 @@ fn build(ui: Ui) {
 #include <nativane.hpp>
 
 #include <functional>
+#include <ranges>
 #include <string>
 #include <utility>
 
@@ -3068,23 +3109,28 @@ void build(nativane::ui ui)
     // The control has changed by itself when it calls this.
     widget stars = make_stars("Rating", [rating](int value) { rating.set(value); });
 
-    // What the user can do with the mouse and the keys, an agent does with these.
-    auto menu = ui.menu();
-    for (int value = 0; value <= 5; value++)
-        menu.child(ui.menu_item()
-                       .id("rate-" + std::to_string(value))
-                       .text(in_words(value))
-                       .on_click([rating, value] { rating.set(value); }));
-
     auto is_locked = ui.state(false);
     auto host = ui.native_host()
                     .id("stars")
                     .enabled(is_locked.map([](bool is_on) { return !is_on; }))
-                    .context_menu(menu)
                     .content(stars);
     // Every change gets to the control through these, wherever it comes from.
     host.follow(rating, [stars](int value) { stars_show(stars, value); })
         .follow(is_locked, [stars](bool is_on) { stars_enable(stars, !is_on); });
+
+    // What the user can do with the mouse and the keys, an agent does with these.
+    const auto star = [](int value) {
+        return nativane::part{
+            std::to_string(value), in_words(value), {(value - 1) * 28.0, 0, 24, 24}};
+    };
+    host.kind_name("Rating")
+        .value(rating.map([](int value) { return std::to_string(value); }))
+        .on_set_value([rating](const std::string& value) {
+            if (value.size() == 1 && value[0] >= '0' && value[0] <= '5')
+                rating.set(value[0] - '0');
+        })
+        .parts([star] { return std::views::iota(1, 6) | std::views::transform(star); })
+        .on_click_part([rating](const std::string& name) { rating.set(std::stoi(name)); });
 
     auto lock = ui.checkbox()
                     .id("locked")
@@ -3125,9 +3171,8 @@ int main()
 application draws itself. The control is in a file for each platform."""
 
 import sys
-from functools import partial
 
-from nativane import Align, App, Ui
+from nativane import Align, App, Part, Rect, Ui
 
 if sys.platform == "win32":
     from stars_win32 import Stars
@@ -3149,26 +3194,31 @@ def build(ui: Ui) -> None:
     # The control has changed by itself when it calls this.
     stars = Stars("Rating", rating.set)
 
-    # What the user can do with the mouse and the keys, an agent does with these.
-    menu = ui.menu()
-    for value in range(6):
-        menu.child(
-            ui.menu_item()
-            .id(f"rate-{value}")
-            .text(in_words(value))
-            .on_click(partial(rating.set, value))
-        )
-
     is_locked = ui.state(False)
     host = (
         ui.native_host()
         .id("stars")
         .enabled(is_locked.map(lambda is_locked: not is_locked))
-        .context_menu(menu)
         .content(stars.widget)
         # Every change gets to the control through these, wherever it comes from.
         .follow(rating, stars.show)
         .follow(is_locked, lambda is_locked: stars.enable(not is_locked))
+    )
+
+    # What the user can do with the mouse and the keys, an agent does with these.
+    def choose(value: str) -> None:
+        if value in ("0", "1", "2", "3", "4", "5"):
+            rating.set(int(value))
+
+    def star(value: int) -> Part:
+        return Part(str(value), in_words(value), Rect((value - 1) * 28, 0, 24, 24))
+
+    (
+        host.kind_name("Rating")
+        .value(rating.map(str))
+        .on_set_value(choose)
+        .parts(lambda: [star(value) for value in range(1, 6)])
+        .on_click_part(choose)
     )
 
     lock = (
@@ -3205,6 +3255,7 @@ package main
 import (
 	"fmt"
 	"log"
+	"strconv"
 
 	nativane "github.com/ventrion/nativane/bindings/go"
 )
@@ -3231,24 +3282,34 @@ func build(ui nativane.UI) error {
 	// The control has changed by itself when it calls this.
 	stars := NewStars("Rating", rating.Set)
 
-	// What the user can do with the mouse and the keys, an agent does with these.
-	menu := ui.Menu()
-	for value := range 6 {
-		menu.Child(ui.MenuItem().
-			ID(fmt.Sprint("rate-", value)).
-			Text(inWords(value)).
-			OnClick(func() { rating.Set(value) }))
-	}
-
 	isLocked := nativane.NewState(ui, false)
 	host := ui.NativeHost().
 		ID("stars").
-		BindEnabled(nativane.Map(isLocked, func(isLocked bool) bool { return !isLocked })).
-		ContextMenu(menu)
+		BindEnabled(nativane.Map(isLocked, func(isLocked bool) bool { return !isLocked }))
 	content(host, stars)
 	// Every change gets to the control through these, wherever it comes from.
 	nativane.Follow(host, rating, stars.Show)
 	nativane.Follow(host, isLocked, func(isLocked bool) { stars.Enable(!isLocked) })
+
+	// What the user can do with the mouse and the keys, an agent does with these.
+	choose := func(text string) {
+		if value, err := strconv.Atoi(text); err == nil && value >= 0 && value <= 5 {
+			rating.Set(value)
+		}
+	}
+	parts := func() []nativane.Part {
+		all := make([]nativane.Part, 5)
+		for i := range all {
+			frame := nativane.Rect{X: float64(i) * 28, Width: 24, Height: 24}
+			all[i] = nativane.Part{Name: strconv.Itoa(i + 1), Text: inWords(i + 1), Frame: frame}
+		}
+		return all
+	}
+	host.KindName("Rating").
+		BindValue(nativane.Map(rating, strconv.Itoa)).
+		OnSetValue(choose).
+		Parts(parts).
+		OnClickPart(choose)
 
 	lock := ui.Checkbox().ID("locked").Text("Keep this rating").
 		BindChecked(isLocked).

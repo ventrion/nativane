@@ -11,7 +11,8 @@ task runs what waits. Each call of a function of Python from the library has to 
 the GIL back, which takes up to 5 ms next to a thread that computes, so with a task
 each an application would get few of them done. The library cannot see into this one
 task, so its two rules for posted work are here as well: a turn has 8 ms for it, and
-none of it runs after `quit`.
+none of it runs after `quit`. Nor does the library bring the signals up to date between
+two that the one task runs, so it ends after one that needs that before what follows.
 
 The library gets no release function for this task, as it would call that on
 whatever thread has posted one that it refuses. If this is a daemon thread and the
@@ -53,14 +54,20 @@ class Keyed(Protocol):
     def find(self, keys: list[bytes]) -> list[int]: ...
 
 
-# An `Entry` or `Keyed`, by its address, as no other object has it while this one is
-# here.
+class Told(Protocol):
+    """What the library of an extension has the number of."""
+
+    def post(self, arguments: tuple[Any, ...]) -> None: ...
+
+
+# An `Entry`, `Keyed` or `Told`, by its address, as no other object has it while this
+# one is here.
 _held: Final[dict[int, Any]] = {}
 _TEXTS: Final = ctypes.POINTER(ctypes.c_char_p)
 _NO_RELEASE: Final = CALLBACK_TYPES["nva_release_fn"]()
 
 
-def hold(entry: Entry | Keyed) -> int:
+def hold(entry: Entry | Keyed | Told) -> int:
     """The user data for a callback, to be passed on together with `release`."""
     number = id(entry)
     _held[number] = entry
@@ -105,7 +112,15 @@ class Queue:
     be added to on every thread; the deque needs no lock for that, so a `__del__` may
     do it at any moment."""
 
-    __slots__ = ("_asked", "_is_closed", "_is_quitting", "_waiting", "app", "due")
+    __slots__ = (
+        "_asked",
+        "_is_closed",
+        "_is_quitting",
+        "_must_settle",
+        "_waiting",
+        "app",
+        "due",
+    )
 
     def __init__(self) -> None:
         # The application, 0 until the library has made it.
@@ -119,6 +134,8 @@ class Queue:
         self.due = 0
         self._is_closed = False
         self._is_quitting = False
+        # What has just run needs the library's turn before what waits may run.
+        self._must_settle = False
         _queues.add(self)
 
     def __len__(self) -> int:
@@ -145,19 +162,27 @@ class Queue:
         """The application has been told to quit: what waits does not run any more."""
         self._is_quitting = True
 
+    def settle_first(self) -> None:
+        """What waits is not run until the library has settled all that the task
+        that runs now has caused."""
+        self._must_settle = True
+
     def run(self) -> None:
-        """Runs what is waiting now, for as long as a turn has time for it. The rest
-        and what comes meanwhile have the next turn."""
+        """Runs what is waiting now, for as long as a turn has time for it and no
+        task has to be settled. The rest and what comes meanwhile have the next
+        turn."""
         with _lock:
             self._asked, self.due = None, 0
         end = time.perf_counter() + _BUDGET
+        # A task outside of a run may have said so.
+        self._must_settle = False
         try:
             for _ in range(len(self._waiting)):
                 # A forked process has another queue, which is empty.
                 if self._is_quitting or not self._waiting:
                     break
                 self._waiting.popleft().run()
-                if time.perf_counter() >= end:
+                if self._must_settle or time.perf_counter() >= end:
                     break
         finally:
             # Also if a handler for a signal has raised. What was posted meanwhile
@@ -324,6 +349,11 @@ def run_value(number: int, out: int) -> None:
     _held[number].run(out)
 
 
+@_callback("nva_parts_fn")
+def run_parts(number: int, out: int) -> None:
+    _held[number].run(out)
+
+
 @_callback("nva_recompute_fn")
 def run_recompute(number: int) -> object:
     return _held[number].run()
@@ -332,6 +362,53 @@ def run_recompute(number: int) -> object:
 @_callback("nva_error_fn")
 def run_error(number: int, status: int, is_returned: int) -> None:
     _held[number].run(status, is_returned != 0)
+
+
+@_callback("nva_release_fn")
+def release_owner(number: int) -> None:
+    """For an entry that has to hear of its end."""
+    global _releases
+    entry = _held.pop(number, None)
+    _releases = object()
+    if entry is not None:
+        entry.release()
+
+
+def drop(entry: object) -> None:
+    """Lets go of an entry whose number the library of an extension has had, which
+    releases nothing itself."""
+    _held.pop(id(entry), None)
+
+
+def _foreign(*parameters: Any) -> Callable[[Callable[..., object]], Any]:
+    """A function that the library of an extension calls, with the number first."""
+
+    def make(function: Callable[..., object]) -> Any:
+        kind = ctypes.CFUNCTYPE(None, ctypes.c_void_p, *parameters)
+        return kind(edge(function))
+
+    return make
+
+
+@_foreign()
+def run_foreign(number: int) -> None:
+    _held[number].post(())
+
+
+@_foreign(ctypes.c_int32)
+def run_foreign_i32(number: int, value: int) -> None:
+    _held[number].post((value,))
+
+
+@_foreign(ctypes.c_double)
+def run_foreign_f64(number: int, value: float) -> None:
+    _held[number].post((value,))
+
+
+@_foreign(ctypes.c_void_p, ctypes.c_size_t)
+def run_foreign_string(number: int, start: int, length: int) -> None:
+    # Copied, as it is valid only now.
+    _held[number].post((ctypes.string_at(start, length), length))
 
 
 def is_in_callback(frame: FrameType | None) -> bool:

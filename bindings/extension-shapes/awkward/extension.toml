@@ -1,0 +1,214 @@
+# A description that is as awkward as a valid one can be: texts that could end a comment or a
+# string, names of several words, a package with digits and a kind that is called like it. It
+# is compiled in every language, and nothing else is done with it.
+[extension]
+name = "gauge2"
+doc = 'A "gauge" for C:\Users, with */ and /* and // and `ticks` and %s and {} \'
+version = { major = 0, minor = 1 }
+go = "github.com/ventrion/nativane/bindings/go/internal/shapes/gauge2"
+
+[[enum]]
+name = "ThreeWordEnum"
+doc = 'One of "three"'
+values = [
+  { name = "one_two_three", code = 1, doc = 'A "value" */ with """ in it' },
+  { name = "url_of_id", code = 2, doc = 'C:\Users\' },
+]
+
+# Plain words that authors want, which the generator has to leave to them.
+[[enum]]
+name = "Platform"
+doc = "A plain word."
+values = [{ name = "flag", code = 11, doc = "A plain word." }]
+
+[[enum]]
+name = "Control"
+doc = "A plain word."
+values = [{ name = "start", code = 12, doc = "A plain word." }]
+
+[[property]]
+name = "very_long_name"
+type = "f64"
+default = 1.5
+doc = 'Ends with a backslash \'
+
+[[property]]
+name = "url"
+type = "string"
+default = "a \"*/\" \\ \"\"\" %s {} `\n// \\"
+keeps = true
+doc = 'Ends with """'
+
+[[property]]
+name = "address"
+type = "string"
+default = ""
+doc = "A name that the browser view has."
+
+[[property]]
+name = "control"
+type = "bool"
+default = false
+doc = "A plain word."
+
+[[property]]
+name = "library"
+type = "string"
+default = ""
+doc = "A plain word."
+
+[[property]]
+name = "is_very_bright"
+type = "bool"
+default = true
+doc = "Two\u2028lines, and ??/"
+
+[[property]]
+name = "which_of_three"
+type = "ThreeWordEnum"
+default = "url_of_id"
+keeps = true
+doc = '""" begins it'
+
+[[event]]
+name = "very_big_change"
+doc = 'The number */ is "another"'
+
+[[event]]
+name = "url_change"
+doc = 'URL ends with a backslash \'
+
+[[event]]
+name = "bright_light_change"
+doc = "`is_very_bright` // is another"
+
+[[event]]
+name = "which_one_change"
+doc = "100% {other} %s"
+
+[[event]]
+name = "address"
+doc = "The value has changed."
+
+[[event]]
+name = "nothing_to_tell"
+doc = 'C:\Users\'
+
+[[call]]
+name = "do_nothing_at_all"
+doc = '*/ "'
+
+[[call]]
+name = "start"
+doc = "A call whose parameters are plain words."
+parameters = [
+  { name = "control", type = "bool", doc = "A plain word." },
+  { name = "start", type = "string", doc = "A plain word." },
+  { name = "flag", type = "bool", doc = "A plain word." },
+  { name = "library", type = "f64", doc = "A plain word." },
+  { name = "platform", type = "Platform", doc = "A plain word." },
+]
+
+[[call]]
+name = "take_all_of_them"
+doc = 'Takes """ one of each \'
+parameters = [
+  { name = "some_long_number", type = "f64", doc = 'A number */ "' },
+  { name = "url", type = "string", doc = 'C:\Users\' },
+  { name = "whether_or_not", type = "bool", doc = '""" \' },
+  { name = "id_of_url", type = "ThreeWordEnum", doc = "{} %s `x`" },
+]
+
+# What is only for the code by hand, and names that the writers have to leave to authors.
+[[event]]
+name = "drawing_wanted"
+doc = "Only for code by hand */"
+
+[[call]]
+name = "size_of_text"
+doc = 'Only for code by hand \'
+parameters = [{ name = "of", type = "string", doc = "A plain word." }]
+returns = [
+  { name = "width", type = "f64", doc = '*/ """ \' },
+  { name = "is_cut_off", type = "bool", doc = "A `value`" },
+]
+
+[[call]]
+name = "ask_for_more"
+doc = "Only for code by hand."
+
+[[shape]]
+name = "numbers"
+code = 7
+doc = 'A plain "word" */'
+fields = [
+  { name = "numbers", type = "points", doc = '*/ """ \' },
+  { name = "text", type = "string", doc = "A plain word." },
+  { name = "code", type = "Platform", doc = "A plain word." },
+  { name = "reader", type = "bool", doc = "A plain word." },
+  { name = "a_very_long_name_of_a_frame", type = "rect", doc = "A plain word." },
+  { name = "a_very_long_name_of_a_color", type = "color", doc = "A plain word." },
+  { name = "a_very_long_name_of_a_point", type = "point", doc = "A plain word." },
+]
+
+[[shape]]
+name = "text"
+code = 2147483647
+doc = "A plain word."
+fields = [{ name = "text", type = "string", doc = "A plain word." }]
+
+[[shape]]
+name = "nothing_at_all"
+code = 9
+doc = "A plain word."
+
+[[kind]]
+name = "Gauge2"
+doc = 'A "gauge" */ \'
+properties = [
+  "very_long_name",
+  "url",
+  "address",
+  "control",
+  "library",
+  "is_very_bright",
+  "which_of_three",
+]
+events = [
+  { name = "very_big_change", property = "very_long_name" },
+  { name = "url_change", property = "url" },
+  { name = "bright_light_change", property = "is_very_bright" },
+  { name = "which_one_change", property = "which_of_three" },
+  { name = "address", property = "address" },
+  { name = "nothing_to_tell" },
+]
+calls = ["do_nothing_at_all", "start", "take_all_of_them"]
+value = "address"
+parts = true
+
+[[kind]]
+name = "SmallRoundThing"
+doc = '""" and "'
+properties = ["very_long_name"]
+
+[[kind]]
+name = "Library"
+doc = "A plain word."
+
+# Made and drawn by code that is written by hand: gauge2_by_hand.hpp, and `by_hand` in lib.rs.
+[[kind]]
+name = "InnerPicture"
+doc = "A picture */"
+properties = ["url"]
+events = [{ name = "url_change", property = "url" }, { name = "drawing_wanted" }]
+calls = ["size_of_text", "ask_for_more", "do_nothing_at_all"]
+shapes = ["numbers", "text", "nothing_at_all"]
+internal = ["new", "draw", "drawing_wanted", "size_of_text", "ask_for_more"]
+
+# One that an application makes, but whose drawings are for code by hand.
+[[kind]]
+name = "HalfSeen"
+doc = "A plain word."
+calls = ["size_of_text"]
+shapes = ["text"]
+internal = ["draw", "size_of_text"]

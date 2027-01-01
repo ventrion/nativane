@@ -6,7 +6,7 @@
 use std::ffi::{c_char, c_void};
 
 use nativane_core::{
-    Align, AlignSelf, ImageFit, Justify, MenuRole, ScrollAxis, SortOrder, TextAlign,
+    Align, AlignSelf, ImageFit, Justify, MenuRole, ScrollAxis, SortOrder, TextAlign, TextStyle,
 };
 use nativane_core::{Capability, EventKind, PropertyId, Value, WidgetKind};
 
@@ -15,7 +15,7 @@ use crate::error::export;
 use crate::{by_hand, node};
 
 /// The version of the C ABI: the major and the minor part.
-pub(crate) const ABI_VERSION: (u16, u16) = (0, 6);
+pub(crate) const ABI_VERSION: (u16, u16) = (0, 7);
 
 /// The numbers of the statuses.
 #[allow(missing_docs)]
@@ -88,6 +88,9 @@ pub(crate) fn enum_value(code: i32) -> Option<Value> {
         801 => ImageFit::Contain.into(),
         802 => ImageFit::Cover.into(),
         803 => ImageFit::Fill.into(),
+        901 => TextStyle::Body.into(),
+        902 => TextStyle::Heading.into(),
+        903 => TextStyle::Title.into(),
         _ => return None,
     };
     Some(value)
@@ -130,8 +133,27 @@ unsafe extern "C" fn nva_app_new(abi_version: u32, id: *const c_char, id_len: us
 }
 
 #[unsafe(no_mangle)]
+unsafe extern "C" fn nva_app_new_within(abi_version: u32, id: *const c_char, id_len: usize) -> u64 {
+    // SAFETY: the caller passes a string as section 8 defines it.
+    let id = unsafe { crate::text::Text::new(id, id_len) };
+    export(c"nva_app_new_within", 0, move || {
+        by_hand::app_new_within(abi_version, id)
+    })
+}
+
+#[unsafe(no_mangle)]
 extern "C" fn nva_app_run(app: u64) -> i32 {
     export(c"nva_app_run", app, move || by_hand::app_run(app))
+}
+
+#[unsafe(no_mangle)]
+extern "C" fn nva_app_start(app: u64) -> i32 {
+    export(c"nva_app_start", app, move || by_hand::app_start(app))
+}
+
+#[unsafe(no_mangle)]
+extern "C" fn nva_app_quit_now(app: u64) -> i32 {
+    export(c"nva_app_quit_now", app, move || by_hand::app_quit_now(app))
 }
 
 #[unsafe(no_mangle)]
@@ -267,6 +289,17 @@ extern "C" fn nva_node_focus(node: u64) -> i32 {
 }
 
 #[unsafe(no_mangle)]
+unsafe extern "C" fn nva_node_computed_size(node: u64, width: *mut f64, height: *mut f64) -> i32 {
+    // SAFETY: the caller passes the place of a number, or NULL.
+    let width = unsafe { width.as_mut() };
+    // SAFETY: the caller passes the place of a number, or NULL.
+    let height = unsafe { height.as_mut() };
+    export(c"nva_node_computed_size", node, move || {
+        by_hand::node_computed_size(node, width, height)
+    })
+}
+
+#[unsafe(no_mangle)]
 extern "C" fn nva_node_scroll_into_view(node: u64) -> i32 {
     export(c"nva_node_scroll_into_view", node, move || {
         by_hand::node_scroll_into_view(node)
@@ -373,6 +406,51 @@ unsafe extern "C" fn nva_node_scroll_to(node: u64, key: *const c_char, key_len: 
     let key = unsafe { crate::text::Text::new(key, key_len) };
     export(c"nva_node_scroll_to", node, move || {
         by_hand::node_scroll_to(node, key)
+    })
+}
+
+#[unsafe(no_mangle)]
+unsafe extern "C" fn nva_native_host_set_parts(
+    host: u64,
+    parts: Option<callback::PartsFn>,
+    user_data: *mut c_void,
+    release: Option<callback::ReleaseFn>,
+) -> i32 {
+    // SAFETY: the caller passes a callback as section 8 defines it.
+    let parts = unsafe {
+        Callback::new(
+            parts,
+            user_data,
+            release,
+            Origin {
+                function: c"nva_native_host_set_parts",
+                handle: host,
+            },
+        )
+    };
+    export(c"nva_native_host_set_parts", host, move || {
+        by_hand::native_host_set_parts(host, parts)
+    })
+}
+
+#[unsafe(no_mangle)]
+unsafe extern "C" fn nva_value_add_part(
+    out: u64,
+    name: *const c_char,
+    name_len: usize,
+    text: *const c_char,
+    text_len: usize,
+    x: f64,
+    y: f64,
+    width: f64,
+    height: f64,
+) -> i32 {
+    // SAFETY: the caller passes a string as section 8 defines it.
+    let name = unsafe { crate::text::Text::new(name, name_len) };
+    // SAFETY: the caller passes a string as section 8 defines it.
+    let text = unsafe { crate::text::Text::new(text, text_len) };
+    export(c"nva_value_add_part", out, move || {
+        by_hand::value_add_part(out, name, text, x, y, width, height)
     })
 }
 
@@ -7048,6 +7126,48 @@ unsafe extern "C" fn nva_label_bind_wrap(
     };
     export(c"nva_label_bind_wrap", node, move || {
         node::bind(WidgetKind::Label, PropertyId::Wrap, node, signals, value)
+    })
+}
+
+#[unsafe(no_mangle)]
+extern "C" fn nva_label_set_style(node: u64, value: i32) -> i32 {
+    export(c"nva_label_set_style", node, move || {
+        node::set_enum(WidgetKind::Label, PropertyId::Style, node, value)
+    })
+}
+
+#[unsafe(no_mangle)]
+unsafe extern "C" fn nva_label_bind_style(
+    node: u64,
+    signals: *const u64,
+    count: usize,
+    value: Option<callback::ValueFn>,
+    user_data: *mut c_void,
+    release: Option<callback::ReleaseFn>,
+) -> i32 {
+    // SAFETY: the caller passes a list as section 8 defines it.
+    let signals = unsafe { crate::signal::Signals::new(signals, count) };
+    // SAFETY: the caller passes a callback as section 8 defines it.
+    let value = unsafe {
+        Callback::new(
+            value,
+            user_data,
+            release,
+            Origin {
+                function: c"nva_label_bind_style",
+                handle: node,
+            },
+        )
+    };
+    export(c"nva_label_bind_style", node, move || {
+        node::bind(WidgetKind::Label, PropertyId::Style, node, signals, value)
+    })
+}
+
+#[unsafe(no_mangle)]
+extern "C" fn nva_label_set_names(node: u64, other: u64) -> i32 {
+    export(c"nva_label_set_names", node, move || {
+        node::set_node(WidgetKind::Label, PropertyId::Names, node, other)
     })
 }
 
@@ -18300,6 +18420,148 @@ unsafe extern "C" fn nva_native_host_bind_column_span(
     })
 }
 
+#[unsafe(no_mangle)]
+unsafe extern "C" fn nva_native_host_set_value(
+    node: u64,
+    value: *const c_char,
+    value_len: usize,
+) -> i32 {
+    // SAFETY: the caller passes a string as section 8 defines it.
+    let value = unsafe { crate::text::Text::new(value, value_len) };
+    export(c"nva_native_host_set_value", node, move || {
+        node::set_string(WidgetKind::NativeHost, PropertyId::HostedValue, node, value)
+    })
+}
+
+#[unsafe(no_mangle)]
+unsafe extern "C" fn nva_native_host_bind_value(
+    node: u64,
+    signals: *const u64,
+    count: usize,
+    value: Option<callback::ValueFn>,
+    user_data: *mut c_void,
+    release: Option<callback::ReleaseFn>,
+) -> i32 {
+    // SAFETY: the caller passes a list as section 8 defines it.
+    let signals = unsafe { crate::signal::Signals::new(signals, count) };
+    // SAFETY: the caller passes a callback as section 8 defines it.
+    let value = unsafe {
+        Callback::new(
+            value,
+            user_data,
+            release,
+            Origin {
+                function: c"nva_native_host_bind_value",
+                handle: node,
+            },
+        )
+    };
+    export(c"nva_native_host_bind_value", node, move || {
+        node::bind(
+            WidgetKind::NativeHost,
+            PropertyId::HostedValue,
+            node,
+            signals,
+            value,
+        )
+    })
+}
+
+#[unsafe(no_mangle)]
+unsafe extern "C" fn nva_native_host_set_kind_name(
+    node: u64,
+    value: *const c_char,
+    value_len: usize,
+) -> i32 {
+    // SAFETY: the caller passes a string as section 8 defines it.
+    let value = unsafe { crate::text::Text::new(value, value_len) };
+    export(c"nva_native_host_set_kind_name", node, move || {
+        node::set_string(WidgetKind::NativeHost, PropertyId::KindName, node, value)
+    })
+}
+
+#[unsafe(no_mangle)]
+unsafe extern "C" fn nva_native_host_bind_kind_name(
+    node: u64,
+    signals: *const u64,
+    count: usize,
+    value: Option<callback::ValueFn>,
+    user_data: *mut c_void,
+    release: Option<callback::ReleaseFn>,
+) -> i32 {
+    // SAFETY: the caller passes a list as section 8 defines it.
+    let signals = unsafe { crate::signal::Signals::new(signals, count) };
+    // SAFETY: the caller passes a callback as section 8 defines it.
+    let value = unsafe {
+        Callback::new(
+            value,
+            user_data,
+            release,
+            Origin {
+                function: c"nva_native_host_bind_kind_name",
+                handle: node,
+            },
+        )
+    };
+    export(c"nva_native_host_bind_kind_name", node, move || {
+        node::bind(
+            WidgetKind::NativeHost,
+            PropertyId::KindName,
+            node,
+            signals,
+            value,
+        )
+    })
+}
+
+#[unsafe(no_mangle)]
+unsafe extern "C" fn nva_native_host_on_set_value(
+    node: u64,
+    handler: Option<callback::StringEventFn>,
+    user_data: *mut c_void,
+    release: Option<callback::ReleaseFn>,
+) -> i32 {
+    // SAFETY: the caller passes a callback as section 8 defines it.
+    let handler = unsafe {
+        Callback::new(
+            handler,
+            user_data,
+            release,
+            Origin {
+                function: c"nva_native_host_on_set_value",
+                handle: node,
+            },
+        )
+    };
+    export(c"nva_native_host_on_set_value", node, move || {
+        node::on_string(WidgetKind::NativeHost, EventKind::SetValue, node, handler)
+    })
+}
+
+#[unsafe(no_mangle)]
+unsafe extern "C" fn nva_native_host_on_click_part(
+    node: u64,
+    handler: Option<callback::StringEventFn>,
+    user_data: *mut c_void,
+    release: Option<callback::ReleaseFn>,
+) -> i32 {
+    // SAFETY: the caller passes a callback as section 8 defines it.
+    let handler = unsafe {
+        Callback::new(
+            handler,
+            user_data,
+            release,
+            Origin {
+                function: c"nva_native_host_on_click_part",
+                handle: node,
+            },
+        )
+    };
+    export(c"nva_native_host_on_click_part", node, move || {
+        node::on_string(WidgetKind::NativeHost, EventKind::ClickPart, node, handler)
+    })
+}
+
 #[cfg(all(target_os = "linux", feature = "gtk"))]
 #[unsafe(no_mangle)]
 unsafe extern "C" fn nva_gtk_native_host_set_content(
@@ -18318,6 +18580,14 @@ unsafe extern "C" fn nva_gtk_native_host_set_content(
 extern "C" fn nva_gtk_native_host_remove_content(node: u64) -> i32 {
     export(c"nva_gtk_native_host_remove_content", node, move || {
         crate::gtk::native_host_remove_content(node)
+    })
+}
+
+#[cfg(all(target_os = "linux", feature = "gtk"))]
+#[unsafe(no_mangle)]
+extern "C" fn nva_gtk_window_widget(node: u64) -> *mut crate::gtk::GtkWidget {
+    export(c"nva_gtk_window_widget", node, move || {
+        crate::gtk::window_widget(node)
     })
 }
 
@@ -18358,6 +18628,44 @@ extern "C" fn nva_win32_native_host_remove_content(node: u64) -> i32 {
     })
 }
 
+#[cfg(all(windows, feature = "win32"))]
+#[unsafe(no_mangle)]
+extern "C" fn nva_win32_window_widget(node: u64) -> crate::win32::Window {
+    export(c"nva_win32_window_widget", node, move || {
+        crate::win32::window_widget(node)
+    })
+}
+
+#[cfg(all(windows, feature = "win32"))]
+#[unsafe(no_mangle)]
+unsafe extern "C" fn nva_win32_sizes(
+    widget: crate::win32::Window,
+    width: i32,
+    least_width: *mut i32,
+    least_height: *mut i32,
+    natural_width: *mut i32,
+    natural_height: *mut i32,
+) -> i32 {
+    // SAFETY: the caller passes the place of a number, or NULL.
+    let least_width = unsafe { least_width.as_mut() };
+    // SAFETY: the caller passes the place of a number, or NULL.
+    let least_height = unsafe { least_height.as_mut() };
+    // SAFETY: the caller passes the place of a number, or NULL.
+    let natural_width = unsafe { natural_width.as_mut() };
+    // SAFETY: the caller passes the place of a number, or NULL.
+    let natural_height = unsafe { natural_height.as_mut() };
+    export(c"nva_win32_sizes", 0, move || {
+        crate::win32::sizes(
+            widget,
+            width,
+            least_width,
+            least_height,
+            natural_width,
+            natural_height,
+        )
+    })
+}
+
 #[cfg(all(target_os = "macos", feature = "appkit"))]
 #[unsafe(no_mangle)]
 unsafe extern "C" fn nva_appkit_native_host_set_content(node: u64, view: *mut c_void) -> i32 {
@@ -18373,5 +18681,13 @@ unsafe extern "C" fn nva_appkit_native_host_set_content(node: u64, view: *mut c_
 extern "C" fn nva_appkit_native_host_remove_content(node: u64) -> i32 {
     export(c"nva_appkit_native_host_remove_content", node, move || {
         crate::appkit::native_host_remove_content(node)
+    })
+}
+
+#[cfg(all(target_os = "macos", feature = "appkit"))]
+#[unsafe(no_mangle)]
+extern "C" fn nva_appkit_window_widget(node: u64) -> *mut c_void {
+    export(c"nva_appkit_window_widget", node, move || {
+        crate::appkit::window_widget(node)
     })
 }

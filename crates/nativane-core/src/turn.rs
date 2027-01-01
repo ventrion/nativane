@@ -577,6 +577,11 @@ impl Application {
                     self.press_primary_around(node);
                 }
             }
+            InputEvent::Ask { text, .. } => {
+                if self.is_operable(node) {
+                    self.emit(node, signature.kind, Some(Value::String(text)));
+                }
+            }
             // Of a Message or a file dialog alone, above.
             InputEvent::Enter { .. } | InputEvent::Answer { .. } | InputEvent::Files { .. } => {}
             InputEvent::CloseRequested { .. } => {

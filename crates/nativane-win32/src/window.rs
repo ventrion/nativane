@@ -9,7 +9,7 @@ use windows::Win32::UI::WindowsAndMessaging::{MINMAXINFO, SWP_NOSIZE, WINDOWPOS}
 
 use crate::backend::{Shared, Signal, all_backends};
 use crate::controls;
-use crate::event_loop::{COVER, FLUSH, LOOK, PICTURE, TURN};
+use crate::event_loop::{self, COVER, FLUSH, FOLLOW, LOOK, PICTURE, TABBED, TURN};
 use crate::menu::Bar;
 use crate::scale::{MAX_SIZE, Scale};
 use crate::sys::{self, Area, CheckState, Class, Message, Pixels, SliderPart};
@@ -83,6 +83,11 @@ pub(crate) fn handle(window: HWND, message: Message) -> Option<isize> {
     if let Some(shared) = backends.iter().find(|shared| shared.hub == window) {
         return shared.handle_in_hub(message);
     }
+    for shared in &backends {
+        if let Some(node) = shared.node_of_shell(window) {
+            return shared.handle_in_shell(node, window, message);
+        }
+    }
     let find = |shared: &Rc<Shared>| Some((Rc::clone(shared), shared.node_of(window)?));
     let Some((shared, node)) = backends.iter().find_map(find) else {
         for shared in &backends {
@@ -91,7 +96,8 @@ pub(crate) fn handle(window: HWND, message: Message) -> Option<isize> {
                 return shared.handle_in_part(part, window, message);
             }
         }
-        return crate::host::handle(window, message);
+        return crate::embedded::handle_empty(window, &message)
+            .or_else(|| crate::host::handle(window, message));
     };
     if shared.kind_of(window) == Some(WidgetKind::NativeHost) {
         return shared.handle_in_host(window, message);
@@ -123,13 +129,27 @@ impl Shared {
             // The loop of the backend does not let it come here, so this is one of
             // Windows or of the application. There a timer comes after everything
             // else that waits.
+            // But if a window of a program goes, its loop may be about to end, and that takes
+            // no timer any more.
+            Message::Posted(TURN) if self.is_losing.get() => {
+                self.run_requested_turn();
+            }
             Message::Posted(TURN) => sys::start_timer(self.hub),
             Message::Timer => {
                 sys::stop_timer(self.hub);
                 self.run_requested_turn();
+                self.look_again();
             }
             Message::Posted(FLUSH) => self.flush(),
-            Message::Posted(LOOK) => self.tell_drawn(),
+            Message::Posted(LOOK) => {
+                self.tell_drawn();
+                self.look_again();
+            }
+            Message::Posted(FOLLOW) => self.follow_places(),
+            Message::Posted(TABBED) => {
+                self.forget_list_stops();
+                self.show_focus();
+            }
             Message::Posted(COVER) => self.cover_again(),
             Message::Posted(PICTURE) => self.take_pictures(),
             Message::Settings => self.settings_changed(false),
@@ -205,7 +225,24 @@ impl Shared {
         if let Some(answer) = self.handle_in_message(node, handle, &message) {
             return Some(answer);
         }
+        if self.is_embedded(node) {
+            match message {
+                // It has no frame, and the shell decides its size.
+                Message::Placing(_) | Message::Limits(_) => return None,
+                // Text fields ask for it, and tools do. Only the application closes it.
+                Message::CloseRequested => return Some(0),
+                Message::Erase(_) => self.check_color(node),
+                _ => {}
+            }
+        }
         match message {
+            // With its owner, which is a window of a program: what it does to that is not
+            // done to a window of the application in it.
+            Message::Ending if self.with_window(node, |_| ()).is_some() => {
+                self.release_in(node);
+                self.close_left_behind(node);
+                return None;
+            }
             Message::Sized => self.sized(node),
             Message::Placing(place) => return self.limit(node, place),
             Message::Dragging(moves, frame) => {
@@ -331,8 +368,8 @@ impl Shared {
                 }
                 let label = self.control(node)?;
                 self.theme_of(node).prepare_disabled(context, area);
-                let (font, look) = (self.fonts(label.dpi), label.look);
-                sys::draw_text(context, &font.font, &look.text, look.wraps, area);
+                let (fonts, look) = (self.fonts(label.dpi), label.look);
+                sys::draw_text(context, fonts.of(&look), &look.text, look.wraps, area);
                 return Some(1);
             }
             Message::BorderDrawn => {
@@ -613,7 +650,10 @@ impl Shared {
             let entry = entry.filter(|entry| entry.kind == WidgetKind::Window);
             entry.and_then(|entry| Some((entry.window.as_ref()?.handle, entry.visible)))
         };
-        if let Some((handle, is_visible)) = found {
+        if let Some((handle, true)) = found.filter(|_| self.is_embedded(node)) {
+            // It does not take the focus.
+            sys::show_behind(handle);
+        } else if let Some((handle, is_visible)) = found {
             if !is_visible {
                 self.close_lists_in(node);
                 sys::close_menu_in(handle);
@@ -644,6 +684,14 @@ impl Shared {
         let Some((handle, size, is_visible)) = found else {
             return;
         };
+        if self.is_embedded(node) {
+            // It is asked what it wants, see `sizes_of`, and tells what it has got.
+            if is_first && is_visible {
+                sys::show_behind(handle);
+            }
+            self.sized(node);
+            return;
+        }
         let Some(size) = self.outer(node, size) else {
             return;
         };
@@ -668,7 +716,7 @@ impl Shared {
     }
 
     /// Tells the core the size that a window has, if it is another one.
-    fn sized(&self, node: NodeId) {
+    pub fn sized(&self, node: NodeId) {
         let found = self.with_window(node, |window| (window.handle, window.is_refitted));
         let Some((handle, false)) = found else {
             return;
@@ -731,7 +779,8 @@ impl Shared {
             {
                 continue;
             }
-            if sys::is_minimized(handle) || sys::is_maximized(handle) {
+            let is_fixed = sys::is_minimized(handle) || sys::is_maximized(handle);
+            if is_fixed || self.is_embedded(node) {
                 continue;
             }
             let size = sys::client_size(handle);
@@ -850,7 +899,7 @@ impl Shared {
     }
 
     /// Windows shows a window at another scale from now on.
-    fn rescale(&self, node: NodeId, dpi: u32) {
+    pub fn rescale(&self, node: NodeId, dpi: u32) {
         self.with_window(node, |window| {
             window.dpi = dpi;
             window.reported = None;
@@ -888,7 +937,7 @@ impl Shared {
         let Some((handle, may_be_small)) = state else {
             return true;
         };
-        let is_seen = sys::is_visible(handle) && !sys::is_minimized(handle);
+        let is_seen = sys::is_visible(handle) && !sys::is_minimized(sys::top(handle));
         let is_host = |window| self.kind_of(window) == Some(WidgetKind::NativeHost);
         let is_drawn = || sys::is_drawn(handle, &is_host) && !self.is_decoding_in(root);
         !is_seen || (!may_be_small && is_drawn())
@@ -906,6 +955,19 @@ impl Shared {
         }
         self.with_window(root, |window| window.is_awaited = true);
         sys::post(self.hub, LOOK);
+    }
+
+    /// In the loop of a program nobody looks after each message whether a window is drawn
+    /// that somebody waits for. The timer does it, which comes after the drawing.
+    fn look_again(&self) {
+        if event_loop::is_running() {
+            return;
+        }
+        self.tell_drawn();
+        let is_awaited = |node| self.with_window(node, |window| window.is_awaited) == Some(true);
+        if self.windows().iter().any(|(node, _)| is_awaited(*node)) {
+            sys::start_timer(self.hub);
+        }
     }
 
     /// Tells those who wait that a window is drawn, if one is.
@@ -935,7 +997,7 @@ impl Shared {
             return Err(CaptureError::NotReady);
         }
         let (area, _) = self.places(node).ok_or(CaptureError::StaleNode(node))?;
-        let pixels = if sys::is_minimized(handle) {
+        let pixels = if sys::is_minimized(sys::top(handle)) {
             sys::print_minimized(handle, size)
         } else {
             // What the widget of the application draws with the graphics card is

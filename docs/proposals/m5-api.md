@@ -1,6 +1,6 @@
 # Five words for the API
 
-A proposal to the owner. Nothing of it is built.
+A proposal to the owner, who has accepted it. Parts 1 and 2 are built ([ADR 0036](../adr/0036-what-a-signal-reads-is-its-input.md)), and so are 4 and 5 ([ADR 0037](../adr/0037-headings-and-names.md)).
 
 ## In short
 

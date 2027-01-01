@@ -67,9 +67,15 @@ library=$out/libnativane_ffi.so
 [[ ! $is_macos ]] || library=$out/libnativane_ffi.dylib
 
 build_library() {
+    build_shared "$library" -p nativane-ffi --features "$backend inspect test-support"
+}
+
+# build_shared <library> <argument of cargo...>: builds a shared library, and puts it there.
+build_shared() {
+    local library=$1
+    shift
     [[ ! $is_macos ]] || lock_builds "$target"
-    cargo build --locked -p nativane-ffi --no-default-features \
-        --features "$backend inspect test-support"
+    cargo build --locked --no-default-features "$@"
     mkdir -p "$out"
     local file files=("${library##*/}")
     # The import library, which the linker of MSVC takes.
@@ -83,6 +89,106 @@ build_library() {
         cp "$target/debug/$file" "$out/$file"
     done
     [[ ! $is_macos ]] || unlock_builds
+}
+
+# The library of the extension that the tests of Python and Go have a handle of: with
+# `gtk` it shows a widget, and else it is a stand-in without one.
+extension_test=$out/libnativane_extension_test.so
+[[ ! $is_windows ]] || extension_test=$out/nativane_extension_test.dll
+[[ ! $is_macos ]] || extension_test=$out/libnativane_extension_test.dylib
+build_extension_test() {
+    local source=$root/bindings/extension-test/nativane_extension_test.c flags=()
+    if [[ $is_windows ]]; then
+        (
+            # shellcheck source=scripts/windows/msvc.sh
+            source scripts/windows/msvc.sh
+            use_msvc
+            cd "$out"
+            cl -nologo -LD -O2 "$source" -Fe:nativane_extension_test.dll
+        )
+    elif [[ $is_macos ]]; then
+        clang -dynamiclib -O2 -install_name @rpath/libnativane_extension_test.dylib "$source" -o "$extension_test"
+    else
+        if [[ $backend == gtk ]]; then
+            local of_gtk
+            of_gtk=$(pkg-config --cflags --libs gtk4)
+            # They are many words.
+            read -ra flags <<< "-DEXTENSION_TEST_GTK $of_gtk"
+        fi
+        "${CC:-cc}" -shared -fPIC -O2 "$source" -o "$extension_test" ${flags[@]+"${flags[@]}"}
+    fi
+}
+
+# The library of the extension in extensions/sample, with controls of the platform or, with
+# `headless`, a stand-in.
+sample=${library/nativane_ffi/nativane_sample}
+build_sample() {
+    local features=c-abi
+    [[ $backend == headless ]] || features+=" widget"
+    build_shared "$sample" -p nativane-sample --lib --features "$features"
+}
+
+# sample_program <word...>: operates the program of the sample with this command line, as an
+# agent does it.
+sample_program() {
+    local program features=(--features c-abi)
+    program=$(IFS='|' && echo "$*")
+    [[ $backend != headless ]] || features=(--no-default-features --features "nativane c-abi")
+    # Cargo puts another library of the sample where `build_shared` takes one from.
+    [[ ! $is_macos ]] || lock_builds "$target"
+    NATIVANE_SAMPLE_PROGRAM=$program timeout --kill-after=10 120 \
+        cargo test --locked -p nativane-sample "${features[@]}" --test programs \
+        | tee "$out/sample.log"
+    [[ ! $is_macos ]] || unlock_builds
+    grep -q "^test result: ok. 1 passed" "$out/sample.log"
+}
+
+# The library of the canvas, in the same way.
+canvas=${library/nativane_ffi/nativane_canvas}
+build_canvas() {
+    local features=c-abi
+    [[ $backend == headless ]] || features+=" widget"
+    build_shared "$canvas" -p nativane-canvas --lib --features "$features"
+}
+
+# canvas_programs <chart> <stars>: operates the two programs of the canvas, whose command lines
+# have a `|` between their words, as an agent and with GTK4 or Win32 as a user does.
+canvas_programs() {
+    local features=(--features c-abi) expected=2
+    local names=(an_agent_operates_the_chart an_agent_operates_the_stars)
+    if [[ $backend == headless ]]; then
+        features=(--no-default-features --features "nativane c-abi")
+    elif [[ $backend != appkit ]]; then
+        names+=(a_user_operates_both_with_the_mouse_and_the_keys
+            a_screen_reader_gets_the_parts_and_chooses_one)
+        expected=4
+    fi
+    NATIVANE_CANVAS_CHART=$1 NATIVANE_CANVAS_STARS=$2 timeout --kill-after=10 180 \
+        cargo test --locked -p nativane-canvas "${features[@]}" --test programs \
+        -- --exact "${names[@]}" | tee "$out/canvas.log"
+    grep -q "^test result: ok. $expected passed" "$out/canvas.log"
+}
+
+# The library in whose hand a test has the clock of the canvas, for the tests of the pens.
+canvas_stand_in=$out/libnativane_canvas_stand_in.so
+[[ ! $is_windows ]] || canvas_stand_in=$out/nativane_canvas_stand_in.dll
+[[ ! $is_macos ]] || canvas_stand_in=$out/libnativane_canvas_stand_in.dylib
+build_canvas_stand_in() {
+    local source=$root/extensions/canvas/tests/stand_in.c
+    if [[ $is_windows ]]; then
+        (
+            # shellcheck source=scripts/windows/msvc.sh
+            source scripts/windows/msvc.sh
+            use_msvc
+            cd "$out"
+            cl -nologo -LD -O2 "$source" -Fe:nativane_canvas_stand_in.dll
+        )
+    elif [[ $is_macos ]]; then
+        clang -dynamiclib -O2 -install_name @rpath/libnativane_canvas_stand_in.dylib "$source" \
+            -o "$canvas_stand_in"
+    else
+        "${CC:-cc}" -shared -fPIC -O2 "$source" -o "$canvas_stand_in"
+    fi
 }
 
 # Windows has nothing like -rpath: it looks next to the program, and then in PATH.
@@ -113,7 +219,7 @@ guide_tests=(the_guide_form_refuses_what_is_missing_and_says_where
 # C, the program and the test of each.
 drawn=(own-control 3d)
 drawn_programs=(guide_own_control guide_3d)
-drawn_tests=(the_guide_own_control_is_rated_by_a_menu_the_mouse_and_the_keys
+drawn_tests=(the_guide_own_control_is_rated_by_an_agent_the_mouse_and_the_keys
     the_guide_3d_is_turned_by_nodes_by_the_user_and_by_itself)
 [[ $backend == headless ]] || guide_tests+=("${drawn_tests[@]}")
 
@@ -172,6 +278,9 @@ test_cpp() {
     cmake --build "$build" --parallel "${CARGO_BUILD_JOBS:-$(nproc)}"
     if [[ -z $sanitizer ]]; then
         cpp_package "$build" "$prefix" "$components"
+        # Without a screen its program would need the headers of one.
+        [[ $backend == headless ]] || cpp_sample "$prefix"
+        [[ $backend == headless ]] || cpp_canvas "$prefix"
     fi
     cpp_refuses "$build" wrong_key "the key of a record is a text"
     find_library_in_path
@@ -179,6 +288,9 @@ test_cpp() {
         # The compiler of Visual Studio leaves more there than the programs.
         [[ $is_windows && $program != *.exe ]] || run 60 "$program"
     done
+    # A page in a program of the platform.
+    [[ $backend == headless ]] ||
+        examples "$build/examples" the_embedded_page_works_in_the_window_of_another_application
     if [[ -z $sanitizer ]]; then
         examples "$build/examples"
     else
@@ -228,6 +340,28 @@ cpp_package() {
     cpp_pkg_config "$moved" "$components"
 }
 
+# The sample of an extension, with the installed binding.
+cpp_sample() {
+    build_sample
+    cmake -S extensions/sample -B "$out/sample" "-DCMAKE_PREFIX_PATH=$1" \
+        "-DNATIVANE_SAMPLE_LIBRARY=$sample"
+    cmake --build "$out/sample" --parallel
+    local suffix=''
+    [[ ! $is_windows ]] || suffix=.exe
+    sample_program "$out/sample/number$suffix"
+}
+
+# The programs of the canvas, in the same way.
+cpp_canvas() {
+    build_canvas
+    cmake -S extensions/canvas -B "$out/canvas" "-DCMAKE_PREFIX_PATH=$1" \
+        "-DNATIVANE_CANVAS_LIBRARY=$canvas"
+    cmake --build "$out/canvas" --parallel
+    local suffix=''
+    [[ ! $is_windows ]] || suffix=.exe
+    canvas_programs "$out/canvas/chart$suffix" "$out/canvas/stars$suffix"
+}
+
 cpp_pkg_config() {
     local prefix=$1 components=$2 flags config libdir with=$out/with-pkg-config
     config=$(find "$prefix" -name nativane.pc -printf '%h')
@@ -251,6 +385,13 @@ cpp_pkg_config() {
 test_python() {
     local files=bindings/python python version versions=(3.14+gil)
     export NATIVANE_LIBRARY=$library PYTHONPATH=$root/$files/src PYTHONPYCACHEPREFIX=$out/pycache
+    build_extension_test
+    export NATIVANE_EXTENSION_TEST_LIBRARY=$extension_test
+    # The binding of it, which the generator has made.
+    local separator=:
+    [[ ! $is_windows ]] || separator=';'
+    PYTHONPATH=$PYTHONPATH$separator$root/bindings/extension-test/python/src
+    build_canvas_stand_in
     if [[ $backend == headless ]]; then
         # The text that everyone reads first is the example that is tested.
         diff <(sed -n '/^```python$/,/^```$/p' $files/README.md | sed '1d;$d') \
@@ -288,6 +429,10 @@ test_python() {
         python=$(command -v python3)
         python_tests
     fi
+    # A page in a program of the platform. On macOS its program needs PyObjC.
+    [[ $backend == headless ]] ||
+        NATIVANE_PYTHON=$python examples "$root/$files/examples" \
+            the_embedded_page_works_in_the_window_of_another_application
     NATIVANE_PYTHON=$python examples "$root/$files/examples" the_counter_counts \
         the_form_greets_whoever_accepts_the_terms the_tasks_are_added_ticked_off_and_removed
     # Each guide has its programs in a directory of its own.
@@ -300,10 +445,23 @@ test_python() {
         NATIVANE_PYTHON=$python examples "$root/docs/guides/own-control" "${drawn_tests[0]}"
         NATIVANE_PYTHON=$python examples "$out/3d" "${drawn_tests[1]}"
     fi
+    [[ $backend == headless ]] || python_canvas "$python" "$separator"
+    build_sample
+    NATIVANE_SAMPLE_LIBRARY=$sample \
+        PYTHONPATH=$PYTHONPATH$separator$root/extensions/sample/python/src \
+        sample_program "$python" "$root/extensions/sample/examples/number.py"
     # Without a console, so with neither stdout nor stderr.
     [[ ! $is_windows ]] || NATIVANE_PYTHON=${python%.exe}w.exe examples \
         "$root/$files/examples" the_counter_counts
     suite "$python" "$root/$files/conformance"
+}
+
+# The two programs of the canvas, with a screen.
+python_canvas() {
+    local python=$1 files=$root/extensions/canvas
+    build_canvas
+    NATIVANE_CANVAS_LIBRARY=$canvas PYTHONPATH=$PYTHONPATH$2$files/python/src \
+        canvas_programs "$python|$files/examples/chart.py" "$python|$files/examples/stars.py"
 }
 
 # The guide on 3D as somebody has it who follows it: on Windows and macOS with the file in C
@@ -331,6 +489,13 @@ python_library() {
 python_tests() {
     # All tests are one program, which takes a minute on a slow machine.
     run 240 "$python" -W error -m unittest discover -s "$files/tests"
+    # The pen of the canvas, with what the tests of the binding share.
+    local separator=:
+    [[ ! $is_windows ]] || separator=';'
+    local of_canvas=$root/extensions/canvas
+    NATIVANE_CANVAS_LIBRARY=$canvas_stand_in \
+        PYTHONPATH=$PYTHONPATH$separator$of_canvas/python/src$separator$root/$files/tests \
+        run 120 "$python" -W error "$of_canvas/tests/pen.py"
 }
 
 is_new_enough() {
@@ -366,6 +531,15 @@ python_checks() (
     # whose blocks are parts of these files.
     python_tool ruff@0.17.8 format --check --config pyproject.toml ../../docs/guides/*/*.py
     python_tool ruff@0.17.8 check --config pyproject.toml ../../docs/guides/*/*.py
+    # The program of the sample of an extension, to which `nativane` is a package of others.
+    python_tool ruff@0.17.8 format --check --config pyproject.toml ../../extensions/sample/examples
+    python_tool ruff@0.17.8 check --config pyproject.toml --extend-ignore I001 \
+        ../../extensions/sample/examples
+    # The pen of the canvas, with its tests and programs, in the same way.
+    # Not the whole directory, whose page for agents has parts of these files.
+    local of_canvas=(../../extensions/canvas/{python,examples,tests})
+    python_tool ruff@0.17.8 format --check --config pyproject.toml "${of_canvas[@]}"
+    python_tool ruff@0.17.8 check --config pyproject.toml --extend-ignore I001 "${of_canvas[@]}"
     python_tool mypy@2.5.0
     python_tool mypy@2.5.0 --platform win32
     python_tool mypy@2.5.0 --platform darwin
@@ -405,13 +579,14 @@ test_go() {
     export CGO_LDFLAGS="'-L$out'"
     [[ $is_windows ]] || CGO_LDFLAGS+=" '-Wl,-rpath,$out'"
     find_library_in_path
+    build_extension_test
     # Otherwise each program waits a second at its end for further reports.
     export GORACE=atexit_sleep_ms=0
     # The text that everyone reads first is the example that is tested.
     diff <(sed -n '/^```go$/,/^```$/p' bindings/go/README.md | sed '1d;$d') \
         <(sed 1d bindings/go/examples/counter/main.go)
     local unformatted
-    unformatted=$(gofmt -l bindings/go docs/guides)
+    unformatted=$(gofmt -l bindings/go docs/guides extensions/sample/go extensions/canvas/go)
     [[ -z $unformatted ]] || { echo "not as gofmt wants it: $unformatted" >&2; return 1; }
     if [[ -z $sanitizer ]]; then
         go -C bindings/go vet ${flags[@]+"${flags[@]}"} ./...
@@ -423,6 +598,7 @@ test_go() {
     # for the tests alone, as the first build takes a while.
     go -C bindings/go test -timeout 60s -count=1 ${flags[@]+"${flags[@]}"} \
         ${flags_of_tests[@]+"${flags_of_tests[@]}"} "${packages[@]}"
+    [[ $backend != gtk ]] || go_with_static_library
     go -C bindings/go build ${flags[@]+"${flags[@]}"} -o "$programs/" ./examples/... ./conformance
     # The guides are outside the module, so each is built as its files.
     local guide suffix=""
@@ -443,7 +619,72 @@ test_go() {
         done
     fi
     examples "$programs"
+    # A page in a program of the platform.
+    [[ $backend == headless ]] ||
+        examples "$programs" the_embedded_page_works_in_the_window_of_another_application
+    build_sample
+    go -C extensions/sample/go vet ./...
+    # No tag for the backend: the binding finds at run time how a widget is shown.
+    go -C extensions/sample/go build ${sanitizer:+-race} -o "$programs/number$suffix" ./examples/number
+    sample_program "$programs/number$suffix"
+    go_canvas "$programs"
     suite "$programs/conformance"
+}
+
+# The pen of the canvas in Go: its tests, with a library in whose hand a test has the clock,
+# which the linker has to take for that of the canvas, and with a screen its two programs.
+go_canvas() {
+    local programs=$1 module=extensions/canvas/go of=$out/stand-in suffix=''
+    local source=$root/extensions/canvas/tests/stand_in.c
+    mkdir -p "$of"
+    if [[ $is_windows ]]; then
+        suffix=.exe
+        (
+            # shellcheck source=scripts/windows/msvc.sh
+            source scripts/windows/msvc.sh
+            use_msvc
+            cd "$of"
+            cl -nologo -LD -O2 "$source" -Fe:nativane_canvas.dll
+        )
+    elif [[ $is_macos ]]; then
+        clang -dynamiclib -O2 -install_name @rpath/libnativane_canvas.dylib "$source" \
+            -o "$of/libnativane_canvas.dylib"
+    else
+        "${CC:-cc}" -shared -fPIC -O2 "$source" -o "$of/libnativane_canvas.so"
+    fi
+    (
+        export CGO_LDFLAGS="'-L$of' $CGO_LDFLAGS"
+        if [[ $is_windows ]]; then
+            PATH=$(cygpath "$of"):$PATH
+        else
+            CGO_LDFLAGS="'-Wl,-rpath,$of' $CGO_LDFLAGS"
+        fi
+        go -C "$module" vet -tags standin ./...
+        go -C "$module" test -timeout 60s -count=1 ${sanitizer:+-race} -tags standin ./...
+    )
+    [[ $backend != headless ]] || return 0
+    build_canvas
+    local name
+    for name in chart stars; do
+        go -C "$module" build ${sanitizer:+-race} -o "$programs/$name$suffix" "./examples/$name"
+    done
+    canvas_programs "$programs/chart$suffix" "$programs/stars$suffix"
+}
+
+# The tests of the root package once more, linked with the static library, whose functions
+# a program does not export: what is looked up there at run time is not found.
+go_with_static_library() {
+    local static=$out/static
+    mkdir -p "$static"
+    cp "$target/debug/libnativane_ffi.a" "$static/"
+    CGO_LDFLAGS="'-L$static' $(pkg-config --libs gtk4) $CGO_LDFLAGS" \
+        go -C bindings/go test -c ${flags[@]+"${flags[@]}"} -o "$static/tests" .
+    if ldd "$static/tests" | grep -q libnativane_ffi; then
+        echo "the tests are linked with the shared library, not the static one" >&2
+        return 1
+    fi
+    (cd bindings/go && run 120 "$static/tests" -test.timeout 90s)
+    rm -rf "$static"
 }
 
 # go_with_c <guide> <program> [flag...]: a guide with files in C. Go compiles these only as a

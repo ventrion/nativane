@@ -4,18 +4,23 @@
 //! GTK has no order of its own for this: the modal window that was mapped last
 //! gets the input of its window group. So each Window has a group with its
 //! Dialogs, which leaves other Windows alone, and a Dialog that is shown again
-//! behind later ones has these raised after it.
+//! behind later ones has these raised after it. The window around an embedded
+//! Window is the application's own and usually has none, so it is [lent
+//! one](group_of) while something is over it.
 //!
 //! A dialog for files that a portal shows is no window of GTK, and what GTK does
 //! instead reaches only the windows without a group, which are none of ours. So
 //! the backend itself keeps the pointer and the keys from what is covered,
 //! whatever is in front of it.
 
+use std::cell::{Cell, RefCell};
+use std::mem::ManuallyDrop;
+
 use gtk4::prelude::*;
 use gtk4::{gdk, glib};
-use nativane_core::{Answer, NodeId, WidgetKind};
+use nativane_core::{ActionError, Answer, NodeId, WidgetKind};
 
-use crate::backend::{Shared, Signal};
+use crate::backend::{self, Shared, Signal};
 use crate::host::Host;
 use crate::list;
 use crate::radio::RadioGroup;
@@ -23,13 +28,78 @@ use crate::select::Select;
 use crate::text_area::TextArea;
 use crate::toggle::Toggle;
 
+/// A window with the group that it was lent.
+type Lent = (glib::WeakRef<gtk4::Window>, gtk4::WindowGroup);
+
+thread_local! {
+    /// The windows that have a group from [`group_of`], with it. Of all applications of
+    /// the thread, as two may have something over one window. Never torn down, see
+    /// `BACKENDS`.
+    static LENT: ManuallyDrop<RefCell<Vec<Lent>>> = ManuallyDrop::new(RefCell::default());
+}
+
+/// The group of a window that something is over. Without one, GTK would keep the user from
+/// all windows without a group, and so it gets one until [`release_groups`].
+pub(crate) fn group_of(window: &gtk4::Window) -> gtk4::WindowGroup {
+    if !window.has_group() {
+        let group = gtk4::WindowGroup::new();
+        keeping_grab(window, || group.add_window(window));
+        LENT.with(|lent| lent.borrow_mut().push((window.downgrade(), group)));
+    }
+    window.group()
+}
+
+/// Changes the group or the transient parent of a window. A window that is modal and shown
+/// has the grab of its group, which GTK takes away then, or leaves in the old group.
+pub(crate) fn keeping_grab(window: &gtk4::Window, change: impl FnOnce()) {
+    let holds_grab = window.is_modal() && window.is_visible();
+    if holds_grab {
+        window.set_modal(false);
+    }
+    change();
+    if holds_grab {
+        window.set_modal(true);
+    }
+}
+
+/// Takes the windows out of the groups that they were lent and need no more. One that the
+/// application has given another group meanwhile stays in that.
+pub(crate) fn release_groups() {
+    let mut lent = LENT.with(|lent| lent.take());
+    if lent.is_empty() {
+        return;
+    }
+    let applications = backend::all();
+    lent.retain(|(window, group)| {
+        let Some(window) = window.upgrade().filter(|window| window.group() == *group) else {
+            return false;
+        };
+        let is_needed = applications.iter().any(|shared| shared.is_over(&window));
+        if !is_needed {
+            keeping_grab(&window, || group.remove_window(&window));
+        }
+        is_needed
+    });
+    LENT.with(|all| all.borrow_mut().extend(lent));
+}
+
+thread_local! {
+    /// The number of the last window that has got the grab, of all applications of the
+    /// thread.
+    static RAISED: Cell<u64> = const { Cell::new(0) };
+}
+
 /// A Dialog that is open.
-#[derive(Clone, Copy)]
+#[derive(Clone)]
 pub(crate) struct Opened {
     node: NodeId,
     owner: NodeId,
     /// Whether it is on the screen.
     is_up: bool,
+    /// Which of two has got the grab last, the larger one.
+    raised: u64,
+    /// The modal windows of the program that it has come in front of.
+    older: Vec<glib::WeakRef<gtk4::Window>>,
 }
 
 /// The longest that a key waits before it repeats, or between two repeats, in
@@ -92,20 +162,76 @@ impl Shared {
     /// Makes the window of a node modal over that of `owner`. It is shown by
     /// [`follow_dialogs`](Self::follow_dialogs).
     pub fn open(&self, node: NodeId, owner: NodeId) {
-        let Some(below) = self.gtk_window(owner) else {
-            return;
-        };
-        // GTK makes that of an OpenDialog or a SaveDialog when it is shown.
-        if let Some(dialog) = self.gtk_window(node) {
-            below.group().add_window(&dialog);
-            dialog.set_transient_for(Some(&below));
-            dialog.set_modal(true);
-        }
+        self.lay_over(node, owner);
         self.opened.borrow_mut().push(Opened {
             node,
             owner,
             is_up: false,
+            raised: 0,
+            older: Vec::new(),
         });
+    }
+
+    /// Puts the window of a Dialog over that of its owner. An embedded Window may be in
+    /// none yet, or in another one than before.
+    fn lay_over(&self, node: NodeId, owner: NodeId) {
+        // GTK makes that of an OpenDialog or a SaveDialog when it is shown.
+        if let (Some(below), Some(dialog)) = (self.gtk_window(owner), self.gtk_window(node)) {
+            // Not for one that waits to be shown.
+            let group = match self.is_up(node) {
+                true => group_of(&below),
+                false => below.group(),
+            };
+            // As when the shell comes into the window that it was in.
+            if dialog.group() == group && dialog.transient_for().as_ref() == Some(&below) {
+                return;
+            }
+            keeping_grab(&dialog, || {
+                group.add_window(&dialog);
+                dialog.set_transient_for(Some(&below));
+            });
+            dialog.set_modal(true);
+            if dialog.is_mapped() {
+                self.note_raised(node);
+            }
+        }
+    }
+
+    /// The window of a Dialog has got the grab of its group: it is in front of all modal
+    /// windows that are on the screen now.
+    fn note_raised(&self, node: NodeId) {
+        let raised = RAISED.with(|last| {
+            last.set(last.get() + 1);
+            last.get()
+        });
+        let shown = modal_windows_of_the_program();
+        let older = shown.map(|window| window.downgrade()).collect();
+        let mut opened = self.opened.borrow_mut();
+        if let Some(dialog) = opened.iter_mut().find(|o| o.node == node) {
+            dialog.raised = raised;
+            dialog.older = older;
+        }
+    }
+
+    /// The same for all that is over a root.
+    pub fn lay_dialogs_over(&self, owner: NodeId) {
+        let over = self.opened.borrow().clone();
+        // In the order of the list, those over a Dialog after it.
+        for dialog in over
+            .into_iter()
+            .filter(|dialog| self.window_of(dialog.owner) == owner)
+        {
+            self.lay_over(dialog.node, dialog.owner);
+        }
+        // The window that the root was in before.
+        release_groups();
+    }
+
+    /// Whether something that is on the screen is over a window of GTK.
+    fn is_over(&self, window: &gtk4::Window) -> bool {
+        let opened = self.opened.borrow().clone();
+        let mut up = opened.iter().filter(|opened| opened.is_up);
+        up.any(|opened| self.gtk_window(opened.owner).as_ref() == Some(window))
     }
 
     /// A Dialog is about to be destroyed.
@@ -145,7 +271,7 @@ impl Shared {
     pub fn follow_dialogs(&self) {
         let count = self.opened.borrow().len();
         for index in 0..count {
-            let Some(dialog) = self.opened.borrow().get(index).copied() else {
+            let Some(dialog) = self.opened.borrow().get(index).cloned() else {
                 break;
             };
             let is_wanted = self.is_wanted(dialog.node) && self.is_up(dialog.owner);
@@ -162,11 +288,13 @@ impl Shared {
             }
             let window = self.window_of(dialog.owner);
             if is_wanted {
+                self.lay_over(dialog.node, dialog.owner);
                 self.close_menus(window);
             }
             if let Some(kind) = kind {
                 if is_wanted {
                     self.show_files(dialog.node, kind, dialog.owner);
+                    self.note_raised(dialog.node);
                 } else {
                     self.hide_files(dialog.node);
                 }
@@ -176,6 +304,7 @@ impl Shared {
             if let Some(widget) = widget {
                 widget.set_visible(is_wanted);
                 if is_wanted {
+                    self.note_raised(dialog.node);
                     self.give_first_focus(dialog.node);
                 }
                 self.outdate(dialog.node);
@@ -189,6 +318,7 @@ impl Shared {
         for change in self.changes.take() {
             self.order(change);
         }
+        release_groups();
     }
 
     /// Puts the Dialogs of a Window into their order again.
@@ -200,7 +330,11 @@ impl Shared {
             up.map(|(index, o)| (index, o.node)).collect()
         };
         for node in up.iter().map(|(_, node)| *node).chain([change.window]) {
-            let content = self.gtk_window(node).and_then(|window| window.child());
+            // Not the window around an embedded Window.
+            let content = match self.embedded_content(node) {
+                Some(content) => Some(content.upcast()),
+                None => self.gtk_window(node).and_then(|window| window.child()),
+            };
             if let Some(content) = content {
                 content.set_can_target(!self.is_covered(node));
             }
@@ -217,6 +351,7 @@ impl Shared {
                     if index > first {
                         window.set_modal(false);
                         window.set_modal(true);
+                        self.note_raised(node);
                     }
                     window.present();
                 }
@@ -243,12 +378,15 @@ impl Shared {
     }
 
     /// Whether a Window or Dialog is on the screen, so that Dialogs over it are.
-    fn is_up(&self, node: NodeId) -> bool {
+    pub fn is_up(&self, node: NodeId) -> bool {
         let opened = self.opened.borrow();
         match opened.iter().find(|opened| opened.node == node) {
             Some(dialog) => dialog.is_up,
             // A Window, which is shown with its first frame.
-            None => self.gtk_window(node).is_some_and(|w| w.is_visible()),
+            None => match self.embedded_content(node) {
+                Some(content) => content.is_mapped(),
+                None => self.gtk_window(node).is_some_and(|w| w.is_visible()),
+            },
         }
     }
 
@@ -270,7 +408,75 @@ impl Shared {
         front.is_some_and(|front| front.node != root)
     }
 
-    fn give_first_focus(&self, dialog: NodeId) {
+    /// The Dialog over another embedded Window in the same window around that keeps the
+    /// user out of this root, with its application.
+    pub fn front_elsewhere(&self, root: NodeId) -> Option<(u64, NodeId)> {
+        let own = self.window_of(root);
+        let around = self.embedded_content(own)?.root()?;
+        let applications = backend::all();
+        let in_front = applications.iter().flat_map(|shared| {
+            let opened = shared.opened.borrow().clone();
+            let up = opened.into_iter().filter(|o| o.is_up);
+            let around = &around;
+            up.filter_map(move |o| {
+                let below = shared.window_of(o.owner);
+                let content = shared.embedded_content(below)?;
+                (content.root().as_ref() == Some(around))
+                    .then_some((o.raised, shared.id, below, o.node))
+            })
+        });
+        let (_, id, below, dialog) = in_front.max_by_key(|(raised, ..)| *raised)?;
+        // Of its own Dialogs the core knows.
+        (id != self.id || below != own).then_some((id, dialog))
+    }
+
+    /// Why the user cannot do anything in an embedded Window or in what is over it, as far
+    /// as the core does not know it: the application around decides.
+    pub fn check_place(&self, root: NodeId, is_scrolling: bool) -> Result<(), ActionError> {
+        let below = self.window_of(root);
+        let Some(content) = self.embedded_content(below) else {
+            return Ok(());
+        };
+        // A Dialog is not on the screen either while its embedded Window is not.
+        if !self.is_up(root) {
+            return Err(ActionError::Hidden);
+        }
+        if root == below && !content.is_sensitive() && !is_scrolling {
+            return Err(ActionError::Disabled);
+        }
+        if is_scrolling {
+            return Ok(());
+        }
+        match self.front_elsewhere(root) {
+            Some((id, dialog)) if id == self.id => return Err(ActionError::Covered(dialog)),
+            // Of another application there is no node to name.
+            Some(_) => return Err(ActionError::Disabled),
+            None => {}
+        }
+        let is_behind = if root == below {
+            let around = content.root().and_downcast::<gtk4::Window>();
+            around.is_some_and(|around| is_behind_modal(&around, None))
+        } else {
+            // The core answers a dialog for files without asking here.
+            let window = self.gtk_window(root);
+            let older = {
+                let opened = self.opened.borrow();
+                let found = opened.iter().find(|o| o.node == root);
+                found.map(|o| o.older.clone())
+            };
+            window.is_some_and(|window| is_behind_modal(&window, older.as_deref()))
+        };
+        match is_behind {
+            true => Err(ActionError::Disabled),
+            false => Ok(()),
+        }
+    }
+
+    /// Gives the focus in a Dialog that has come up to the first control that takes it, or to
+    /// the primary button. A widget of the application that GTK does not have yet may refuse
+    /// it later: then this runs again, see `Shared::give_awaited_focus`.
+    pub fn give_first_focus(&self, dialog: NodeId) {
+        self.forget_awaited_focus(dialog);
         let message = {
             let nodes = self.nodes.borrow();
             nodes.get(&dialog).and_then(|entry| entry.message.clone())
@@ -315,7 +521,7 @@ impl Shared {
             return None;
         }
         if let Some(host) = widget.downcast_ref::<Host>() {
-            let takes_it = host.content().is_some() && self.focus_host(node, host).is_ok();
+            let takes_it = host.content().is_some() && self.focus_host(node, host, true).is_ok();
             return takes_it.then_some(node);
         }
         // There is nothing to go to in a group without options.
@@ -479,6 +685,63 @@ impl Shared {
         }
         glib::Propagation::Stop
     }
+}
+
+/// The modal windows on the screen that are not Dialogs or Messages of ours.
+fn modal_windows_of_the_program() -> impl Iterator<Item = gtk4::Window> {
+    let applications = backend::all();
+    let ours: Vec<gtk4::Window> = applications
+        .iter()
+        .flat_map(|shared| {
+            let opened = shared.opened.borrow().clone();
+            let windows = opened.into_iter().filter_map(|o| {
+                let window = shared.gtk_window(o.node);
+                window.or_else(|| shared.files_window(o.node))
+            });
+            windows.collect::<Vec<_>>()
+        })
+        .collect();
+    let all = gtk4::Window::list_toplevels().into_iter();
+    let all = all.filter_map(|widget| widget.downcast::<gtk4::Window>().ok());
+    all.filter(move |w| w.is_modal() && w.is_mapped() && !ours.contains(w))
+}
+
+/// Whether a modal window of the program keeps the user from a window: one of its group
+/// that lies over it, or that has the grab. GTK lets the user into a window that is
+/// transient for that one, directly or not. `older` are those that a Dialog has come in
+/// front of. Of the window around an embedded Window that is modal itself, nobody knows
+/// which of two has the grab, so only one over it counts.
+fn is_behind_modal(window: &gtk4::Window, older: Option<&[glib::WeakRef<gtk4::Window>]>) -> bool {
+    let group = window.group();
+    let below = |window: &gtk4::Window| {
+        std::iter::successors(window.transient_for(), |w| w.transient_for())
+    };
+    let lets_in: Vec<_> = below(window).collect();
+    modal_windows_of_the_program().any(|modal| {
+        let has_grab = match older {
+            Some(older) => !older.iter().any(|w| w.upgrade().as_ref() == Some(&modal)),
+            None => !window.is_modal(),
+        };
+        modal != *window
+            && !lets_in.contains(&modal)
+            && modal.group() == group
+            && (has_grab || below(&modal).any(|w| w == *window))
+    })
+}
+
+/// Has Enter that nobody in an embedded Window takes end there. GTK would give it to the
+/// default button of the window around. With a modifier it presses none, and may be a
+/// shortcut of that window.
+pub(crate) fn keep_enter(content: &impl IsA<gtk4::Widget>) {
+    let keys = gtk4::EventControllerKey::new();
+    keys.connect_key_pressed(|_, key, _, modifiers| {
+        if is_enter(key) && !has_modifier(modifiers) {
+            glib::Propagation::Stop
+        } else {
+            glib::Propagation::Proceed
+        }
+    });
+    content.add_controller(keys);
 }
 
 fn is_enter(key: gdk::Key) -> bool {

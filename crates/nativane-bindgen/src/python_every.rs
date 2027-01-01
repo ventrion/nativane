@@ -5,12 +5,14 @@ use std::fmt::Write as _;
 
 use crate::Spec;
 use crate::python::{HEADER, method, string};
-use crate::samples::{OWNER, RECORD_KEYS, Sample, SampleEvent, SampleNode, WINDOW, every};
+use crate::samples::{
+    OWNER, PART, RECORD_KEYS, REFERRED, Sample, SampleEvent, SampleNode, WINDOW, every,
+};
 
 /// Generates `every.py` of the program.
 pub fn generate(spec: &Spec) -> String {
     let mut enums: Vec<&str> = spec.enums.iter().map(|e| e.name.as_str()).collect();
-    enums.extend(["Insets", "Length", "Ui"]);
+    enums.extend(["Insets", "Length", "Part", "Rect", "Ui"]);
     enums.sort_unstable();
     let mut out = format!(
         "{HEADER}\"\"\"The scenario `every`: a node of each kind with each property and event, and one\n\
@@ -27,6 +29,7 @@ pub fn generate(spec: &Spec) -> String {
         let open = match node.is_window {
             true if node.id == OWNER => "owner = (",
             true => "(",
+            false if node.id == REFERRED => "referred = (",
             false => "everything.child(",
         };
         let _ = write!(out, "    {open}\n        ui.{}()\n", method(&node.kind));
@@ -40,6 +43,9 @@ pub fn generate(spec: &Spec) -> String {
             out.push_str("        .open(owner)\n");
         }
         out.push_str("    )\n");
+        if node.id == REFERRED {
+            let _ = writeln!(out, "    everything.child({REFERRED})");
+        }
     }
     out.push_str("    everything.child(log.label())\n");
     out
@@ -74,6 +80,12 @@ fn methods(node: &SampleNode) -> Vec<String> {
             ".records(\n            ui.records([{keys}], str), lambda key: ui.label().text(key)\n        )"
         ));
     }
+    if node.has_a_part() {
+        calls.push(format!(
+            ".parts(lambda: [Part({}, \"text\", Rect(1, 2, 3, 4))])",
+            string(PART)
+        ));
+    }
     calls
 }
 
@@ -100,6 +112,7 @@ fn literal(value: &Sample) -> String {
         Sample::Text(value) => string(value),
         Sample::Texts(texts) => format!("[{}]", crate::samples::list(texts, string)),
         Sample::Bytes(bytes) => format!("bytes({bytes:?})"),
+        Sample::Referred => REFERRED.into(),
         Sample::Auto => "Length.AUTO".into(),
         Sample::Insets([t, r, b, l]) => format!("Insets({t}, {r}, {b}, {l})"),
         Sample::Enum(name, value) => format!("{name}.{}", value.to_uppercase()),

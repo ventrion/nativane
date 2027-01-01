@@ -2,6 +2,9 @@
 this. Each wrong line says which error it gives; both checkers fail if it gives
 another one or none."""
 
+from nativane_canvas import Color, Pen, canvas
+from nativane_extension_test import stepper
+
 from nativane import (
     Align,
     App,
@@ -17,6 +20,11 @@ from nativane import (
 )
 
 
+def colours() -> None:
+    # One of the application's own is made with `Color.own`.
+    Color(0x1C71D8, 0x78AEED)  # type: ignore[arg-type] # pyright: ignore[reportArgumentType]
+
+
 def names(ui: Ui) -> None:
     ui.buton()  # type: ignore[attr-defined] # pyright: ignore[reportAttributeAccessIssue]
     ui.button().txt("Save")  # type: ignore[attr-defined] # pyright: ignore[reportAttributeAccessIssue]
@@ -27,6 +35,8 @@ def names(ui: Ui) -> None:
     ui.window().scroll_into_view()  # type: ignore[attr-defined] # pyright: ignore[reportAttributeAccessIssue]
     ui.window().context_menu(ui.menu())  # type: ignore[attr-defined] # pyright: ignore[reportAttributeAccessIssue]
     ui.label().context_menu(ui.label())  # type: ignore[arg-type] # pyright: ignore[reportArgumentType]
+    ui.label().names(ui.window())  # type: ignore[arg-type] # pyright: ignore[reportArgumentType]
+    ui.label().names("city")  # type: ignore[arg-type] # pyright: ignore[reportArgumentType]
     ui.window().detach()  # type: ignore[attr-defined] # pyright: ignore[reportAttributeAccessIssue]
     ui.button().text = "Save"  # type: ignore[assignment, method-assign] # pyright: ignore[reportAttributeAccessIssue]
 
@@ -171,3 +181,31 @@ def accepted(ui: Ui, title: str | Signal[str], part: Child) -> None:
 
     ui.list().records(words, row).scroll_to("a").row_height(30)
     ui.list().records(words, lambda word: ui.button().text(word.map(str.upper)))
+
+
+def extensions(ui: Ui) -> None:
+    number = stepper(ui)
+    number.amount("1")  # type: ignore[arg-type] # pyright: ignore[reportArgumentType]
+    number.amount(ui.state("1"))  # type: ignore[arg-type] # pyright: ignore[reportArgumentType]
+    number.on_change(str.upper)  # type: ignore[arg-type] # pyright: ignore[reportArgumentType]
+    number.content(0)  # type: ignore[attr-defined] # pyright: ignore[reportAttributeAccessIssue]
+    number.kind_name("Rating")  # type: ignore[attr-defined] # pyright: ignore[reportAttributeAccessIssue]
+    number.width(1).txt("")  # type: ignore[attr-defined] # pyright: ignore[reportAttributeAccessIssue]
+
+
+def canvases(ui: Ui) -> None:
+    def draw(pen: Pen, level: float) -> None:
+        pen.fill(Color.own(0, 0xFFFFFF), 0.5).circle(pen.width, pen.height, level)
+        pen.fill("red")  # type: ignore[arg-type] # pyright: ignore[reportArgumentType]
+        pen.stroke(Color.TEXT)  # type: ignore[call-arg] # pyright: ignore[reportCallIssue]
+        pen.fill(Color.TEXT).rect((0, 0, 1, 1))  # type: ignore[arg-type] # pyright: ignore[reportArgumentType]
+        pen.width = 1  # type: ignore[misc] # pyright: ignore[reportAttributeAccessIssue]
+
+    def of_text(pen: Pen, text: str) -> None:
+        pen.text(0, 0, text)  # type: ignore[attr-defined] # pyright: ignore[reportAttributeAccessIssue]
+
+    level = ui.state(0.5)
+    canvas(ui, level, draw).value("a").on_change(print).width(1)
+    canvas(ui, level, of_text)  # type: ignore[arg-type] # pyright: ignore[reportArgumentType]
+    canvas(ui, level, lambda pen: None)  # type: ignore[arg-type,misc] # pyright: ignore[reportArgumentType]
+    canvas(ui, 0.5, draw)  # type: ignore[arg-type] # pyright: ignore[reportArgumentType]

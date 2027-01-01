@@ -5,7 +5,7 @@
 
 from typing import Final
 
-ABI_VERSION: Final = 0x00000006
+ABI_VERSION: Final = 0x00000007
 AUTO: Final = -1e300
 
 OK: Final = 0
@@ -41,6 +41,7 @@ CALLBACKS: Final[dict[str, str]] = {
     "nva_cells_fn": "None(UserData, Size, Size, Size, Value)",
     "nva_keys_fn": "None(UserData, Size, Size, Value)",
     "nva_find_fn": "None(UserData, TextList, Lengths, Size, Places)",
+    "nva_parts_fn": "None(UserData, Value)",
     "nva_list_row_fn": "None(UserData, Size, Signal, Node)",
 }
 
@@ -51,7 +52,10 @@ FUNCTIONS: Final[dict[str, str]] = {
     "nva_abi_version": "U32()",
     "nva_callback_fail": "Status(Text, Size)",
     "nva_app_new": "App(U32, Text, Size)",
+    "nva_app_new_within": "App(U32, Text, Size)",
     "nva_app_run": "Status(App)",
+    "nva_app_start": "Status(App)",
+    "nva_app_quit_now": "Status(App)",
     "nva_app_destroy": "Status(App)",
     "nva_app_post": "Status(App, nva_task_fn, UserData, nva_release_fn)",
     "nva_app_quit": "Status(App)",
@@ -65,6 +69,7 @@ FUNCTIONS: Final[dict[str, str]] = {
     "nva_node_destroy": "Status(Node)",
     "nva_node_clear": "Status(Node)",
     "nva_node_focus": "Status(Node)",
+    "nva_node_computed_size": "Status(Node, Length, Length)",
     "nva_node_scroll_into_view": "Status(Node)",
     "nva_node_set_context_menu": "Status(Node, Node)",
     "nva_node_remove_context_menu": "Status(Node)",
@@ -79,6 +84,8 @@ FUNCTIONS: Final[dict[str, str]] = {
     "nva_node_reset_records": "Status(Node, Size)",
     "nva_node_update_record": "Status(Node, Size)",
     "nva_node_scroll_to": "Status(Node, Text, Size)",
+    "nva_native_host_set_parts": "Status(Node, nva_parts_fn, UserData, nva_release_fn)",
+    "nva_value_add_part": "Status(Value, Text, Size, Text, Size, F64, F64, F64, F64)",
     "nva_source_new": "Signal(App)",
     "nva_source_changed": "Status(Signal)",
     "nva_derived_new": (
@@ -734,6 +741,11 @@ FUNCTIONS: Final[dict[str, str]] = {
     "nva_label_bind_wrap": (
         "Status(Node, Signals, Size, nva_value_fn, UserData, nva_release_fn)"
     ),
+    "nva_label_set_style": "Status(Node, I32)",
+    "nva_label_bind_style": (
+        "Status(Node, Signals, Size, nva_value_fn, UserData, nva_release_fn)"
+    ),
+    "nva_label_set_names": "Status(Node, Node)",
     "nva_button_new": "Node(App)",
     "nva_button_set_id": "Status(Node, Text, Size)",
     "nva_button_bind_id": (
@@ -1816,11 +1828,29 @@ FUNCTIONS: Final[dict[str, str]] = {
     "nva_native_host_bind_column_span": (
         "Status(Node, Signals, Size, nva_value_fn, UserData, nva_release_fn)"
     ),
+    "nva_native_host_set_value": "Status(Node, Text, Size)",
+    "nva_native_host_bind_value": (
+        "Status(Node, Signals, Size, nva_value_fn, UserData, nva_release_fn)"
+    ),
+    "nva_native_host_set_kind_name": "Status(Node, Text, Size)",
+    "nva_native_host_bind_kind_name": (
+        "Status(Node, Signals, Size, nva_value_fn, UserData, nva_release_fn)"
+    ),
+    "nva_native_host_on_set_value": (
+        "Status(Node, nva_string_event_fn, UserData, nva_release_fn)"
+    ),
+    "nva_native_host_on_click_part": (
+        "Status(Node, nva_string_event_fn, UserData, nva_release_fn)"
+    ),
     "nva_gtk_native_host_set_content": "Status(Node, GtkWidget)",
     "nva_gtk_native_host_remove_content": "Status(Node)",
+    "nva_gtk_window_widget": "GtkWidget(Node)",
     "nva_win32_control": "Window(App, Text, Size, Text, Size, U32, F64, F64)",
     "nva_win32_native_host_set_content": "Status(Node, Window)",
     "nva_win32_native_host_remove_content": "Status(Node)",
+    "nva_win32_window_widget": "Window(Node)",
+    "nva_win32_sizes": "Status(Window, I32, Number, Number, Number, Number)",
     "nva_appkit_native_host_set_content": "Status(Node, NSView)",
     "nva_appkit_native_host_remove_content": "Status(Node)",
+    "nva_appkit_window_widget": "NSView(Node)",
 }

@@ -33,6 +33,7 @@ const TYPES: &[&str] = &[
     "PropertyId",
     "Records",
     "RunError",
+    "Running",
     "Sender",
     "Signal",
     "Some",
@@ -84,6 +85,7 @@ const HANDLE_METHODS: &[&str] = &[
     "follow",
     "content",
     "remove_content",
+    "parts",
 ];
 const HANDLER: &str = "on_";
 
@@ -91,7 +93,7 @@ const HANDLER: &str = "on_";
 const TRAIT_METHODS: &[&str] = &["clone", "clone_from", "eq", "fmt", "ne"];
 
 /// The keywords of Rust 2024 in lower case, also those without a use so far.
-const KEYWORDS: &[&str] = &[
+pub(crate) const KEYWORDS: &[&str] = &[
     "abstract", "as", "async", "await", "become", "box", "break", "const", "continue", "crate",
     "do", "dyn", "else", "enum", "extern", "false", "final", "fn", "for", "gen", "if", "impl",
     "in", "let", "loop", "macro", "match", "mod", "move", "mut", "override", "priv", "pub", "ref",
@@ -184,7 +186,74 @@ fn source(spec: &Spec) -> String {
     for kind in &spec.kinds {
         widget(&mut out, spec, kind);
     }
+    if spec.host().is_some() {
+        extension(&mut out, spec);
+    }
     out
+}
+
+/// The macro for the handle of an extension, with what every host has.
+fn extension(out: &mut String, spec: &Spec) {
+    out.push_str(
+        "/// Makes the type of the handle of an extension, which can be a child wherever a node\n\
+         /// can, with the properties and methods that every [`NativeHost`] has. What it shows\n\
+         /// is added in an `impl`, see [`extension`](crate::extension).\n\
+         #[macro_export]\n\
+         macro_rules! extension {\n\
+         ($(#[$about:meta])* $visible:vis struct $name:ident($instance:ty);) => {\n\
+         $(#[$about])*\n\
+         #[derive(Clone, Copy, Debug, PartialEq, Eq)]\n\
+         $visible struct $name($crate::extension::Extension<$instance>);\n\n\
+         impl $name {\n",
+    );
+    for property in spec.properties_of_every_host() {
+        let Property { name, doc, .. } = property;
+        let ty = match rust_type(&property.ty) {
+            own @ ("bool" | "f64" | "String") => own.to_owned(),
+            ours => format!("$crate::{ours}"),
+        };
+        let default = default_text(property, |item| format!("`{item}`"));
+        let _ = writeln!(
+            out,
+            "/// {doc}\n///\n/// Default: {default}.\n\
+             #[track_caller]\n\
+             $visible fn {name}(&self, {name}: impl $crate::IntoProperty<{ty}>) -> $name {{\n\
+             self.0.host().{name}({name}); *self }}\n"
+        );
+    }
+    out.push_str(
+        "/// Has a function follow a state or a signal, as [`NativeHost`]($crate::NativeHost)\n\
+         /// does.\n\
+         #[track_caller]\n\
+         $visible fn follow<T: 'static>(&self, signal: impl Into<$crate::Signal<T>>, \
+         show: impl FnMut(&T) + 'static) -> $name { self.0.host().follow(signal, show); *self }\n\n\
+         /// Gives it the keyboard focus, when all changes made so far are shown.\n\
+         #[track_caller]\n\
+         $visible fn focus(&self) -> $name { self.0.host().focus(); *self }\n\n\
+         /// Scrolls every ScrollView that it is in, as far as needed to show it.\n\
+         #[track_caller]\n\
+         $visible fn scroll_into_view(&self) -> $name { self.0.host().scroll_into_view(); *self }\n\n\
+         /// Opens this Menu when the user asks for one here, as with the right button.\n\
+         #[track_caller]\n\
+         $visible fn context_menu(&self, menu: $crate::Menu) -> $name { \
+         self.0.host().context_menu(menu); *self }\n\n\
+         /// Destroys the Menu that `context_menu` has set.\n\
+         #[track_caller]\n\
+         $visible fn remove_context_menu(&self) -> $name { \
+         self.0.host().remove_context_menu(); *self }\n\n\
+         /// Takes it out of its parent. It keeps its state and can be a child again.\n\
+         #[track_caller]\n\
+         $visible fn detach(&self) { self.0.host().detach(); }\n\n\
+         /// Destroys it, and frees the widget.\n\
+         #[track_caller]\n\
+         $visible fn destroy(&self) { self.0.host().destroy(); }\n\n\
+         /// The node in the core, for tools and tests that work below this API.\n\
+         $visible fn node_id(&self) -> Option<$crate::untyped::NodeId> { self.0.host().node_id() }\n\
+         }\n\n\
+         impl $crate::Child for $name {\n\
+         fn node(&self) -> &$crate::extension::Node { $crate::Child::node(&self.0) }\n\
+         }\n};\n}\n",
+    );
 }
 
 fn widget(out: &mut String, spec: &Spec, kind: &Kind) {
@@ -194,7 +263,7 @@ fn widget(out: &mut String, spec: &Spec, kind: &Kind) {
         "/// {}\n///\n\
          /// Made by [`Ui::{}`]. This is a handle: copies refer to the same node, and every\n\
          /// method changes it at once, while the interface is built and later.\n\
-         #[derive(Clone, Copy, Debug, PartialEq, Eq)]\npub struct {name}(Node);\n\n\
+         #[derive(Clone, Copy, Debug, PartialEq, Eq)]\npub struct {name}(pub(crate) Node);\n\n\
          impl {name} {{",
         kind.doc,
         snake(name)
@@ -324,7 +393,7 @@ pub(crate) fn default_text(property: &Property, link: fn(&str) -> String) -> Str
         Default::Insets([t, r, b, l]) => format!("`{t}`, `{r}`, `{b}`, `{l}`"),
         Default::Strings(texts) if texts.is_empty() => "none".into(),
         Default::Strings(texts) => format!("`{texts:?}`"),
-        Default::Bytes => "none".into(),
+        Default::Bytes | Default::Node => "none".into(),
         Default::Enum(value) => link(&enum_value(rust_type(&property.ty), value)),
     }
 }
@@ -337,7 +406,10 @@ pub(crate) fn enum_value(of: &str, value: &str) -> String {
 /// The parameter of the method of a property.
 pub(crate) fn setter_parameter(property: &Property) -> String {
     let name = &property.name;
-    format!("{name}: impl IntoProperty<{}>", rust_type(&property.ty))
+    match property.ty {
+        Type::Node => "other: impl Child".into(),
+        _ => format!("{name}: impl IntoProperty<{}>", rust_type(&property.ty)),
+    }
 }
 
 /// The parameter of the method that sets the handler of an event.
@@ -350,16 +422,22 @@ pub(crate) fn handler_parameter(event: &KindEvent) -> String {
 fn setter(out: &mut String, kind: &str, property: &Property) {
     let Property { key, name, doc, .. } = property;
     let default = default_text(property, |item| format!("[`{item}`]"));
-    let min = property.min.map(|min| format!(" Smallest: `{min}`."));
+    let mut limits = property.limits(&default, "`");
+    if !limits.is_empty() {
+        limits = format!("///\n/// {limits}\n");
+    }
+    let id = pascal(key);
+    let set = match property.ty {
+        Type::Node => format!("refer(PropertyId::{id}, other.node())"),
+        _ => format!("set(PropertyId::{id}, {name}.into_property())"),
+    };
     let _ = writeln!(
         out,
-        "/// {doc}\n///\n/// Default: {default}.{}\n\
+        "/// {doc}\n{limits}\
          #[track_caller]\n\
          pub fn {name}(&self, {}) -> {kind} {{\n\
-         self.0.set(PropertyId::{}, {name}.into_property()); *self }}\n",
-        min.unwrap_or_default(),
+         self.0.{set}; *self }}\n",
         setter_parameter(property),
-        pascal(key),
     );
 }
 
@@ -522,6 +600,7 @@ fn rust_type(ty: &Type) -> &str {
         Type::Insets => "Insets",
         Type::Strings => "Vec<String>",
         Type::Bytes => "Bytes",
+        Type::Node => "Node",
         Type::Enum(name) => name,
     }
 }

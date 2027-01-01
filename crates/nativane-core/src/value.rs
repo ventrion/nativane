@@ -146,6 +146,8 @@ impl PropertyId {
             | Value::String(_)
             | Value::Strings(_)
             | Value::Bytes(_)
+            // Which node it can be, the tree checks.
+            | Value::Node(_)
             | Value::Enum(_) => {
                 return Ok(());
             }
@@ -452,6 +454,16 @@ pub struct Size {
 }
 
 impl Rect {
+    /// The rectangle with this upper left corner and this size.
+    pub const fn new(x: f64, y: f64, width: f64, height: f64) -> Rect {
+        Rect {
+            x,
+            y,
+            width,
+            height,
+        }
+    }
+
     /// The part of it in another one. Its size is negative if it lies beside it.
     pub(crate) fn within(&self, other: &Rect) -> Rect {
         let (x, y) = (self.x.max(other.x), self.y.max(other.y));
@@ -555,6 +567,8 @@ pub enum ValueType {
     Strings,
     /// `bytes`
     Bytes,
+    /// `node`
+    Node,
     /// One of the enums of the spec.
     Enum(EnumId),
 }
@@ -576,6 +590,8 @@ pub enum Value {
     Strings(Strings),
     /// `bytes`, the content of a file.
     Bytes(Bytes),
+    /// A `node` of the same application, or none.
+    Node(Option<NodeId>),
     /// A value of one of the enums of the spec.
     Enum(EnumValue),
 }
@@ -591,6 +607,7 @@ impl Value {
             Value::Insets(_) => ValueType::Insets,
             Value::Strings(_) => ValueType::Strings,
             Value::Bytes(_) => ValueType::Bytes,
+            Value::Node(_) => ValueType::Node,
             Value::Enum(value) => ValueType::Enum(value.id()),
         }
     }
@@ -635,6 +652,12 @@ impl From<Insets> for Value {
 impl From<Bytes> for Value {
     fn from(value: Bytes) -> Self {
         Value::Bytes(value)
+    }
+}
+
+impl From<NodeId> for Value {
+    fn from(value: NodeId) -> Self {
+        Value::Node(Some(value))
     }
 }
 

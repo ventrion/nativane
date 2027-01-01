@@ -2,9 +2,8 @@
 application draws itself. The control is in a file for each platform."""
 
 import sys
-from functools import partial
 
-from nativane import Align, App, Ui
+from nativane import Align, App, Part, Rect, Ui
 
 # snippet: platforms
 if sys.platform == "win32":
@@ -30,31 +29,36 @@ def build(ui: Ui) -> None:
     stars = Stars("Rating", rating.set)
     # end: rating
 
-    # snippet: menu
-    # What the user can do with the mouse and the keys, an agent does with these.
-    menu = ui.menu()
-    for value in range(6):
-        menu.child(
-            ui.menu_item()
-            .id(f"rate-{value}")
-            .text(in_words(value))
-            .on_click(partial(rating.set, value))
-        )
-    # end: menu
-
     # snippet: host
     is_locked = ui.state(False)
     host = (
         ui.native_host()
         .id("stars")
         .enabled(is_locked.map(lambda is_locked: not is_locked))
-        .context_menu(menu)
         .content(stars.widget)
         # Every change gets to the control through these, wherever it comes from.
         .follow(rating, stars.show)
         .follow(is_locked, lambda is_locked: stars.enable(not is_locked))
     )
     # end: host
+
+    # snippet: agent
+    # What the user can do with the mouse and the keys, an agent does with these.
+    def choose(value: str) -> None:
+        if value in ("0", "1", "2", "3", "4", "5"):
+            rating.set(int(value))
+
+    def star(value: int) -> Part:
+        return Part(str(value), in_words(value), Rect((value - 1) * 28, 0, 24, 24))
+
+    (
+        host.kind_name("Rating")
+        .value(rating.map(str))
+        .on_set_value(choose)
+        .parts(lambda: [star(value) for value in range(1, 6)])
+        .on_click_part(choose)
+    )
+    # end: agent
 
     lock = (
         ui.checkbox()

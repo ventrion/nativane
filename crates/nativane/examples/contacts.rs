@@ -3,8 +3,7 @@
 //! has no menus, so buttons do the same, and it tells no paths, so no files.
 
 use nativane::{
-    Align, AlignSelf, App, Child, MenuRole, Records, RunError, Signal, SortOrder, State,
-    TableColumn, TextInput, Ui, Window,
+    Align, AlignSelf, App, Child, MenuRole, Records, RunError, Signal, State, TextInput, Ui, Window,
 };
 
 /// An application cannot ask Nativane whether the user can choose files.
@@ -83,18 +82,12 @@ fn build(ui: Ui) {
         book.people.put(book.person(name, city, country));
     }
 
-    // There is no signal of one record, so this copies all at each change.
-    let all = book.people.map(<[Person]>::to_vec);
-    let person = all.combine(&book.chosen, |all, chosen| {
-        let found = all
-            .iter()
-            .find(|person| chosen.first() == Some(&person.key));
-        found.cloned().unwrap_or_default()
-    });
+    let chosen = book.people.selected(&book.chosen);
+    let person = chosen.map(|found| found.first().cloned().unwrap_or_default());
     let is_chosen = person.map(|person| !person.key.is_empty());
 
     let page = ui.state(String::from("Details"));
-    let name = ui.text_input().id("name").accessible_label("Name");
+    let name = ui.text_input().id("name");
     let table = people_table(book, name);
 
     let add = move || {
@@ -207,21 +200,21 @@ fn build(ui: Ui) {
         );
 }
 
+/// The order of two texts for a reader: capitals do not count.
+fn by_text(a: &str, b: &str) -> std::cmp::Ordering {
+    a.to_lowercase().cmp(&b.to_lowercase())
+}
+
 fn people_table(book: Book, name: TextInput) -> nativane::Table {
     let ui = book.ui;
     let by_name = ui.table_column().id("by-name").text("Name").grow(1);
     let by_city = ui.table_column().id("by-city").text("City").width(100);
-    // The application sorts, and says where the arrow is.
-    let sort = move |column: TableColumn, other: TableColumn, by: fn(&Person) -> &str| {
-        column.on_click(move || {
-            book.people
-                .sort_by(|a, b| by(a).to_lowercase().cmp(&by(b).to_lowercase()));
-            column.sort(SortOrder::Ascending);
-            other.sort(SortOrder::None);
-        });
-    };
-    sort(by_name, by_city, |person| &person.name);
-    sort(by_city, by_name, |person| &person.city);
+    // Sorted by name, or by city after a click on that header. Somebody who
+    // is added or changed goes to their place.
+    book.people
+        .keep_sorted(by_name, |a, b| by_text(&a.name, &b.name));
+    book.people
+        .keep_sorted(by_city, |a, b| by_text(&a.city, &b.city));
 
     ui.table()
         .id("people")
@@ -250,20 +243,17 @@ fn details(book: Book, person: &Signal<Person>, name: TextInput) -> impl Child {
     let city = ui
         .text_input()
         .id("city")
-        .accessible_label("City")
         .value(person.map(|person| person.city.clone()))
         .on_change(move |text| book.edit(|person| person.city = text));
     let country = ui
         .select()
         .id("country")
-        .accessible_label("Country")
         .options(["Germany", "United Kingdom", "United States"])
         .value(person.map(|person| person.country.clone()))
         .on_change(move |chosen| book.edit(|person| person.country = chosen));
     let reach_by = ui
         .radio_group()
         .id("reach-by")
-        .accessible_label("Reach by")
         .options(["Email", "Phone", "Post"])
         .value(person.map(|person| person.reach_by.clone()))
         .on_change(move |chosen| book.edit(|person| person.reach_by = chosen));
@@ -285,13 +275,13 @@ fn details(book: Book, person: &Signal<Person>, name: TextInput) -> impl Child {
         .padding(12)
         .gap(8)
         .align(Align::Center)
-        .child(label("Name"))
+        .child(label("Name").names(name))
         .child(name)
-        .child(label("City"))
+        .child(label("City").names(city))
         .child(city.grow(1))
-        .child(label("Country"))
+        .child(label("Country").names(country))
         .child(country)
-        .child(label("Reach by"))
+        .child(label("Reach by").names(reach_by))
         .child(reach_by)
         .child(picture)
         .child(favorite)

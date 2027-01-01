@@ -10,12 +10,13 @@ use objc2::rc::{PartialInit, Retained};
 use objc2::runtime::{AnyObject, NSObject, NSObjectProtocol, ProtocolObject, Sel};
 use objc2::{DefinedClass, MainThreadMarker, MainThreadOnly, define_class, msg_send, sel};
 use objc2_app_kit::{
-    NSApplication, NSApplicationDelegate, NSApplicationTerminateReply, NSButton, NSControl,
-    NSControlTextEditingDelegate, NSEvent, NSEventModifierFlags, NSFontSetChangedNotification,
-    NSMenu, NSMenuDelegate, NSMenuDidBeginTrackingNotification, NSMenuDidEndTrackingNotification,
-    NSMenuItem, NSPreferredScrollerStyleDidChangeNotification, NSTextFieldDelegate,
-    NSTextInputClient, NSTextView, NSTextViewDidChangeSelectionNotification, NSView, NSWindow,
-    NSWindowDelegate, NSWindowDidBecomeMainNotification,
+    NSApplication, NSApplicationDelegate, NSApplicationTerminateReply,
+    NSApplicationWillTerminateNotification, NSButton, NSControl, NSControlTextEditingDelegate,
+    NSEvent, NSEventModifierFlags, NSFontSetChangedNotification, NSMenu, NSMenuDelegate,
+    NSMenuDidBeginTrackingNotification, NSMenuDidEndTrackingNotification, NSMenuItem,
+    NSPreferredScrollerStyleDidChangeNotification, NSTextFieldDelegate, NSTextInputClient,
+    NSTextView, NSTextViewDidChangeSelectionNotification, NSView, NSWindow, NSWindowDelegate,
+    NSWindowDidBecomeMainNotification,
 };
 use objc2_foundation::{
     NSArray, NSNotification, NSNotificationCenter, NSRect, NSSize, NSString,
@@ -26,7 +27,7 @@ use super::area::AreaView;
 use super::text::TextField;
 use super::view::Way;
 use super::{Command, Key};
-use crate::backend::{Shared, Signal};
+use crate::backend::{Shared, Signal, all_backends};
 use crate::menu::Press;
 use crate::{event_loop, menu_bar, presence};
 
@@ -97,7 +98,7 @@ define_class!(
         fn accessibility_children(&self) -> Option<Retained<NSArray>> {
             let own = guard(|| {
                 let shared = self.ivars().upgrade()?;
-                let window = shared.node_of(&*self.window()?)?;
+                let window = shared.root_of_content(self)?;
                 shared.accessible_in_content(window)
             });
             if own.is_some() {
@@ -114,7 +115,10 @@ impl ContentView {
     fn is_for_menu(&self, event: &NSEvent) -> bool {
         guard(|| {
             let found = self.ivars().upgrade().zip(self.window());
-            found.is_some_and(|(shared, window)| shared.menu_asked(&window, event, true))
+            found.is_some_and(|(shared, window)| {
+                let root = shared.root_of_content(self);
+                root.is_some_and(|root| shared.menu_asked(root, &window, event, true))
+            })
         })
     }
 }
@@ -171,11 +175,18 @@ define_class!(
             if guard(|| super::is_tab(event)) {
                 self.order_tab();
             }
-            if self.asks(|shared| shared.menu_asked(self, event, false)) {
+            let root = self.asks(|shared| shared.node_of(self));
+            let asks = |shared: &Shared| {
+                root.is_some_and(|root| shared.menu_asked(root, self, event, false))
+            };
+            if self.asks(asks) {
                 return;
             }
             let press = self.press(event, false);
-            if press == Press::Taken || self.asks(|shared| shared.is_key_taken(self, event)) {
+            let takes = |shared: &Shared| {
+                root.is_some_and(|root| shared.is_key_taken(root, self, event))
+            };
+            if press == Press::Taken || self.asks(takes) {
                 return;
             }
             if press == Press::Kept
@@ -248,10 +259,14 @@ define_class!(
         /// It also follows the mouse until that is let go, so nothing is pressed.
         #[unsafe(method(mouseDown:))]
         fn mouse_down(&self, event: &NSEvent) {
-            let window = self.window().and_then(|window| window.downcast().ok());
-            let is_astray = window.is_some_and(|window: Retained<TabWindow>| {
-                window.asks(|shared| shared.is_astray(&window, event))
+            let is_astray = guard(|| {
+                // It may be in a window of a program.
+                let window = self.window()?;
+                let mut all = all_backends().into_iter();
+                let own = all.find(|shared| shared.has_button(self, &window))?;
+                Some(own.is_astray(&window, event))
             });
+            let is_astray = is_astray == Some(true);
             if !is_astray {
                 // SAFETY: with what this method was called with.
                 unsafe { msg_send![super(self), mouseDown: event] }
@@ -315,7 +330,10 @@ impl TabWindow {
 
     /// Has AppKit do what Tab does. How far a List scrolls for it, the backend decides.
     fn move_focus(&self, work: impl FnOnce()) {
-        let lists = self.asks(|shared| shared.list_positions(self));
+        let lists = self.asks(|shared| {
+            let root = shared.node_of(self);
+            root.map_or_else(Vec::new, |root| shared.list_positions(root))
+        });
         work();
         guard(|| {
             for (view, position) in &lists {
@@ -513,6 +531,14 @@ define_class!(
             };
         }
 
+        /// The program ends, and its loop does not go on.
+        #[unsafe(method(terminating:))]
+        fn terminating(&self, _: &NSNotification) {
+            // The backend may end with it, and this with that.
+            let _own = self.retain();
+            self.tell(Shared::end_as_guest);
+        }
+
         #[unsafe(method(measureAgain))]
         fn measure_again(&self) {
             self.tell(Shared::measure_again);
@@ -642,6 +668,8 @@ impl Listener {
             center.addObserver_selector_name_object(&this, sel!(selectionChanged:), name, None);
             let name = Some(NSWindowDidBecomeMainNotification);
             center.addObserver_selector_name_object(&this, sel!(windowInFront:), name, None);
+            let name = Some(NSApplicationWillTerminateNotification);
+            center.addObserver_selector_name_object(&this, sel!(terminating:), name, None);
             let name = Some(NSPreferredScrollerStyleDidChangeNotification);
             center.addObserver_selector_name_object(&this, sel!(barsChanged:), name, None);
             for name in [

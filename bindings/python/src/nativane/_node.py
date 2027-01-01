@@ -6,11 +6,12 @@ from __future__ import annotations
 import sys
 from collections.abc import Callable, Iterable
 from ctypes import byref, c_uint64
-from typing import TYPE_CHECKING, Any, Self
+from typing import TYPE_CHECKING, Any, Self, TypeVar
 
 from ._abi import OK
 from ._callbacks import (
     hold,
+    is_held,
     release,
     run_bool_event,
     run_effect,
@@ -28,6 +29,8 @@ if TYPE_CHECKING:
     from ._widgets import Menu
 
     Function = Callable[..., Any]
+
+T = TypeVar("T")
 
 
 class Node:
@@ -205,6 +208,34 @@ class Focusable(Node):
         return self
 
 
+class Followable(Node):
+    """The kinds that hold a widget of the platform, which can follow a signal."""
+
+    __slots__ = ()
+
+    def follow(self, signal: Signal[T], function: Callable[[T], object]) -> Self:
+        """Has the widget in it follow a state or a signal: the function gets the value
+        and shows it in the widget, whose properties Nativane does not know::
+
+            level = ui.state(0.5)
+            bar = Gtk.LevelBar()
+            ui.native_host().content(bar).follow(level, bar.set_value)
+
+        It never runs inside this call: first after the function or handler that makes
+        it, in the turn that shows the interface or the change. Then it runs after each
+        handler that has changed the signal, once, with the value of that moment.
+
+        The function may do whatever a handler may. Nothing but the signal is followed,
+        so ``combine`` several, or call this for each: a second call adds a function and
+        replaces none.
+
+        It ends with the node. Until then it also runs while the host is hidden, is in
+        no window or has no widget.
+        """
+        follow(self, "follow", signal, function)
+        return self
+
+
 class Closable(Node):
     """The kinds that can be closed."""
 
@@ -242,6 +273,17 @@ class Openable(Node):
 def _append(parent: Node, method: str, child: Child) -> None:
     if parent._id and _is_node(parent, method, child) and child._id:
         parent._change(method, library.nva_node_append, child._id)
+
+
+def set_node(
+    node: Node,
+    method: str,
+    set_: Callable[[int, int], int],
+    other: Child,
+) -> None:
+    """Sets a property whose value is another node."""
+    if node._id and _is_node(node, method, other) and other._id:
+        node._change(method, set_, other._id)
 
 
 def _is_node(parent: Node, method: str, child: object) -> bool:
@@ -347,6 +389,48 @@ class _Handler:
             self._ui._failed(self._given.call, error)
 
 
+class _ColumnClick:
+    """What a click on a TableColumn does: first records are sorted, then the
+    application hears of it. The library has one callback for both."""
+
+    __slots__ = ("__weakref__", "_ui", "heard", "sort")
+
+    def __init__(self, ui: UiBase) -> None:
+        self._ui = ui
+        self.heard: _Handler | None = None
+        # Of the records that named the column last, which are told by their signal.
+        self.sort: tuple[int, Call, Callable[[], None]] | None = None
+
+    def run(self) -> None:
+        heard, sort = self.heard, self.sort
+        if sort is not None:
+            _, call, function = sort
+            try:
+                function()
+            except BaseException as error:
+                self._ui._failed(call, error)
+        if heard is not None:
+            heard.run()
+
+
+def column_click(node: Node, call: Call) -> _ColumnClick | None:
+    """That of this TableColumn, or ``None`` if the library has refused it."""
+    ui = node._ui
+    click = ui._columns.get(node._id)
+    # One that the library has released is that of a column that is gone.
+    if click is not None and is_held(click):
+        return click
+    click = _ColumnClick(ui)
+    status = library.nva_table_column_on_click(
+        node._id, run_event, hold(click), release
+    )
+    if status != OK:
+        ui._refused(call)
+        return None
+    ui._columns[node._id] = click
+    return click
+
+
 class _Follower:
     """A function for the values of a signal."""
 
@@ -374,9 +458,15 @@ def set_handler(
     if not node._id or node._is_out_of_reach(method):
         return
     call = node._call(method)
-    if not _is_function(node._ui, call, handler):
+    if not is_function(node._ui, call, handler):
         return
     entry = _Handler(node._ui, call, handler)
+    # The click on a header may sort records as well, which the column keeps.
+    if method == "on_click" and type(node).__name__ == "TableColumn":
+        click = column_click(node, call)
+        if click is not None:
+            click.heard = entry
+        return
     if set_function(node._id, run, hold(entry), release) != OK:
         node._ui._refused(call)
 
@@ -390,7 +480,7 @@ def follow(node: Node, method: str, signal: Signal[Any], function: Function) -> 
     if not isinstance(signal, Signal):
         ui._report(call.error(f"takes a signal, not {ui._shown(signal)}"))
         return
-    if not _is_function(ui, call, function):
+    if not is_function(ui, call, function):
         return
     entry = _Follower(_Handler(ui, call, function), signal._cell)
     # One that could not be made never changes, but may have a value.
@@ -401,7 +491,7 @@ def follow(node: Node, method: str, signal: Signal[Any], function: Function) -> 
         ui._refused(call)
 
 
-def _is_function(ui: UiBase, call: Call, function: object) -> bool:
+def is_function(ui: UiBase, call: Call, function: object) -> bool:
     if callable(function):
         return True
     message = f"takes a function, not {ui._shown(function)}"

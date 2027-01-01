@@ -11,6 +11,11 @@ readme = "README.md"
 keywords = ["gui", "gtk", "gtk4", "linux", "native"]
 categories = ["gui"]
 
+# A program of its own, which looks at how it ends.
+[[test]]
+name = "ends"
+harness = false
+
 [lints]
 workspace = true
 

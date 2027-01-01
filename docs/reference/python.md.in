@@ -2,7 +2,7 @@
 
 The API of Nativane for applications in Python, on Linux with GTK4, and on Windows and macOS with their own controls. [SKILL.md](../SKILL.md) has what holds for every language: the layout rules, and how to look at and operate a running application. `nativane skill install` puts this skill into your project; `cargo install --locked nativane-cli` installs the command.
 
-Contents: [Install it](#install-it), [A whole application](#a-whole-application), [How it works](#how-it-works), [States and signals](#states-and-signals), [Rows that come and go](#rows-that-come-and-go), [Many records](#many-records), [Other threads](#other-threads), [Errors](#errors), [Quitting](#quitting), [Widgets of the platform](#widgets-of-the-platform), [Node kinds](#node-kinds), [Shared properties](#shared-properties), [Other methods](#other-methods), [Enums](#enums).
+Contents: [Install it](#install-it), [A whole application](#a-whole-application), [How it works](#how-it-works), [States and signals](#states-and-signals), [Rows that come and go](#rows-that-come-and-go), [Many records](#many-records), [Other threads](#other-threads), [Errors](#errors), [Quitting](#quitting), [Widgets of the platform](#widgets-of-the-platform), [In an application that you have](#in-an-application-that-you-have), [Node kinds](#node-kinds), [Shared properties](#shared-properties), [Other methods](#other-methods), [Enums](#enums).
 
 ## Install it
 
@@ -56,7 +56,7 @@ A list of tasks: Enter or the button adds one, a check box ticks it off, a butto
 
 ## States and signals
 
-`ui.state(value)` makes a `State`, which `set` and `update` change and `get` reads. The function of `update` returns the new value. `map` and `combine` derive a `Signal`, which is read only. A derived signal is computed again only when one of its inputs changes: what else its function reads, such as another state with `get`, is not followed, so name it as an input. A `State` is a `Signal` too, and every signal has `get`. A signal cannot be used as a condition: call `get`. A property that is given a state or a signal follows it; a property that is given a value stops following.
+`ui.state(value)` makes a `State`, which `set` and `update` change and `get` reads. The function of `update` returns the new value. `map` and `combine` derive a `Signal`, which is read only. A derived signal is computed again only when one of its inputs changes. So it is an error if its function reads another state, signal or records with `get`: name each with `combine`, as in `a.combine(b, f).combine(c, g)`. A `State` is a `Signal` too, and every signal has `get`. A signal cannot be used as a condition: call `get`. A property that is given a state or a signal follows it; a property that is given a value stops following.
 
 State goes one way. A control that the user changes, such as a text input, check box, select or slider, and that follows a state needs `on_change` to set it, or what the user enters is undone. The values of a node cannot be read back from it: what the program needs later is in a state.
 
@@ -84,13 +84,17 @@ The function of `records(files, ...)` returns the texts of one record, in a list
 | `update(key, function)` | Replaces one by what the function makes of it, and returns whether there was one. The key stays the same. |
 | `remove(key)` | Takes it out, and returns whether there was one. |
 | `sort(key=function, reverse=False)` | Sorts them by what the function returns for each. Records that come later are not sorted in. |
+| `keep_sorted(column, key=function)` | A click on the header of the column sorts them by what the function returns for each, and they stay sorted, see below. |
 | `set(records)` | Replaces all. |
 | `all()` | A new list of all of them, in their order, as to save them. |
 | `map(function)` | A signal of all of them, in a sequence that is read only, for example for their number. |
+| `selected(keys)` | A signal of the records with the keys of another signal, a list in their order. What is gone is not in it. |
 
 A record is the object itself, not a copy: one that is changed in place has to go through `put` or `update`, or no Table learns of it. A frozen dataclass and `dataclasses.replace` avoid that.
 
 Two records with the same key, or an empty key, are an error, which changes nothing, and so is an `update` of a record that was replaced while its function ran. `get`, `update` and `remove` of a key that is gone do nothing. If the function for the texts raises, or returns another number of them, the rows stay empty and the handler of `App.on_error` learns of it. `insert` and `remove` move every record after theirs, so take many out with one `set` of those that stay.
+
+**Kept sorted.** Call `keep_sorted` once for each column. The first one named sorts at the start; a click on another sorts by that, a second click on the same one reverses, and the arrow shows it. Equal records keep their order, also reversed, the selection stays with its records, and the column's own click handler runs after the sort. A new, changed or replaced record goes to its place, so `sort` and `insert` are errors from then on. Do not sort by hand.
 
 A [List](#list) shows the same records as rows of nodes:
 
@@ -132,9 +136,9 @@ The application ends when its last window closes. `ui.quit()` closes all windows
 
 ## Widgets of the platform
 
-What no kind of node offers, such as a drawing or a video, is a widget of the platform in a `NativeHost`. Before you write a control that draws itself, read [A control of your own](own-control-python.md): it has the code for each platform, with keys, focus, a name for screen readers, dark colours and animation. [Show 3D](https://github.com/ventrion/nativane/blob/main/docs/guides/3d.md) has the graphics card draw, with OpenGL, Direct3D or Metal.
+For a chart, a rating or a diagram with parts that the user chooses, take [the canvas](https://nativane.dev/docs/canvas/), the extension `nativane-canvas`. What else no kind of node offers, such as a video, is a widget of the platform in a `NativeHost`. Before you write a control that draws itself, read [A control of your own](own-control-python.md): it has the code for each platform, with keys, focus, a name for screen readers, dark colours and animation. [Show 3D](https://github.com/ventrion/nativane/blob/main/docs/guides/3d.md) has the graphics card draw, with OpenGL, Direct3D or Metal.
 
-On Linux it is one of GTK, made with PyGObject. Import `Gtk` from `nativane.gtk`, which asks for the right version. The example is under [NativeHost](#nativehost).
+On Linux it is one of GTK, made with PyGObject. Import `Gtk` from `nativane.gtk`, which asks for the right version. The example is under [NativeHost](#nativehost). A widget that a library in C has made is given by its address in a `ctypes.c_void_p`; a wrong address ends the program.
 
 On Windows it is a window, given by the number of its `HWND`, as ctypes and pywin32 have it. `nativane.win32.control` makes one of the controls that Windows has:
 
@@ -143,6 +147,28 @@ On Windows it is a window, given by the number of its `HWND`, as ctypes and pywi
 An `HWND` of any other origin is a child window of the thread of the application whose parent is `HWND_MESSAGE`. It belongs to the application, which destroys it once the host has let it go. What a control tells its parent, such as `WM_NOTIFY`, comes back to the control with `OCM__BASE` added to the number of the message, where a procedure set with `SetWindowSubclass` gets it.
 
 On macOS it is a view of AppKit, made with PyObjC (`pyobjc-framework-Cocoa`): `ui.native_host().content(NSDatePicker.alloc().init())`, after `from AppKit import NSDatePicker`. Any `NSView` that is in no other view will do, and the host keeps it. Its natural size is what AppKit knows of it, and otherwise the size that it has when it comes, so a view that only draws is made with a frame, or the node gets a width and a height. A view from elsewhere is given by its address in a `ctypes.c_void_p`; a wrong address ends the program.
+
+## In an application that you have
+
+A program with windows and a loop of its own takes one page or panel from Nativane: `start` in place of `run` builds the interface and returns, and the `widget` function of the platform's module gives what shows a Window, to put where any widget of the platform goes. With GTK4 it is a widget of PyGObject:
+
+{{snippet bindings/python/examples/program_gtk.py embedded}}
+
+`start` returns a `Running`, with `quit`, which ends the page. It is also a context manager, whose end quits. Unlike in C++, letting go of it ends nothing: the page also ends with the window around it, and `on_closed` runs in both cases. A program that ends its loop itself calls `quit` before. Errors of the interface are raised by `start`, as by `run`.
+
+You get no reference to the widget beyond the variable: Nativane keeps it until it is put into a container, and then that does. **A variable that still holds the widget, or a container or window that it is in, keeps the page open** when the window around it is destroyed. The widget asks for the size of its content, and has the background and the fonts of its place; Tab goes in and out. Dialogs open over the window around it. Menus of the Window are not shown, but context menus are.
+
+On Windows it is the number of an `HWND`, from `nativane.win32`, here with ctypes. The program gives it its place, and asks `win32.sizes` what the content needs, as Windows asks no window for its size:
+
+{{snippet bindings/python/examples/program_win32.py embedded-win32}}
+
+The page closes with the window around it, or with `DestroyWindow`. Tab goes in and out if the loop calls `IsDialogMessage` for the window around. Start the application with the awareness of the scale that the window around was made with, or `SetParent` fails.
+
+On macOS it is an `NSView` of PyObjC, from `nativane.appkit`, for constraints or a frame:
+
+{{snippet bindings/python/examples/program_appkit.py embedded-appkit}}
+
+With constraints the page is as high as its width needs, and the window gets no smaller than the page needs. A view in a tab of an `NSTabView` that was never selected has no superview yet, so the page does not end with the window around it. The page also closes when `NSApplication` terminates; a program that ends its loop with `stop` calls `quit` before. Without PyGObject and PyObjC, `widget` returns the address of the widget in a `ctypes.c_void_p`.
 
 ## Node kinds
 

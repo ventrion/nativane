@@ -1,6 +1,6 @@
 //! The applications of the program, and how each starts and ends.
 
-use std::cell::{Cell, RefCell};
+use std::cell::{Cell, OnceCell, RefCell};
 use std::collections::BTreeMap;
 use std::ffi::CStr;
 use std::mem::ManuallyDrop;
@@ -14,7 +14,7 @@ use crate::callback::{Callback, ErrorFn};
 use crate::error::{self, Failure, Outcome};
 use crate::generated::status;
 use crate::handle::{self, MAX_APPLICATION};
-use crate::platform::Platform;
+use crate::platform::{Platform, Running};
 
 /// An application between `nva_app_new` and its end.
 pub(crate) struct App {
@@ -23,8 +23,18 @@ pub(crate) struct App {
     /// program, which are released by that.
     pub core: Application,
     pub platform: Platform,
+    /// Whether it is a part of a program that has the loop.
+    is_within: bool,
+    /// Whether that has started it.
+    is_started: Cell<bool>,
+    /// From the end of its first turn on.
+    running: OnceCell<Running>,
+    #[cfg(all(feature = "inspect", any(unix, windows)))]
+    server: RefCell<Option<nativane_inspect::Server>>,
     on_error: RefCell<Option<Rc<Callback<ErrorFn>>>>,
     is_telling: Cell<bool>,
+    /// How many callbacks are running that came with a call of this application.
+    callbacks: Cell<usize>,
     /// The failed calls and callbacks while the interface is built.
     refused: RefCell<Refused>,
 }
@@ -56,9 +66,13 @@ fn posters() -> MutexGuard<'static, BTreeMap<u32, Poster>> {
     POSTERS.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
-/// Makes an application of this thread.
-pub(crate) fn create(id: &str) -> Outcome<u32> {
-    let (core, platform) = Platform::start(id)?;
+/// Makes an application of this thread, which runs the loop itself or is a part of a program
+/// that does.
+pub(crate) fn create(id: &str, is_within: bool) -> Outcome<u32> {
+    let (core, platform) = match is_within {
+        true => Platform::within()?,
+        false => Platform::start(id)?,
+    };
     let next = |last: u32| (last < MAX_APPLICATION).then_some(last + 1);
     let last = LAST_NUMBER.fetch_update(Ordering::Relaxed, Ordering::Relaxed, next);
     let number = match last {
@@ -73,8 +87,14 @@ pub(crate) fn create(id: &str) -> Outcome<u32> {
         number,
         core,
         platform,
+        is_within,
+        is_started: Cell::new(false),
+        running: OnceCell::new(),
+        #[cfg(all(feature = "inspect", any(unix, windows)))]
+        server: RefCell::default(),
         on_error: RefCell::default(),
         is_telling: Cell::new(false),
+        callbacks: Cell::new(0),
         refused: RefCell::default(),
     });
     let weak = Rc::downgrade(&app);
@@ -144,6 +164,59 @@ impl App {
         self.platform.run(&self.core)
     }
 
+    /// Shows the interface and leaves the loop to the program.
+    pub fn start(&self) -> Outcome<()> {
+        self.check_interface()?;
+        #[cfg(all(feature = "inspect", any(unix, windows)))]
+        {
+            let server = nativane_inspect::start(&self.core)
+                .map_err(|error| Failure::new(status::PLATFORM, error::with_causes(&error)))?;
+            self.server.replace(server);
+        }
+        self.is_started.set(true);
+        let number = self.number;
+        let running = self.platform.begin(move || {
+            // Not there if the program has ended it.
+            if let Ok(app) = find(number) {
+                app.end();
+            }
+        })?;
+        // Nothing has set it before, as an application starts once.
+        let _ = self.running.set(running);
+        Ok(())
+    }
+
+    /// Why the application cannot be run, or not be started, if it cannot.
+    pub fn check_loop(&self, is_to_start: bool) -> Outcome<()> {
+        let message = match (self.is_within, is_to_start) {
+            _ if self.is_started.get() => "the application has been started already",
+            (true, false) => {
+                "the application is a part of a program that has the loop: start it with \
+                 nva_app_start"
+            }
+            (false, true) => {
+                "the application has a loop of its own: run it with nva_app_run, or make it with \
+                 nva_app_new_within"
+            }
+            _ => return Ok(()),
+        };
+        Err(Failure::new(status::STATE, message))
+    }
+
+    /// Ends an application that was started, with the handlers of `closed`.
+    pub fn quit_now(self: &Rc<App>) -> Outcome<()> {
+        if !self.is_started.get() {
+            let message = "the application was not started with nva_app_start";
+            return Err(Failure::new(status::STATE, message));
+        }
+        match self.running.get().filter(|_| !self.is_in_use()) {
+            Some(running) => running.quit(),
+            // What uses it is still to return.
+            None => self.core.quit(),
+        }
+        Ok(())
+    }
+
     fn check_interface(&self) -> Outcome<()> {
         let mut refused = self.refused.borrow_mut();
         refused.is_built = true;
@@ -174,15 +247,30 @@ impl App {
     }
 
     /// Whether a function further up the stack uses the application: its loop, a
-    /// turn that the loop of another application runs, or a call into it.
+    /// turn that the loop of another application runs, a call into it, or a
+    /// function of the program that it has called.
     pub fn is_in_use(self: &Rc<App>) -> bool {
-        // One is in `APPS`, the other is that of the caller.
-        Rc::strong_count(self) > 2 || self.core.is_in_turn()
+        // One is in `APPS`, the other is that of the caller. The inspection asks some
+        // functions of the program outside of any turn, which only the count shows.
+        Rc::strong_count(self) > 2 || self.core.is_in_turn() || self.callbacks.get() > 0
+    }
+
+    /// Counts a callback of the application of this number, unless that has ended,
+    /// from its beginning, with `by` 1, to its end, with -1.
+    pub fn count_callback(number: u32, by: isize) {
+        if let Ok(app) = find(number) {
+            let count = app.callbacks.get().saturating_add_signed(by);
+            app.callbacks.set(count);
+        }
     }
 
     /// Ends the application: everything of it is released when this returns.
-    /// The caller has the last reference, see [`is_in_use`](Self::is_in_use).
+    /// The caller has the last reference, see [`is_in_use`](Self::is_in_use). If one that was
+    /// started ends in a loop within a call of the program, that is released with it.
     pub fn end(self: Rc<App>) {
+        // It waits for the last answers to be sent.
+        #[cfg(all(feature = "inspect", any(unix, windows)))]
+        drop(self.server.take());
         // First, so that a release function finds it ended.
         posters().remove(&self.number);
         APPS.with(|apps| {
@@ -194,6 +282,14 @@ impl App {
             }
         });
         drop(self);
+    }
+
+    /// The same at the wish of the program, whether it was started or not.
+    pub fn abandon(self: Rc<App>) {
+        match self.running.get() {
+            Some(running) => running.abandon(),
+            None => self.end(),
+        }
     }
 
     /// Replaces the handler for errors.

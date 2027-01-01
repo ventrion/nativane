@@ -34,6 +34,12 @@ ${languages.map((l) => `- [Install and start with ${l.name}](${at(`/docs/start/$
 
 ${guides.map((g) => `- [${g.title}](${at(`/docs/guides/${g.file.split('/').at(-1).replace('.md', '')}/`)})`).join('\n')}
 
+## Beyond the controls
+
+- [The canvas: charts and drawings with parts to choose](${at('/docs/canvas/')})
+- [Put Nativane into an application that you have](${at('/docs/guides/embedding/')})
+- [Write an extension: a widget of your own for all four languages](${at('/docs/extensions/')})
+
 ## For choosing a toolkit
 
 - [What it can do, as JSON](${at('/capabilities.json')})

@@ -1,5 +1,9 @@
 //! The current look of the controls, dark or light, and the scale.
 
+use std::cell::Cell;
+use std::mem;
+use std::sync::OnceLock;
+
 use windows::Win32::Foundation::{COLORREF, HANDLE, HWND, RECT};
 use windows::Win32::Graphics::Dwm::{DWMWA_USE_IMMERSIVE_DARK_MODE, DwmSetWindowAttribute};
 use windows::Win32::Graphics::Gdi::{
@@ -8,7 +12,7 @@ use windows::Win32::Graphics::Gdi::{
     HDC, SYS_COLOR_INDEX, SetBkColor, SetTextColor,
 };
 use windows::Win32::System::ApplicationInstallationAndServicing::{
-    ACTCTXW, ActivateActCtx, CreateActCtxW, DeactivateActCtx, ReleaseActCtx,
+    ACTCTXW, ActivateActCtx, CreateActCtxW, DeactivateActCtx, GetCurrentActCtx, ReleaseActCtx,
 };
 use windows::Win32::System::LibraryLoader::LoadLibraryW;
 use windows::Win32::System::Registry::{
@@ -36,12 +40,23 @@ const MANIFEST: usize = 124;
 
 /// What gives new controls the current look, version 6 of the Common Controls.
 /// Without it Windows gives them that of Windows 2000.
+///
+/// There is one context for the process, which is never released: a window keeps
+/// the one that it was made under, and gets it with each message, also a window of
+/// the program that outlives the application.
+#[derive(Clone, Copy)]
 pub(crate) struct Styles(HANDLE);
+
+/// That context, as a number.
+static CONTEXT: OnceLock<usize> = OnceLock::new();
 
 impl Styles {
     /// An application that asks for this version itself, in a manifest, gets the
     /// same from this.
     pub fn new() -> Result<Styles> {
+        if let Some(&made) = CONTEXT.get() {
+            return Ok(Styles(HANDLE(made as *mut _)));
+        }
         let mut directory = [0; 300];
         // SAFETY: the slice is there for the call to write into.
         let length = unsafe { GetSystemDirectoryW(Some(&mut directory)) } as usize;
@@ -61,13 +76,35 @@ impl Styles {
         // SAFETY: `context` says how large it is and what of it is there. Its
         // texts end with a zero and live until the call returns.
         let styles = Styles(unsafe { CreateActCtxW(&context) }?);
+        // Another thread may have made one meanwhile, which is the same and stays
+        // too.
         // The classes of its controls are there once the library is loaded, and the
         // context says which version of it that is. It stays loaded.
         let active = styles.activate();
         // SAFETY: the name is static, and the library is one of Windows.
         let library = unsafe { LoadLibraryW(w!("comctl32.dll")) };
         drop(active);
-        library.map(|_| styles)
+        library?;
+        let kept = *CONTEXT.get_or_init(|| styles.0.0 as usize);
+        Ok(Styles(HANDLE(kept as *mut _)))
+    }
+
+    /// Has the current look for all that this thread makes from now on, also what
+    /// the library of an extension makes by itself, which is called past this one.
+    /// For an application that has the thread to itself.
+    ///
+    /// It is not ended, as Windows wants contexts ended in the reverse order, which
+    /// an application cannot know of: it may end within a window procedure. It is
+    /// not begun where something else is active either, such as within one, which
+    /// would then end before this.
+    pub fn keep(&self) {
+        thread_local! {
+            static IS_KEPT: Cell<bool> = const { Cell::new(false) };
+        }
+        if !IS_KEPT.get() && !is_any_active() {
+            mem::forget(self.activate());
+            IS_KEPT.set(true);
+        }
     }
 
     /// What this thread makes until the result is dropped has this look.
@@ -80,11 +117,16 @@ impl Styles {
     }
 }
 
-impl Drop for Styles {
-    fn drop(&mut self) {
-        // SAFETY: made by `new`, and released once.
-        unsafe { ReleaseActCtx(self.0) };
+/// Whether a context is active on this thread.
+fn is_any_active() -> bool {
+    let mut context = HANDLE::default();
+    // SAFETY: writes a handle, which counts as one more use of the context.
+    if unsafe { GetCurrentActCtx(&mut context) }.is_err() || context.0.is_null() {
+        return false;
     }
+    // SAFETY: gives up that use.
+    unsafe { ReleaseActCtx(context) };
+    true
 }
 
 /// See [`Styles::activate`]. It is dropped on the thread that made it, in the
@@ -464,6 +506,13 @@ impl Theme {
         if !is_dark && !colors.is_contrast {
             colors.background = super::page_color(window).unwrap_or(colors.background);
         }
+        Theme::with(colors)
+    }
+
+    /// The same with the background of the window around an embedded Window.
+    pub fn on(is_dark: bool, background: COLORREF) -> Theme {
+        let mut colors = Colors::new(is_dark);
+        colors.background = background;
         Theme::with(colors)
     }
 

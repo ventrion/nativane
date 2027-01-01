@@ -12,6 +12,7 @@ package testsupport
 // See crates/nativane-ffi/tests/c/support.h.
 extern nva_status nva_test_perform(nva_node node, const char *action);
 extern const char *nva_test_property(nva_node node, const char *name);
+extern const char *nva_test_parts(nva_node host);
 extern const char *nva_test_rows(nva_node table);
 extern nva_node nva_test_child(nva_node node, size_t index);
 */
@@ -43,6 +44,10 @@ func Property(node uint64, name string) string {
 // Rows are those of a Table that the platform was sent: "3 rows, 0-2 in view, a=x|y,
 // *b=" with a * for a selected one and a ? for one without texts.
 func Rows(table uint64) string { return C.GoString(C.nva_test_rows(C.nva_node(table))) }
+
+// Parts are those that a NativeHost tells, asked for now: "a=text 0,0,20,10; b=..." with
+// the frame of each.
+func Parts(host uint64) string { return C.GoString(C.nva_test_parts(C.nva_node(host))) }
 
 // Child is the child of a node at a place, such as a column of a Table.
 func Child(node uint64, index int) uint64 {

@@ -55,7 +55,7 @@ jobs:
   gtk:
     if: contains(fromJSON('["all", "gtk"]'), inputs.part) || github.event.label.name == 'run-ci'
     runs-on: ubuntu-24.04
-    timeout-minutes: 15
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -69,6 +69,8 @@ jobs:
       - run: scripts/check.sh gtk
         env:
           NATIVANE_GTK_CACHE_DIR: ${{ runner.temp }}/gtk-cache
+          # The last step ran into the 1200 s of the script, within the 30 minutes of the job.
+          NATIVANE_CHECK_TIMEOUT: "1700"
 
   web:
     if: contains(fromJSON('["all", "web"]'), inputs.part) || github.event.label.name == 'run-ci'
@@ -112,6 +114,8 @@ jobs:
       OTHERS: >-
         --workspace --exclude nativane --exclude nativane-gtk --exclude nativane-web
         --exclude nativane-conformance --exclude nativane-ffi --exclude nativane-showcase
+        --exclude nativane-sample --exclude nativane-canvas
+        --features nativane-extension-test/c-abi
       BINDING: -p nativane --no-default-features --features headless,inspect
       CONFORMANCE: -p nativane-conformance --no-default-features --features headless
       FFI: -p nativane-ffi --no-default-features --features headless,inspect,test-support
@@ -147,6 +151,8 @@ jobs:
           # With the backend of the target.
           cargo clippy --locked -p nativane --features inspect --all-targets -- -D warnings
           cargo clippy --locked -p nativane-conformance --all-targets -- -D warnings
+          cargo clippy --locked -p nativane-sample --features c-abi --all-targets -- -D warnings
+          cargo clippy --locked -p nativane-canvas --features c-abi --all-targets -- -D warnings
       # A window that never closes ends here, long before the limit of the job.
       - name: Test nativane-win32
         if: "!cancelled()"
@@ -160,6 +166,16 @@ jobs:
         if: "!cancelled()"
         timeout-minutes: 5
         run: cargo test --locked --no-fail-fast -p nativane --features inspect
+      # Its program in Rust, too. Those in the other languages are in the job for bindings.
+      - name: Test the sample of an extension
+        if: "!cancelled()"
+        timeout-minutes: 5
+        run: cargo test --locked --no-fail-fast -p nativane-sample
+      # And the canvas, with a user and a screen reader.
+      - name: Test the canvas
+        if: "!cancelled()"
+        timeout-minutes: 5
+        run: cargo test --locked --no-fail-fast -p nativane-canvas --features c-abi
       - name: Test the portable crates
         if: "!cancelled()"
         run: cargo test --locked --no-fail-fast $OTHERS --exclude nativane-win32
@@ -248,6 +264,10 @@ jobs:
           for language in cpp python go; do
             pwsh scripts/windows/reference-setup.ps1 "$language"
           done
+      # As scripts/extension-setup.sh does it on Linux.
+      - name: Follow the page for extensions
+        if: "!cancelled()"
+        run: pwsh scripts/windows/extension-setup.ps1
 
   # The same with the controls of macOS. The two versions draw and measure them
   # differently.
@@ -258,14 +278,15 @@ jobs:
       matrix:
         os: [macos-15, macos-26]
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 40
+    timeout-minutes: 45
     env:
       CARGO_INCREMENTAL: "0"
       # The runner of macOS 15 can be given a screen with two pixels for a point.
       # On that of macOS 26 the screen does not come.
       NATIVANE_TEST_VIRTUAL_SCREEN: ${{ matrix.os == 'macos-15' && '1' || '' }}
-      # Without a cache the script has to build everything first.
-      NATIVANE_CHECK_TIMEOUT: "2100"
+      # Without a cache the script has to build everything first, and macOS 26 has needed
+      # more than 1900 s of it.
+      NATIVANE_CHECK_TIMEOUT: "2500"
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

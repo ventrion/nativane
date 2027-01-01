@@ -4,7 +4,7 @@
 //! The widget kinds of the API spec as types.
 
 pub use nativane_core::{
-    Align, AlignSelf, ImageFit, Justify, MenuRole, ScrollAxis, SortOrder, TextAlign,
+    Align, AlignSelf, ImageFit, Justify, MenuRole, ScrollAxis, SortOrder, TextAlign, TextStyle,
 };
 use nativane_core::{EventKind, NodeId, PropertyId, WidgetKind};
 
@@ -14,7 +14,7 @@ use crate::ui::Ui;
 use crate::{Bytes, Insets, Length};
 
 enum_values!(
-    Align, AlignSelf, Justify, ScrollAxis, TextAlign, SortOrder, MenuRole, ImageFit
+    Align, AlignSelf, Justify, ScrollAxis, TextAlign, SortOrder, MenuRole, ImageFit, TextStyle
 );
 
 /// One method for each widget kind.
@@ -285,7 +285,7 @@ impl Ui {
 /// Made by [`Ui::window`]. This is a handle: copies refer to the same node, and every
 /// method changes it at once, while the interface is built and later.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Window(Node);
+pub struct Window(pub(crate) Node);
 
 impl Window {
     /// Application-chosen name of the node for tests and agents; empty means none.
@@ -434,7 +434,7 @@ impl Owner for Window {
 /// Made by [`Ui::dialog`]. This is a handle: copies refer to the same node, and every
 /// method changes it at once, while the interface is built and later.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Dialog(Node);
+pub struct Dialog(pub(crate) Node);
 
 impl Dialog {
     /// Application-chosen name of the node for tests and agents; empty means none.
@@ -572,7 +572,7 @@ impl Owner for Dialog {
 /// Made by [`Ui::message`]. This is a handle: copies refer to the same node, and every
 /// method changes it at once, while the interface is built and later.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Message(Node);
+pub struct Message(pub(crate) Node);
 
 impl Message {
     /// Application-chosen name of the node for tests and agents; empty means none.
@@ -723,7 +723,7 @@ impl Message {
 /// Made by [`Ui::open_dialog`]. This is a handle: copies refer to the same node, and every
 /// method changes it at once, while the interface is built and later.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct OpenDialog(Node);
+pub struct OpenDialog(pub(crate) Node);
 
 impl OpenDialog {
     /// Application-chosen name of the node for tests and agents; empty means none.
@@ -859,7 +859,7 @@ impl OpenDialog {
 /// Made by [`Ui::save_dialog`]. This is a handle: copies refer to the same node, and every
 /// method changes it at once, while the interface is built and later.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct SaveDialog(Node);
+pub struct SaveDialog(pub(crate) Node);
 
 impl SaveDialog {
     /// Application-chosen name of the node for tests and agents; empty means none.
@@ -986,7 +986,7 @@ impl SaveDialog {
 /// Made by [`Ui::column`]. This is a handle: copies refer to the same node, and every
 /// method changes it at once, while the interface is built and later.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Column(Node);
+pub struct Column(pub(crate) Node);
 
 impl Column {
     /// Application-chosen name of the node for tests and agents; empty means none.
@@ -1267,7 +1267,7 @@ impl Child for Column {
 /// Made by [`Ui::row`]. This is a handle: copies refer to the same node, and every
 /// method changes it at once, while the interface is built and later.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Row(Node);
+pub struct Row(pub(crate) Node);
 
 impl Row {
     /// Application-chosen name of the node for tests and agents; empty means none.
@@ -1545,7 +1545,7 @@ impl Child for Row {
 /// Made by [`Ui::grid`]. This is a handle: copies refer to the same node, and every
 /// method changes it at once, while the interface is built and later.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Grid(Node);
+pub struct Grid(pub(crate) Node);
 
 impl Grid {
     /// Application-chosen name of the node for tests and agents; empty means none.
@@ -1826,7 +1826,7 @@ impl Child for Grid {
 /// Made by [`Ui::scroll_view`]. This is a handle: copies refer to the same node, and every
 /// method changes it at once, while the interface is built and later.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct ScrollView(Node);
+pub struct ScrollView(pub(crate) Node);
 
 impl ScrollView {
     /// Application-chosen name of the node for tests and agents; empty means none.
@@ -2056,7 +2056,7 @@ impl Child for ScrollView {
 /// Made by [`Ui::tabs`]. This is a handle: copies refer to the same node, and every
 /// method changes it at once, while the interface is built and later.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Tabs(Node);
+pub struct Tabs(pub(crate) Node);
 
 impl Tabs {
     /// Application-chosen name of the node for tests and agents; empty means none.
@@ -2329,7 +2329,7 @@ impl Child for Tabs {
 /// Made by [`Ui::tab`]. This is a handle: copies refer to the same node, and every
 /// method changes it at once, while the interface is built and later.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Tab(Node);
+pub struct Tab(pub(crate) Node);
 
 impl Tab {
     /// Application-chosen name of the node for tests and agents; empty means none.
@@ -2437,7 +2437,7 @@ impl Tab {
 /// Made by [`Ui::label`]. This is a handle: copies refer to the same node, and every
 /// method changes it at once, while the interface is built and later.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Label(Node);
+pub struct Label(pub(crate) Node);
 
 impl Label {
     /// Application-chosen name of the node for tests and agents; empty means none.
@@ -2606,6 +2606,22 @@ impl Label {
         *self
     }
 
+    /// Whether the text is a heading, for the eyes and for screen readers.
+    ///
+    /// Default: [`TextStyle::Body`].
+    #[track_caller]
+    pub fn style(&self, style: impl IntoProperty<TextStyle>) -> Label {
+        self.0.set(PropertyId::Style, style.into_property());
+        *self
+    }
+
+    /// The node that the text of the Label names for assistive technology, as if it were its `accessible_label`, which wins if there is one.
+    #[track_caller]
+    pub fn names(&self, other: impl Child) -> Label {
+        self.0.refer(PropertyId::Names, other.node());
+        *self
+    }
+
     /// Scrolls every [`ScrollView`] that it is in, as far as needed to show it, when all
     /// changes made so far are shown. In each ScrollView the last call before that
     /// counts. Without effect if it is not shown by then.
@@ -2668,7 +2684,7 @@ impl Child for Label {
 /// Made by [`Ui::button`]. This is a handle: copies refer to the same node, and every
 /// method changes it at once, while the interface is built and later.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Button(Node);
+pub struct Button(pub(crate) Node);
 
 impl Button {
     /// Application-chosen name of the node for tests and agents; empty means none.
@@ -2916,7 +2932,7 @@ impl Child for Button {
 /// Made by [`Ui::text_input`]. This is a handle: copies refer to the same node, and every
 /// method changes it at once, while the interface is built and later.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct TextInput(Node);
+pub struct TextInput(pub(crate) Node);
 
 impl TextInput {
     /// Application-chosen name of the node for tests and agents; empty means none.
@@ -3176,7 +3192,7 @@ impl Child for TextInput {
 /// Made by [`Ui::text_area`]. This is a handle: copies refer to the same node, and every
 /// method changes it at once, while the interface is built and later.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct TextArea(Node);
+pub struct TextArea(pub(crate) Node);
 
 impl TextArea {
     /// Application-chosen name of the node for tests and agents; empty means none.
@@ -3426,7 +3442,7 @@ impl Child for TextArea {
 /// Made by [`Ui::checkbox`]. This is a handle: copies refer to the same node, and every
 /// method changes it at once, while the interface is built and later.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Checkbox(Node);
+pub struct Checkbox(pub(crate) Node);
 
 impl Checkbox {
     /// Application-chosen name of the node for tests and agents; empty means none.
@@ -3676,7 +3692,7 @@ impl Child for Checkbox {
 /// Made by [`Ui::toggle`]. This is a handle: copies refer to the same node, and every
 /// method changes it at once, while the interface is built and later.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Toggle(Node);
+pub struct Toggle(pub(crate) Node);
 
 impl Toggle {
     /// Application-chosen name of the node for tests and agents; empty means none.
@@ -3926,7 +3942,7 @@ impl Child for Toggle {
 /// Made by [`Ui::slider`]. This is a handle: copies refer to the same node, and every
 /// method changes it at once, while the interface is built and later.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Slider(Node);
+pub struct Slider(pub(crate) Node);
 
 impl Slider {
     /// Application-chosen name of the node for tests and agents; empty means none.
@@ -4194,7 +4210,7 @@ impl Child for Slider {
 /// Made by [`Ui::progress_bar`]. This is a handle: copies refer to the same node, and every
 /// method changes it at once, while the interface is built and later.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct ProgressBar(Node);
+pub struct ProgressBar(pub(crate) Node);
 
 impl ProgressBar {
     /// Application-chosen name of the node for tests and agents; empty means none.
@@ -4435,7 +4451,7 @@ impl Child for ProgressBar {
 /// Made by [`Ui::image`]. This is a handle: copies refer to the same node, and every
 /// method changes it at once, while the interface is built and later.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Image(Node);
+pub struct Image(pub(crate) Node);
 
 impl Image {
     /// Application-chosen name of the node for tests and agents; empty means none.
@@ -4666,7 +4682,7 @@ impl Child for Image {
 /// Made by [`Ui::select`]. This is a handle: copies refer to the same node, and every
 /// method changes it at once, while the interface is built and later.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Select(Node);
+pub struct Select(pub(crate) Node);
 
 impl Select {
     /// Application-chosen name of the node for tests and agents; empty means none.
@@ -4916,7 +4932,7 @@ impl Child for Select {
 /// Made by [`Ui::radio_group`]. This is a handle: copies refer to the same node, and every
 /// method changes it at once, while the interface is built and later.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct RadioGroup(Node);
+pub struct RadioGroup(pub(crate) Node);
 
 impl RadioGroup {
     /// Application-chosen name of the node for tests and agents; empty means none.
@@ -5166,7 +5182,7 @@ impl Child for RadioGroup {
 /// Made by [`Ui::table`]. This is a handle: copies refer to the same node, and every
 /// method changes it at once, while the interface is built and later.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Table(Node);
+pub struct Table(pub(crate) Node);
 
 impl Table {
     /// Application-chosen name of the node for tests and agents; empty means none.
@@ -5457,7 +5473,7 @@ impl Child for Table {
 /// Made by [`Ui::table_column`]. This is a handle: copies refer to the same node, and every
 /// method changes it at once, while the interface is built and later.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct TableColumn(Node);
+pub struct TableColumn(pub(crate) Node);
 
 impl TableColumn {
     /// Application-chosen name of the node for tests and agents; empty means none.
@@ -5542,7 +5558,7 @@ impl TableColumn {
         *self
     }
 
-    /// The arrow in the header. The rows are as the records are: the application sorts these.
+    /// The arrow in the header. The rows are as the records are, which the application sorts, unless the records are kept sorted: then they set this.
     ///
     /// Default: [`SortOrder::None`].
     #[track_caller]
@@ -5588,7 +5604,7 @@ impl TableColumn {
 /// Made by [`Ui::separator`]. This is a handle: copies refer to the same node, and every
 /// method changes it at once, while the interface is built and later.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Separator(Node);
+pub struct Separator(pub(crate) Node);
 
 impl Separator {
     /// Application-chosen name of the node for tests and agents; empty means none.
@@ -5801,7 +5817,7 @@ impl Child for Separator {
 /// Made by [`Ui::menu`]. This is a handle: copies refer to the same node, and every
 /// method changes it at once, while the interface is built and later.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Menu(Node);
+pub struct Menu(pub(crate) Node);
 
 impl Menu {
     /// Application-chosen name of the node for tests and agents; empty means none.
@@ -5955,7 +5971,7 @@ impl MenuChild for Separator {
 /// Made by [`Ui::menu_item`]. This is a handle: copies refer to the same node, and every
 /// method changes it at once, while the interface is built and later.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct MenuItem(Node);
+pub struct MenuItem(pub(crate) Node);
 
 impl MenuItem {
     /// Application-chosen name of the node for tests and agents; empty means none.
@@ -6085,7 +6101,7 @@ impl MenuItem {
 /// Made by [`Ui::list`]. This is a handle: copies refer to the same node, and every
 /// method changes it at once, while the interface is built and later.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct List(Node);
+pub struct List(pub(crate) Node);
 
 impl List {
     /// Application-chosen name of the node for tests and agents; empty means none.
@@ -6316,7 +6332,7 @@ impl Child for List {
 /// Made by [`Ui::native_host`]. This is a handle: copies refer to the same node, and every
 /// method changes it at once, while the interface is built and later.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct NativeHost(Node);
+pub struct NativeHost(pub(crate) Node);
 
 impl NativeHost {
     /// Application-chosen name of the node for tests and agents; empty means none.
@@ -6467,6 +6483,48 @@ impl NativeHost {
         *self
     }
 
+    /// What the widget shows, as a text for an agent, such as "3" for a rating. The user does not see it.
+    ///
+    /// Default: `""`.
+    #[track_caller]
+    pub fn value(&self, value: impl IntoProperty<String>) -> NativeHost {
+        self.0.set(PropertyId::HostedValue, value.into_property());
+        *self
+    }
+
+    /// What kind of control the widget is, for an agent, such as "Rating". Shown in place of NativeHost.
+    ///
+    /// Default: `""`.
+    #[track_caller]
+    pub fn kind_name(&self, kind_name: impl IntoProperty<String>) -> NativeHost {
+        self.0.set(PropertyId::KindName, kind_name.into_property());
+        *self
+    }
+
+    /// An agent asks for a value: do what the user does to choose it. Never sent for what the user does.
+    ///
+    /// The handler gets `value`: The value that the widget is to have.
+    ///
+    /// It replaces the handler set before.
+    #[track_caller]
+    pub fn on_set_value(&self, handler: impl FnMut(String) + 'static) -> NativeHost {
+        self.0
+            .on_value(EventKind::SetValue, "on_set_value", handler);
+        *self
+    }
+
+    /// An agent clicks on one of the `parts`: do what a click of the user there does. Never sent for one of the user.
+    ///
+    /// The handler gets `part`: The name of the part.
+    ///
+    /// It replaces the handler set before.
+    #[track_caller]
+    pub fn on_click_part(&self, handler: impl FnMut(String) + 'static) -> NativeHost {
+        self.0
+            .on_value(EventKind::ClickPart, "on_click_part", handler);
+        *self
+    }
+
     /// Gives it the keyboard focus, when all changes made so far are shown. The last
     /// call before that counts. Without effect if it is not shown or not enabled by then.
     #[track_caller]
@@ -6530,4 +6588,159 @@ impl Child for NativeHost {
     fn node(&self) -> &Node {
         &self.0
     }
+}
+
+/// Makes the type of the handle of an extension, which can be a child wherever a node
+/// can, with the properties and methods that every [`NativeHost`] has. What it shows
+/// is added in an `impl`, see [`extension`](crate::extension).
+#[macro_export]
+macro_rules! extension {
+($(#[$about:meta])* $visible:vis struct $name:ident($instance:ty);) => {
+$(#[$about])*
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+$visible struct $name($crate::extension::Extension<$instance>);
+
+impl $name {
+/// Application-chosen name of the node for tests and agents; empty means none.
+///
+/// Default: `""`.
+#[track_caller]
+$visible fn id(&self, id: impl $crate::IntoProperty<String>) -> $name {
+self.0.host().id(id); *self }
+
+/// Whether the node is shown; an invisible node takes no space.
+///
+/// Default: `true`.
+#[track_caller]
+$visible fn visible(&self, visible: impl $crate::IntoProperty<bool>) -> $name {
+self.0.host().visible(visible); *self }
+
+/// Name of the node for assistive technology.
+///
+/// Default: `""`.
+#[track_caller]
+$visible fn accessible_label(&self, accessible_label: impl $crate::IntoProperty<String>) -> $name {
+self.0.host().accessible_label(accessible_label); *self }
+
+/// Longer description of the node for assistive technology.
+///
+/// Default: `""`.
+#[track_caller]
+$visible fn accessible_description(&self, accessible_description: impl $crate::IntoProperty<String>) -> $name {
+self.0.host().accessible_description(accessible_description); *self }
+
+/// Whether the user can operate the node.
+///
+/// Default: `true`.
+#[track_caller]
+$visible fn enabled(&self, enabled: impl $crate::IntoProperty<bool>) -> $name {
+self.0.host().enabled(enabled); *self }
+
+/// Width in logical pixels; for a Window or Dialog, the initial content width.
+///
+/// Default: `Length::AUTO`.
+#[track_caller]
+$visible fn width(&self, width: impl $crate::IntoProperty<$crate::Length>) -> $name {
+self.0.host().width(width); *self }
+
+/// Height in logical pixels; for a Window or Dialog, the initial content height.
+///
+/// Default: `Length::AUTO`.
+#[track_caller]
+$visible fn height(&self, height: impl $crate::IntoProperty<$crate::Length>) -> $name {
+self.0.host().height(height); *self }
+
+/// Smallest width the layout may give the node.
+///
+/// Default: `Length::AUTO`.
+#[track_caller]
+$visible fn min_width(&self, min_width: impl $crate::IntoProperty<$crate::Length>) -> $name {
+self.0.host().min_width(min_width); *self }
+
+/// Smallest height the layout may give the node.
+///
+/// Default: `Length::AUTO`.
+#[track_caller]
+$visible fn min_height(&self, min_height: impl $crate::IntoProperty<$crate::Length>) -> $name {
+self.0.host().min_height(min_height); *self }
+
+/// Largest width the layout may give the node.
+///
+/// Default: `Length::AUTO`.
+#[track_caller]
+$visible fn max_width(&self, max_width: impl $crate::IntoProperty<$crate::Length>) -> $name {
+self.0.host().max_width(max_width); *self }
+
+/// Largest height the layout may give the node.
+///
+/// Default: `Length::AUTO`.
+#[track_caller]
+$visible fn max_height(&self, max_height: impl $crate::IntoProperty<$crate::Length>) -> $name {
+self.0.host().max_height(max_height); *self }
+
+/// Share of the container's free space the node takes. In a Grid, it fills its cell, and its column takes the rest of the width.
+///
+/// Default: `0`.
+#[track_caller]
+$visible fn grow(&self, grow: impl $crate::IntoProperty<f64>) -> $name {
+self.0.host().grow(grow); *self }
+
+/// How readily the node gives up size when space is short.
+///
+/// Default: `1`.
+#[track_caller]
+$visible fn shrink(&self, shrink: impl $crate::IntoProperty<f64>) -> $name {
+self.0.host().shrink(shrink); *self }
+
+/// Placement on the cross axis, overriding the container's `align`.
+///
+/// Default: `AlignSelf::Auto`.
+#[track_caller]
+$visible fn align_self(&self, align_self: impl $crate::IntoProperty<$crate::AlignSelf>) -> $name {
+self.0.host().align_self(align_self); *self }
+
+/// How many columns of a Grid the node takes. It counts only in a Grid. The whole part counts, and more than the Grid has counts as all of them.
+///
+/// Default: `1`.
+#[track_caller]
+$visible fn column_span(&self, column_span: impl $crate::IntoProperty<f64>) -> $name {
+self.0.host().column_span(column_span); *self }
+
+/// Has a function follow a state or a signal, as [`NativeHost`]($crate::NativeHost)
+/// does.
+#[track_caller]
+$visible fn follow<T: 'static>(&self, signal: impl Into<$crate::Signal<T>>, show: impl FnMut(&T) + 'static) -> $name { self.0.host().follow(signal, show); *self }
+
+/// Gives it the keyboard focus, when all changes made so far are shown.
+#[track_caller]
+$visible fn focus(&self) -> $name { self.0.host().focus(); *self }
+
+/// Scrolls every ScrollView that it is in, as far as needed to show it.
+#[track_caller]
+$visible fn scroll_into_view(&self) -> $name { self.0.host().scroll_into_view(); *self }
+
+/// Opens this Menu when the user asks for one here, as with the right button.
+#[track_caller]
+$visible fn context_menu(&self, menu: $crate::Menu) -> $name { self.0.host().context_menu(menu); *self }
+
+/// Destroys the Menu that `context_menu` has set.
+#[track_caller]
+$visible fn remove_context_menu(&self) -> $name { self.0.host().remove_context_menu(); *self }
+
+/// Takes it out of its parent. It keeps its state and can be a child again.
+#[track_caller]
+$visible fn detach(&self) { self.0.host().detach(); }
+
+/// Destroys it, and frees the widget.
+#[track_caller]
+$visible fn destroy(&self) { self.0.host().destroy(); }
+
+/// The node in the core, for tools and tests that work below this API.
+$visible fn node_id(&self) -> Option<$crate::untyped::NodeId> { self.0.host().node_id() }
+}
+
+impl $crate::Child for $name {
+fn node(&self) -> &$crate::extension::Node { $crate::Child::node(&self.0) }
+}
+};
 }

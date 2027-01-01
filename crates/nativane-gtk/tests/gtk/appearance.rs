@@ -6,7 +6,7 @@ use std::rc::Rc;
 
 use gtk4::prelude::*;
 use gtk4::{gdk, glib};
-use nativane_core::{Action, CaptureError, EventKind, NodeId, PropertyId, WidgetKind};
+use nativane_core::{Action, CaptureError, EventKind, NodeId, PropertyId, TextStyle, WidgetKind};
 
 use crate::support::{Ui, gtk_test, px, text, wait_until};
 
@@ -101,6 +101,22 @@ pub(crate) fn has_state(
     }
 }
 
+/// Whether a widget tells this level of a heading.
+fn has_level(widget: &gtk4::Label, level: i32) -> bool {
+    use glib::translate::ToGlibPtr;
+    let accessible = widget.upcast_ref::<gtk4::Accessible>().to_glib_none();
+    // SAFETY: the widget lives as long as the call, and the property takes an integer. What
+    // comes back is null or a text that belongs to the caller.
+    #[allow(unsafe_code)]
+    unsafe {
+        let property = gtk4::ffi::GTK_ACCESSIBLE_PROPERTY_LEVEL;
+        let actual = gtk4::ffi::gtk_test_accessible_check_property(accessible.0, property, level);
+        let is_equal = actual.is_null();
+        glib::ffi::g_free(actual.cast());
+        is_equal
+    }
+}
+
 #[test]
 fn labels_and_descriptions_reach_the_accessibility_api() {
     use gtk4::AccessibleProperty::{Description, Label};
@@ -167,6 +183,98 @@ fn a_label_of_the_application_wins_over_the_text_of_a_button() {
         ui.set(button, PropertyId::AccessibleLabel, "");
         ui.settle();
         assert!(labelled());
+    });
+}
+
+/// The widget that a screen reader comes to for a control: the one that has the focus, or
+/// the control itself.
+fn told(ui: &Ui, node: NodeId) -> gtk4::Widget {
+    let widget: gtk4::Widget = ui.widget(node);
+    let mut waiting = vec![widget.clone()];
+    while let Some(inside) = waiting.pop() {
+        if inside.is::<gtk4::Text>() || inside.is::<gtk4::TextView>() || inside.is::<gtk4::Switch>()
+        {
+            return inside;
+        }
+        waiting.extend(std::iter::successors(
+            inside.first_child(),
+            WidgetExt::next_sibling,
+        ));
+    }
+    widget
+}
+
+#[test]
+fn a_label_names_the_control_beside_it() {
+    use gtk4::AccessibleProperty::Label;
+    use gtk4::AccessibleRelation::LabelledBy;
+    gtk_test(|| {
+        let ui = Ui::new();
+        let window = ui.window(400.0, 600.0);
+        let column = ui.add(window, WidgetKind::Column, &[]);
+        let pairs = [
+            WidgetKind::TextInput,
+            WidgetKind::TextArea,
+            WidgetKind::Slider,
+            WidgetKind::Toggle,
+            WidgetKind::Checkbox,
+            WidgetKind::Button,
+            WidgetKind::Row,
+        ]
+        .map(|kind| {
+            let label = ui.add(
+                column,
+                WidgetKind::Label,
+                &[(PropertyId::Text, text("City"))],
+            );
+            let has_text = kind.has_property(PropertyId::Text);
+            let own = (PropertyId::Text, text("own"));
+            let node = ui.add(
+                column,
+                kind,
+                if has_text {
+                    std::slice::from_ref(&own)
+                } else {
+                    &[]
+                },
+            );
+            ui.set(label, PropertyId::Names, node);
+            (kind, label, node)
+        });
+        ui.settle();
+        let is = |node, name| {
+            let told = told(&ui, node);
+            (has(&told, Label, name), is_related(&told, LabelledBy))
+        };
+        for (kind, label, node) in pairs {
+            assert_eq!(is(node, c"City"), (true, true), "{kind:?}");
+            ui.set(label, PropertyId::Text, "Town");
+            // Its role changes, for which it leaves its place.
+            ui.set(label, PropertyId::Style, TextStyle::Heading);
+            ui.settle();
+            assert_eq!(is(node, c"Town"), (true, true), "{kind:?}");
+            ui.set(node, PropertyId::AccessibleLabel, "Mine");
+            ui.settle();
+            assert_eq!(is(node, c"Mine"), (true, false), "{kind:?}");
+            ui.set(node, PropertyId::AccessibleLabel, "");
+            ui.settle();
+            assert_eq!(is(node, c"Town"), (true, true), "{kind:?}");
+            // A Label that says nothing gives no name, and a control with a text of its own
+            // is named by that again.
+            let has_text = kind.has_property(PropertyId::Text);
+            ui.set(label, PropertyId::Text, "");
+            ui.settle();
+            assert_eq!(is(node, c"Town"), (false, has_text), "{kind:?}");
+            if matches!(kind, WidgetKind::Button | WidgetKind::Checkbox) {
+                assert!(is_named_by(&ui.widget(node), c"own"), "{kind:?}");
+            }
+            ui.set(label, PropertyId::Text, "Town");
+            ui.settle();
+            assert_eq!(is(node, c"Town"), (true, true), "{kind:?}");
+            ui.app.destroy(label).unwrap();
+            ui.settle();
+            assert_eq!(is(node, c"Town"), (false, has_text), "{kind:?}");
+        }
     });
 }
 
@@ -422,4 +530,50 @@ fn the_mark_is_not_in_the_placeholder_of_a_text_input() {
             }
         },
     );
+}
+
+/// Changes the style of a Label that a screen reader may have seen already, in each place
+/// that a Label can have.
+#[test]
+fn a_heading_has_the_look_and_the_role_of_one_and_keeps_its_place_when_that_changes() {
+    use gtk4::AccessibleRole::{Heading, Label};
+    gtk_test(|| {
+        let ui = Ui::new();
+        let window = ui.window(400.0, 300.0);
+        let column = ui.add(window, WidgetKind::Column, &[]);
+        let labels = ["Sound", "Volume", "Balance"].map(|name| {
+            let set = [(PropertyId::Text, text(name))];
+            ui.add(column, WidgetKind::Label, &set)
+        });
+        ui.set(labels[0], PropertyId::Style, TextStyle::Heading);
+        ui.settle();
+        let widgets = labels.map(|label| ui.widget::<gtk4::Label>(label));
+        let role = |place: usize| widgets[place].accessible_role();
+        let level = |place: usize, level| has_level(&widgets[place], level);
+        let height = |place: usize| ui.core_place(labels[place])[3];
+        assert_eq!([role(0), role(1)], [Heading, Label]);
+        assert!(widgets[0].has_css_class("heading") && level(0, 2));
+        let body = height(1);
+
+        for (place, _) in labels.iter().enumerate() {
+            ui.set(labels[place], PropertyId::Style, TextStyle::Title);
+            ui.settle();
+            assert!(role(place) == Heading && level(place, 1), "{place}");
+            assert!(widgets[place].has_css_class("title-2"), "{place}");
+            assert!(!widgets[place].has_css_class("heading"), "{place}");
+            assert!(height(place) > body + 2.0, "{place}: {}", height(place));
+            assert!(has(
+                &widgets[place],
+                gtk4::AccessibleProperty::Label,
+                [c"Sound", c"Volume", c"Balance"][place]
+            ));
+            ui.assert_placed(window, &labels);
+        }
+        ui.set(labels[1], PropertyId::Style, TextStyle::Body);
+        ui.settle();
+        assert_eq!([role(0), role(1), role(2)], [Heading, Label, Heading]);
+        assert!(!widgets[1].has_css_class("title-2") && height(1) == body);
+        ui.assert_placed(window, &labels);
+        assert!(widgets.iter().all(|widget| widget.is_mapped()));
+    });
 }

@@ -15,5 +15,9 @@ const { title, body } = document(file);
 <Page title={`${language.name} API reference: every control and method`}
   description={`The whole API of Nativane for ${language.name} on one page: how to depend on it, a whole application, and every control, property, event and method.`} indexed={false}>
   <h1>{title}</h1>
+  <p>
+    See also <a href="/docs/guides/embedding/">Nativane in an app that you have</a>,{' '}
+    <a href="/docs/canvas/">the canvas</a> and <a href="/docs/extensions/">extensions</a>.
+  </p>
   <Markdown text={body} from={file} />
 </Page>

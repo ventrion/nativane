@@ -68,12 +68,14 @@ impl From<UsageError> for Failure {
             | UsageError::NotFocusable(_)
             | UsageError::NoContextMenu(_)
             | UsageError::NotAMenu(_)
+            | UsageError::WrongNode { .. }
             | UsageError::NotAHost(_)
             | UsageError::TakesNoRecords(_)
             | UsageError::NotASource(_)
             | UsageError::SignalOfRow(_) => status::KIND,
             UsageError::InvalidValue(_)
             | UsageError::InvalidContent(_)
+            | UsageError::NotEmbeddable(_)
             | UsageError::NoSuchRecord { .. }
             // Of the binding for Rust, which has the records.
             | UsageError::EqualKeys(_)
@@ -87,6 +89,7 @@ impl From<UsageError> for Failure {
             | UsageError::IndexOutOfRange { .. }
             | UsageError::HasParent
             | UsageError::MenuInUse
+            | UsageError::AlreadyNamed(_)
             | UsageError::AlwaysRoot(_)
             | UsageError::NeverRoot(_)
             | UsageError::NeedsOwner(_)
@@ -100,7 +103,14 @@ impl From<UsageError> for Failure {
             | UsageError::TooManyEffects
             | UsageError::TooManyRecords(_)
             | UsageError::TooManyRows { .. } => status::LIMIT,
-            UsageError::Recomputing | UsageError::SourceInRow => status::STATE,
+            UsageError::Recomputing
+            | UsageError::SourceInRow
+            // Of the binding for Rust, which knows what is read.
+            | UsageError::UnnamedInput(_)
+            | UsageError::UnnamedRecords
+            | UsageError::KeptSorted => status::STATE,
+            // Of the binding for Rust; the others have the status of the extension.
+            UsageError::Extension(_) => status::PLATFORM,
             UsageError::OtherApplication => status::OTHER_APPLICATION,
             UsageError::ApplicationGone => status::ENDED,
         };

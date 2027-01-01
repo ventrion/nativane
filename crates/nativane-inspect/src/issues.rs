@@ -17,6 +17,9 @@ const TOLERANCE: f64 = 1.0;
 /// What is less wide or high than this cannot be seen or hit.
 const SMALLEST: f64 = 1.0;
 
+/// The most things that are wrong with the parts of a host that a message names.
+const MAX_WRONG_PARTS: usize = 5;
+
 pub(crate) fn find(snapshot: &mut Snapshot) {
     let mut found: Vec<(usize, Issue)> = Vec::new();
     for (index, entry) in snapshot.entries.iter().enumerate() {
@@ -26,6 +29,19 @@ pub(crate) fn find(snapshot: &mut Snapshot) {
             overflows(snapshot, index, &mut found);
         } else if has_no_frame(entry) {
             found.extend(name(entry).map(|issue| (index, issue)));
+        }
+    }
+    for (index, entry) in snapshot.entries.iter().enumerate() {
+        let wrong = &entry.parts.wrong;
+        if !wrong.is_empty() {
+            let first = wrong[..wrong.len().min(MAX_WRONG_PARTS)].join(", ");
+            let more = match wrong.len() {
+                count if count > MAX_WRONG_PARTS => format!(", ... ({count} in all)"),
+                _ => String::new(),
+            };
+            let message =
+                format!("What the application tells of the parts is wrong: {first}{more}.");
+            found.push((index, issue(Defect::WrongParts, message)));
         }
     }
     shortcuts(snapshot, &mut found);
@@ -236,16 +252,26 @@ fn name(entry: &Entry) -> Option<Issue> {
             || entry.kind == WidgetKind::Tab
             || is_of_menu(entry.kind) && !has_role)
         && is_blank(PropertyId::Text)
-        && is_blank(PropertyId::AccessibleLabel);
+        && is_blank(PropertyId::AccessibleLabel)
+        && entry
+            .name
+            .as_ref()
+            .is_none_or(|name| name.trim().is_empty());
     let advice = match entry.kind {
-        WidgetKind::TextInput => "set accessible_label, as a placeholder is not a name",
-        WidgetKind::Select => "set accessible_label, as the chosen option is not a name",
-        WidgetKind::RadioGroup => "set accessible_label, as its options are not its name",
+        WidgetKind::TextInput => {
+            "set names at the Label beside it, or accessible_label, as a placeholder is not a name"
+        }
+        WidgetKind::Select => {
+            "set names at the Label beside it, or accessible_label, as the chosen option is not a name"
+        }
+        WidgetKind::RadioGroup => {
+            "set names at the Label beside it, or accessible_label, as its options are not its name"
+        }
         WidgetKind::TextArea
         | WidgetKind::Slider
         | WidgetKind::ProgressBar
         | WidgetKind::Table
-        | WidgetKind::List => "set accessible_label",
+        | WidgetKind::List => "set names at the Label beside it, or accessible_label",
         _ => "set text or accessible_label",
     };
     is_nameless.then(|| {

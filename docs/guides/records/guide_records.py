@@ -1,9 +1,8 @@
 """The program of the guide "Many records": the stock of a warehouse."""
 
-from collections.abc import Callable
 from dataclasses import dataclass, replace
 
-from nativane import Align, App, Records, SortOrder, State, TableColumn, TextAlign, Ui
+from nativane import Align, App, State, TextAlign, Ui
 
 
 # snippet: record
@@ -47,8 +46,8 @@ def build(ui: Ui) -> None:
     # end: table
 
     # snippet: sort
-    sort_by(items, by_name, by_count, lambda item: item.name)
-    sort_by(items, by_count, by_name, lambda item: item.count)
+    items.keep_sorted(by_name, key=lambda item: item.name)
+    items.keep_sorted(by_count, key=lambda item: item.count)
     # end: sort
 
     # snippet: selection
@@ -103,26 +102,6 @@ def build(ui: Ui) -> None:
         .child(ui.label().id("ends").text(ends))
     )
     # end: window
-
-
-# snippet: sort-by
-def sort_by(
-    items: Records[Item],
-    column: TableColumn,
-    other: TableColumn,
-    order: Callable[[Item], str | int],
-) -> None:
-    """A click on the header of `column` sorts the records and moves the arrow."""
-
-    def sort() -> None:
-        items.sort(key=order)
-        column.sort(SortOrder.ASCENDING)
-        other.sort(SortOrder.NONE)
-
-    column.on_click(sort)
-
-
-# end: sort-by
 
 
 if __name__ == "__main__":

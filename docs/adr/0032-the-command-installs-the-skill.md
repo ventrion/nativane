@@ -16,7 +16,7 @@
 
 **No MCP tool.** `nativane mcp` looks at a running application and operates it. Installing writes into a project that the server does not know, as its present folder is whatever the agent's host chose, and an agent that writes an application has a shell, or a user who can run one command.
 
-**Claude Code from the repository.** `.claude-plugin/marketplace.json` lists one plugin, whose folder is `skills/nativane/`, without a version, so that each commit is an update. Tried with `claude plugin validate`, and by adding the checkout as a marketplace and installing from it, with Claude Code 2.1.358. Adding it from GitHub works only once the file is on the default branch and has not been tried.
+**Claude Code from the repository.** `.claude-plugin/marketplace.json` lists one plugin, whose folder is `skills/nativane/`, without a version, so that each commit is an update. Tried with Claude Code 2.1.358, from the checkout and from GitHub: `claude plugin marketplace add ventrion/nativane` and `claude plugin install nativane@nativane`.
 
 ## Which agents read `.agents/skills` of a project
 

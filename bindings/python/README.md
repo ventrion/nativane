@@ -79,7 +79,7 @@ The library is looked for in this order: the file that `NATIVANE_LIBRARY` names,
 - `App.run` works on the main thread only, as AppKit does, and raises a `RunError` on another.
 - Ctrl-C in the terminal ends the application as on Linux, also while a menu is open.
 - In the Dock and the menu bar the application has the name of the interpreter, such as "Python". Command and Q asks every window to close, as the user does with its button; `run` then returns.
-- A view that is no object of PyObjC is given by its address in a `ctypes.c_void_p`. A wrong address ends the program.
+- A view that is no object of PyObjC is given by its address in a `ctypes.c_void_p`, and so is a widget on Linux that is none of PyGObject. A wrong address ends the program.
 - `NATIVANE_BACKGROUND=1` keeps the windows behind those of others and gives the application a clipboard of its own, so that it neither reads nor changes that of the user, for tests.
 
 ## Examples

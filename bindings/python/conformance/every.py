@@ -5,7 +5,7 @@ for each value of an enum."""
 
 from log import Log
 
-from nativane import Align, AlignSelf, ImageFit, Insets, Justify, Length, MenuRole, ScrollAxis, SortOrder, TextAlign, Ui
+from nativane import Align, AlignSelf, ImageFit, Insets, Justify, Length, MenuRole, Part, Rect, ScrollAxis, SortOrder, TextAlign, TextStyle, Ui
 
 
 def every(ui: Ui) -> None:
@@ -111,6 +111,11 @@ def every(ui: Ui) -> None:
         )
         .child(everything)
     )
+    referred = (
+        ui.column()
+        .id("referred")
+    )
+    everything.child(referred)
     everything.child(
         ui.column()
         .id("column")
@@ -248,6 +253,8 @@ def every(ui: Ui) -> None:
         .column_span(23)
         .text("text of Label é🙂")
         .wrap(False)
+        .style(TextStyle.HEADING)
+        .names(referred)
     )
     everything.child(
         ui.button()
@@ -368,10 +375,10 @@ def every(ui: Ui) -> None:
         .shrink(14)
         .align_self(AlignSelf.START)
         .column_span(23)
-        .value(32)
-        .minimum(33)
-        .maximum(34)
-        .step(35)
+        .value(36)
+        .minimum(37)
+        .maximum(38)
+        .step(39)
         .on_change(
             lambda value: log.event_with("slider", "change", value)
         )
@@ -391,8 +398,8 @@ def every(ui: Ui) -> None:
         .shrink(14)
         .align_self(AlignSelf.START)
         .column_span(23)
-        .value(32)
-        .maximum(34)
+        .value(36)
+        .maximum(38)
         .indeterminate(True)
     )
     everything.child(
@@ -560,7 +567,7 @@ def every(ui: Ui) -> None:
         .shrink(14)
         .align_self(AlignSelf.START)
         .column_span(23)
-        .row_height(140)
+        .row_height(144)
         .records(
             ui.records(["a", "b"], str), lambda key: ui.label().text(key)
         )
@@ -580,6 +587,15 @@ def every(ui: Ui) -> None:
         .shrink(14)
         .align_self(AlignSelf.START)
         .column_span(23)
+        .value("value of NativeHost é🙂")
+        .kind_name("kind_name of NativeHost é🙂")
+        .on_set_value(
+            lambda value: log.event_with("native_host", "set_value", value)
+        )
+        .on_click_part(
+            lambda value: log.event_with("native_host", "click_part", value)
+        )
+        .parts(lambda: [Part("part é🙂", "text", Rect(1, 2, 3, 4))])
     )
     (
         ui.window()
@@ -875,6 +891,22 @@ def every(ui: Ui) -> None:
         ui.scroll_view()
         .id("axis_horizontal")
         .axis(ScrollAxis.HORIZONTAL)
+    )
+    everything.child(
+        ui.label()
+        .id("style_body")
+        .style(TextStyle.HEADING)
+        .style(TextStyle.BODY)
+    )
+    everything.child(
+        ui.label()
+        .id("style_heading")
+        .style(TextStyle.HEADING)
+    )
+    everything.child(
+        ui.label()
+        .id("style_title")
+        .style(TextStyle.TITLE)
     )
     everything.child(
         ui.image()

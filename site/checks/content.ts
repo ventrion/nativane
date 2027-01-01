@@ -130,6 +130,10 @@ for (const file of repo.files('docs/guides', '.md').filter((f) => !f.endsWith('R
   }
 }
 
+// ---- beyond the controls ----
+page('/docs/canvas/', 'docs/canvas.md');
+page('/docs/extensions/', 'docs/extensions.md');
+
 // ---- reference: the same entries as that of the skill ----
 page('/docs/reference/', 'site/src/pages/docs/reference/index.astro');
 for (const language of languages) {

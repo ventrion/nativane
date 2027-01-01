@@ -6,6 +6,7 @@ import (
 	"reflect"
 	"runtime"
 	"strings"
+	"sync"
 )
 
 // An Error is a wrong call, or a function of the application that has panicked.
@@ -91,7 +92,7 @@ type call struct {
 }
 
 // place is the top of the stack of a call. It is looked at only for an error.
-type place [6]uintptr
+type place [8]uintptr
 
 // here is the place of the call that is under way.
 func here() (at place) {
@@ -112,8 +113,17 @@ func isOwn(function string) bool {
 			return true
 		}
 	}
-	return false
+	isOfBinding := false
+	bindings.Range(func(start, _ any) bool {
+		isOfBinding = strings.HasPrefix(function, start.(string))
+		return !isOfBinding
+	})
+	return isOfBinding
 }
+
+// bindings has how the names of the functions of each binding of an extension begin,
+// which [NewExtension] adds. Every goroutine may make an application.
+var bindings sync.Map
 
 // position is that of the first function that is not of the binding. There is
 // none if the application has given a method as a handler or to a go statement.

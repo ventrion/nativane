@@ -1,5 +1,5 @@
-click Button Checkbox Toggle TableColumn MenuItem Message
-set-value OpenDialog SaveDialog Tabs TextInput TextArea Slider Select RadioGroup Table
+click Button Checkbox Toggle TableColumn MenuItem Message NativeHost
+set-value OpenDialog SaveDialog Tabs TextInput TextArea Slider Select RadioGroup Table NativeHost
 toggle Checkbox Toggle
 submit TextInput Table
 focus Tabs Button TextInput TextArea Checkbox Toggle Slider Select RadioGroup Table List NativeHost

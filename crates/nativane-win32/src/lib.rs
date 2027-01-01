@@ -18,7 +18,8 @@ nativane_win32::run(|app| {
 # Ok::<(), nativane_win32::RunError>(())
 ```
 
-[`application`] is for a program with a message loop of its own.
+[`start`] is for a program with windows and a message loop of its own, and [`widget`]
+gives it the window that it puts into one of them.
 
 # Behaviour
 
@@ -52,7 +53,9 @@ nativane_win32::run(|app| {
 | NativeHost | a window around the one given to [`attach`]; empty it has the size zero |
 
 The controls have the current look, version 6 of the Common Controls, without a
-manifest of the application. The user's font, dark mode and contrast themes are
+manifest of the application. So have those that an application or the library of an
+extension makes itself: on the thread of an [`application`] from then on, and within a
+program with a loop of its own while the interface is built by [`start`] and in turns. The user's font, dark mode and contrast themes are
 followed, also while the application runs. ADR 0017 has the reasons.
 
 Each window has the scale of its monitor. The edges of a frame are rounded to
@@ -113,6 +116,7 @@ mod clicks;
 mod context_menu;
 mod controls;
 mod dialog;
+mod embedded;
 mod event_loop;
 mod files;
 mod host;
@@ -130,11 +134,16 @@ mod table;
 mod tabs;
 mod window;
 
+use std::cell::RefCell;
+use std::collections::HashMap;
+
 use ::windows::Win32::Foundation::HWND;
 use ::windows::Win32::UI::WindowsAndMessaging::WINDOW_STYLE;
-use nativane_core::{Application, BackendError, NodeId, TurnError, UsageError};
+use nativane_core::{Application, BackendError, InputSink, NodeId, TurnError, UsageError};
 
 pub use backend::{Win32, Win32Backend};
+pub use embedded::Sizes;
+pub use sys::SIZE_CHANGED;
 /// The crate with the types of Windows, such as that of [`Win32::handle`].
 pub use windows;
 
@@ -158,18 +167,22 @@ pub enum RunError {
 /// thread, which can be any. Turns run while the thread handles its messages:
 /// [`run_application`] does that until the application is finished.
 ///
-/// A program with a loop of its own has to get and dispatch the messages of the
-/// thread. Turns then run at a slower pace, after everything else that waits, and
-/// Tab does nothing, nor does Enter on a Button.
+/// A program with a loop of its own calls [`start`] instead.
 ///
 /// From now on the windows of this thread have the scale of their monitor
 /// (awareness "per monitor", version 2), also those of others. It stays so.
 ///
 /// The windows of an application go when it is dropped.
 pub fn application() -> Result<(Application, Win32), BackendError> {
+    application_with(Win32Backend::new)
+}
+
+fn application_with(
+    make: impl FnOnce(InputSink) -> Result<Win32Backend, BackendError>,
+) -> Result<(Application, Win32), BackendError> {
     let mut handle = None;
     let app = Application::new(|sink| {
-        let backend = Win32Backend::new(sink)?;
+        let backend = make(sink)?;
         handle = Some(backend.handle());
         Ok(backend)
     })?;
@@ -272,6 +285,219 @@ pub fn control(
         let scale = scale::Scale::of(dpi);
         (scale.up(width), scale.up(height))
     })
+}
+
+/// The window of an embedded Window: a program puts it into a window of its own with
+/// `SetParent`, and gives it its place, best whenever that gets `WM_SIZE`. The Window is
+/// shown there instead of in one that the backend makes. Every call returns the same one.
+///
+/// Call it before the turn that shows the Window, best while the interface is built. What
+/// comes back is a visible child window in no other window yet, with `HWND_MESSAGE` for its
+/// parent. After [`start`] it has the natural size of its content.
+///
+/// It belongs to the program and ends with the window around it, or with `DestroyWindow`.
+/// Then the Window closes, with `closed` and without `close_requested`. When the Window goes
+/// first the window stays, empty, and the program destroys it.
+///
+/// - **Size:** Windows does not ask a window what size it needs, so the program does:
+///   [`sizes`] says it. When the answer has changed, the window around gets a `WM_NOTIFY`
+///   with the code [`SIZE_CHANGED`].
+/// - **Scale:** Windows lets a window into another one only if both were made with the same
+///   awareness of the scale. This one has that of the thread as [`start`] was called.
+/// - **Keys:** Enter and the arrows stay in the tree while the focus is in it. Escape and
+///   shortcuts go on to the program. Tab does what the loop does with it: with
+///   `IsDialogMessage` for the window around, it goes into the tree and out again, and
+///   without it goes around in the tree. What lies between the two windows needs
+///   `WS_EX_CONTROLPARENT`.
+/// - **Look:** the background is the one colour that the window around has at the corner of
+///   this one, when it is asked to erase its background. Where that is dark, the application
+///   is dark.
+/// - **Dialogs** over the Window are over the window around it, and disable that.
+///
+/// ```no_run
+/// use nativane_core::{PropertyId, WidgetKind};
+/// use nativane_win32::windows::Win32::Foundation::HWND;
+/// use nativane_win32::windows::Win32::UI::WindowsAndMessaging::SetParent;
+///
+/// # fn example(page: HWND) -> Result<(), nativane_win32::RunError> {
+/// let running = nativane_win32::start(|app| {
+///     let window = app.create(WidgetKind::Window)?;
+///     let label = app.create(WidgetKind::Label)?;
+///     app.set(label, PropertyId::Text, "Hello")?;
+///     app.append(window, label)?;
+///     let widget = nativane_win32::widget(app, window)?;
+///     unsafe { SetParent(widget, Some(page)) }?;
+///     Ok(())
+/// })?;
+/// // Before the program ends without destroying its window:
+/// running.quit();
+/// # Ok(())
+/// # }
+/// ```
+///
+/// # Errors
+///
+/// The node is no Window, the Window is shown in a window of its own already, its window is
+/// gone, Windows cannot make one, or the application has another backend. Nothing changes
+/// then.
+pub fn widget(app: &Application, window: NodeId) -> Result<HWND, UsageError> {
+    embedded::widget(app, window)
+}
+
+/// What size the content of an embedded Window needs, whose window is that of [`widget`]. The
+/// heights are for a window that is so many physical pixels wide, or else for the natural
+/// width. All are 0 once the Window is closed, while it is not `visible`, and for any other
+/// window.
+///
+/// After a change of the content the window around gets a `WM_NOTIFY` with the code
+/// [`SIZE_CHANGED`], from which it may ask again and give the window another size.
+pub fn sizes(widget: HWND, width: Option<i32>) -> Sizes {
+    embedded::sizes(widget, width)
+}
+
+thread_local! {
+    /// What [`start`] has started. This is what keeps it.
+    static STARTED: RefCell<HashMap<u64, Started>> = RefCell::default();
+}
+
+/// An application that runs in the loop of a program.
+struct Started {
+    /// Before the application, which they may still use.
+    at_end: Vec<Box<dyn FnOnce()>>,
+    /// Drops the application. Until the end.
+    end: Option<Box<dyn FnOnce()>>,
+    win32: Win32,
+}
+
+impl Started {
+    fn end(mut self) {
+        let at_end = std::mem::take(&mut self.at_end);
+        at_end.into_iter().for_each(|work| work());
+        if let Some(end) = self.end.take() {
+            end();
+        }
+    }
+}
+
+/// The thread ends, or the process, and the application still runs. Windows takes its windows
+/// back itself. Nothing may be waited for, as the other threads may have been ended already.
+impl Drop for Started {
+    fn drop(&mut self) {
+        if let Some(end) = self.end.take() {
+            self.win32.let_go();
+            std::mem::forget((end, std::mem::take(&mut self.at_end)));
+        }
+    }
+}
+
+/// Builds an application within a program that has windows and a message loop of its own on
+/// this thread, and returns after the first turn. The application goes on until its last
+/// Window has closed or [`quit`](Running::quit) ends it, whether the handle is kept or not.
+/// The program around it goes on after that.
+///
+/// Any loop will do that gets and dispatches the messages of the whole thread. A loop of
+/// Windows does as well, such as that of `DialogBox` or a message box. Turns run when nothing
+/// else waits. A hook of the thread (`WH_GETMESSAGE`) finds the keys for the application, so
+/// Dialogs over an embedded Window need nothing from the loop.
+///
+/// The windows of the application have the awareness of the scale that the thread has now.
+///
+/// A panic of a handler ends the process, as no code of the application is around it.
+pub fn start(
+    build: impl FnOnce(&Application) -> Result<(), Box<dyn std::error::Error + Send + Sync>>,
+) -> Result<Running, RunError> {
+    let (app, win32) = application_within()?;
+    win32.with_styles(|| build(&app)).map_err(RunError::Build)?;
+    Ok(start_application(&win32, move || drop(app)))
+}
+
+/// Makes an application like [`application`] for [`start_application`]: the thread keeps its
+/// awareness of the scale, and the loop is that of the program.
+pub fn application_within() -> Result<(Application, Win32), BackendError> {
+    let (app, win32) = application_with(Win32Backend::within)?;
+    win32.be_guest()?;
+    Ok((app, win32))
+}
+
+/// What [`start`] does for an application that [`application_within`] has made and that has
+/// its user interface already. `end` drops the application, and is called when that is
+/// finished, which may be before this returns. The caller keeps it until then.
+pub fn start_application(win32: &Win32, end: impl FnOnce() + 'static) -> Running {
+    let started = Started {
+        at_end: Vec::new(),
+        end: Some(Box::new(end)),
+        win32: win32.clone(),
+    };
+    let id = win32.after_turns(|id, is_over| {
+        if is_over {
+            end_started(id);
+        }
+    });
+    if let Some(id) = id {
+        STARTED.with_borrow_mut(|all| all.insert(id, started));
+    }
+    // So the program can ask what size it needs.
+    win32.run_turn_now();
+    // Its last Window may have closed before this call, in a turn of a loop of the program.
+    if let Some(id) = id.filter(|_| win32.has_ended()) {
+        end_started(id);
+    }
+    let win32 = win32.clone();
+    Running { win32, id }
+}
+
+/// Ends what was started, if that has not happened yet.
+fn end_started(id: u64) {
+    // No borrow is held while anything of the application runs.
+    let started = STARTED.try_with(|all| all.borrow_mut().remove(&id));
+    if let Some(started) = started.ok().flatten() {
+        started.end();
+    }
+}
+
+/// An application that [`start`] has started. Clones refer to the same one.
+#[derive(Clone)]
+pub struct Running {
+    win32: Win32,
+    id: Option<u64>,
+}
+
+impl Running {
+    /// The side of Windows of it, for the errors of its turns.
+    pub fn win32(&self) -> &Win32 {
+        &self.win32
+    }
+
+    /// Whether it has not ended yet.
+    pub fn is_running(&self) -> bool {
+        let has = |id| STARTED.try_with(|all| all.borrow().contains_key(&id));
+        self.id.is_some_and(|id| has(id).unwrap_or(false))
+    }
+
+    /// Calls `work` when the application ends, after the handlers of `closed`. Of one that
+    /// has ended already it is dropped.
+    pub fn at_end(&self, work: impl FnOnce() + 'static) {
+        // Fails only while the thread ends, and `work` is dropped, as after the end.
+        let _ = STARTED.try_with(|all| {
+            let mut all = all.borrow_mut();
+            if let Some(started) = self.id.and_then(|id| all.get_mut(&id)) {
+                started.at_end.push(Box::new(work));
+            }
+        });
+    }
+
+    /// Ends the application as [`Application::quit`] does, and at once: the handlers of
+    /// `closed` have run when this returns. Within a turn, as in a handler, they run after
+    /// that. Does nothing the second time.
+    pub fn quit(&self) {
+        self.win32.quit_now();
+    }
+
+    /// Ends the application without another turn, so no handler of `closed` runs. Not within
+    /// a turn.
+    pub fn abandon(&self) {
+        self.id.into_iter().for_each(end_started);
+    }
 }
 
 /// Runs an application: `build` creates the user interface, and the call returns

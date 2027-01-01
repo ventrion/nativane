@@ -416,6 +416,25 @@ pub enum Op {
         /// Its Menu.
         menu: Option<NodeId>,
     },
+    /// The `names` of this Label is the node, or that of none is any more: `None` always
+    /// comes before another Label, and before the `Destroy` of the node or of the Label.
+    /// The same Label comes again when `gives_name` changes. The Label can be anywhere,
+    /// also hidden, in no window or in another one.
+    ///
+    /// The name itself comes as the `accessible_label` of the node, and again each time it
+    /// changes, so a backend may ignore this. It is for a platform that also knows which
+    /// text belongs to which control.
+    SetNamedBy {
+        /// The node.
+        node: NodeId,
+        /// The Label.
+        label: Option<NodeId>,
+        /// Whether the name comes from the Label. If not, the node has an
+        /// `accessible_label` of its own, or the Label says nothing: then assistive
+        /// technology must not be sent to the Label, but a click on it means the node as
+        /// before. False without a Label.
+        gives_name: bool,
+    },
     /// Move and size the control. Only with [`LayoutMode::Core`], and always
     /// in a batch of its own, with `SetMinSize`, that follows the changes the
     /// layout is based on.
@@ -561,6 +580,10 @@ pub enum Action {
     /// list of paths, and for a SaveDialog the path that the user is to have chosen: the
     /// core answers these itself, and the backend closes its dialog at the `Destroy`.
     SetValue(Value),
+    /// Click on the [part](crate::Part) of the widget in a NativeHost that has this name.
+    /// The core gives it to the application, and a [`SetValue`](Self::SetValue) for a host
+    /// too. Neither reaches the backend.
+    ClickPart(String),
     /// Change a check mark to the other state.
     Toggle,
     /// Confirm the input, like the Enter key.
@@ -635,9 +658,11 @@ impl Action {
                         | WidgetKind::Slider
                         | WidgetKind::Table
                         | WidgetKind::Tabs
+                        | WidgetKind::NativeHost
                 ) || kind.has_options()
                     || kind.is_file_dialog()
             }
+            Action::ClickPart(_) => kind == WidgetKind::NativeHost,
             Action::Submit => matches!(kind, WidgetKind::TextInput | WidgetKind::Table),
             Action::Focus => kind.is_focusable(),
             Action::ScrollTo => kind.is_item(),
@@ -661,6 +686,7 @@ impl Action {
                 WidgetKind::Table if matches!(value, Value::String(_)) => return Ok(()),
                 WidgetKind::Table => PropertyId::Selection,
                 WidgetKind::Slider => PropertyId::Number,
+                WidgetKind::NativeHost => PropertyId::HostedValue,
                 _ => PropertyId::Value,
             };
             let checked = property.check(value);
@@ -747,7 +773,11 @@ mod site {
         let actions: [(&str, Vec<Action>); 8] = [
             (
                 "click",
-                vec![Action::Click, Action::Answer(Answer::Confirm)],
+                vec![
+                    Action::Click,
+                    Action::Answer(Answer::Confirm),
+                    Action::ClickPart(String::new()),
+                ],
             ),
             ("set-value", vec![Action::SetValue(Value::Bool(false))]),
             ("toggle", vec![Action::Toggle]),

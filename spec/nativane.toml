@@ -2,8 +2,9 @@
 # enums and capabilities. `cargo xtask gen` turns it into code.
 #
 # Types: bool, f64, string, strings (a list of texts), bytes, length, insets, shortcut (a
-# string that the core checks), or the name of an enum below.
-# Defaults: bytes are always [], none; a length is "auto" or a number >= 0; insets are one number for all
+# string that the core checks), node (another node, which is of one of the `kinds`), or the
+# name of an enum below.
+# Defaults: bytes are always [], none, and a node is "none"; a length is "auto" or a number >= 0; insets are one number for all
 # four sides, or [top, right, bottom, left]; an enum default is a value name.
 # f64 and insets properties may set `min`; all numbers are finite anyway.
 # `distinct = true` marks strings that must all be different, and none empty.
@@ -30,7 +31,7 @@
 # which part.
 [abi]
 major = 0
-minor = 6
+minor = 7
 
 # Which backends do not open context menus yet. It goes like `unfinished` at a kind.
 [context_menu]
@@ -141,6 +142,15 @@ values = [
   { name = "contain", code = 801, doc = "All of it, as large as fits, in the middle." },
   { name = "cover", code = 802, doc = "It fills the frame, and what sticks out of the middle is cut off." },
   { name = "fill", code = 803, doc = "Stretched to the frame, out of its proportions." },
+]
+
+[[enum]]
+name = "TextStyle"
+doc = "What the text of a Label is: how it looks, and what screen readers say of it."
+values = [
+  { name = "body", code = 901, doc = "A text like any other." },
+  { name = "heading", code = 902, doc = "The heading of a section, of level 2." },
+  { name = "title", code = 903, doc = "The title of a page, a heading of level 1." },
 ]
 
 [[property]]
@@ -303,6 +313,39 @@ affects_size = true
 doc = "Whether the text breaks into several lines when it does not fit. A TextArea without it scrolls sideways."
 
 [[property]]
+name = "style"
+type = "TextStyle"
+default = "body"
+affects_size = true
+doc = "Whether the text is a heading, for the eyes and for screen readers."
+
+[[property]]
+name = "names"
+type = "node"
+default = "none"
+kinds = [
+  "Column",
+  "Row",
+  "Grid",
+  "ScrollView",
+  "Tabs",
+  "Button",
+  "TextInput",
+  "TextArea",
+  "Checkbox",
+  "Toggle",
+  "Slider",
+  "ProgressBar",
+  "Image",
+  "Select",
+  "RadioGroup",
+  "Table",
+  "List",
+  "NativeHost",
+]
+doc = "The node that the text of the Label names for assistive technology, as if it were its `accessible_label`, which wins if there is one."
+
+[[property]]
 name = "primary"
 type = "bool"
 default = false
@@ -313,6 +356,19 @@ name = "value"
 type = "string"
 default = ""
 doc = "What the user edits: the content of a text field, the chosen option, empty for none, or the `key` of the page that Tabs show, or its `text` if it has none. In a TextArea each line break is one LF: the core turns CR LF and CR into it. Elsewhere it is one line: the core removes line breaks (CR and LF)."
+
+[[property]]
+name = "hosted_value"
+spelled = "value"
+type = "string"
+default = ""
+doc = "What the widget shows, as a text for an agent, such as \"3\" for a rating. The user does not see it."
+
+[[property]]
+name = "kind_name"
+type = "string"
+default = ""
+doc = "What kind of control the widget is, for an agent, such as \"Rating\". Shown in place of NativeHost."
 
 [[property]]
 name = "placeholder"
@@ -406,7 +462,7 @@ doc = "Height of each row in logical pixels; `auto` is that of the first row tha
 name = "sort"
 type = "SortOrder"
 default = "none"
-doc = "The arrow in the header. The rows are as the records are: the application sorts these."
+doc = "The arrow in the header. The rows are as the records are, which the application sorts, unless the records are kept sorted: then they set this."
 
 [[property]]
 name = "shortcut"
@@ -505,6 +561,14 @@ doc = "The user activated the button, the header of a column or the item of a me
 [[event]]
 name = "change"
 doc = "The user changed the node's value."
+
+[[event]]
+name = "set_value"
+doc = "An agent asks for a value: do what the user does to choose it. Never sent for what the user does."
+
+[[event]]
+name = "click_part"
+doc = "An agent clicks on one of the `parts`: do what a click of the user there does. Never sent for one of the user."
 
 [[event]]
 name = "submit"
@@ -635,7 +699,7 @@ name = "Label"
 doc = "A piece of read-only text."
 children = "none"
 groups = ["common", "control", "item"]
-properties = ["text", "wrap"]
+properties = ["text", "wrap", "style", "names"]
 
 [[kind]]
 name = "Button"
@@ -804,3 +868,8 @@ doc = "Hosts one platform widget supplied by the application."
 children = "none"
 focusable = true
 groups = ["common", "control", "item"]
+properties = ["hosted_value", "kind_name"]
+events = [
+  { name = "set_value", payload = { name = "value", type = "string", doc = "The value that the widget is to have." } },
+  { name = "click_part", payload = { name = "part", type = "string", doc = "The name of the part." } },
+]

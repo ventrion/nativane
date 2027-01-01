@@ -124,6 +124,18 @@ const (
 	ImageFitFill ImageFit = C.NVA_IMAGE_FIT_FILL
 )
 
+// TextStyle is an enum: what the text of a Label is: how it looks, and what screen readers say of it.
+type TextStyle int32
+
+const (
+	// A text like any other.
+	TextStyleBody TextStyle = C.NVA_TEXT_STYLE_BODY
+	// The heading of a section, of level 2.
+	TextStyleHeading TextStyle = C.NVA_TEXT_STYLE_HEADING
+	// The title of a page, a heading of level 1.
+	TextStyleTitle TextStyle = C.NVA_TEXT_STYLE_TITLE
+)
+
 // Window makes a node of the kind [Window]: a top-level window of the application.
 //
 // It is shown when the function that makes it has returned.
@@ -3084,6 +3096,27 @@ func (n Label) Wrap(value bool) Label {
 // another signal is bound.
 func (n Label) BindWrap(value Signal[bool]) Label {
 	bind(n.node, C.nativane_go_bind_fn(C.nva_label_bind_wrap), "Label", "BindWrap", value, passBool)
+	return n
+}
+
+// Style sets a property: whether the text is a heading, for the eyes and for screen readers.
+//
+// Default: [TextStyleBody].
+func (n Label) Style(value TextStyle) Label {
+	n.setEnum(C.nativane_go_enum_fn(C.nva_label_set_style), "Label", "Style", int32(value))
+	return n
+}
+
+// BindStyle has the property of [Label.Style] follow a signal, until that is called or
+// another signal is bound.
+func (n Label) BindStyle(value Signal[TextStyle]) Label {
+	bind(n.node, C.nativane_go_bind_fn(C.nva_label_bind_style), "Label", "BindStyle", value, passEnum)
+	return n
+}
+
+// Names sets a property: the node that the text of the Label names for assistive technology, as if it were its `accessible_label`, which wins if there is one.
+func (n Label) Names(other Child) Label {
+	n.setNode(C.nativane_go_node_value_fn(C.nva_label_set_names), "Label", "Names", other)
 	return n
 }
 
@@ -6880,7 +6913,7 @@ func (n TableColumn) BindTextAlign(value Signal[TextAlign]) TableColumn {
 	return n
 }
 
-// Sort sets a property: the arrow in the header. The rows are as the records are: the application sorts these.
+// Sort sets a property: the arrow in the header. The rows are as the records are, which the application sorts, unless the records are kept sorted: then they set this.
 //
 // Default: [SortOrderNone].
 func (n TableColumn) Sort(value SortOrder) TableColumn {
@@ -8059,6 +8092,52 @@ func (n NativeHost) BindColumnSpan(value Signal[float64]) NativeHost {
 	return n
 }
 
+// Value sets a property: what the widget shows, as a text for an agent, such as "3" for a rating. The user does not see it.
+//
+// Default: "".
+func (n NativeHost) Value(value string) NativeHost {
+	n.setString(C.nativane_go_string_fn(C.nva_native_host_set_value), "NativeHost", "Value", value)
+	return n
+}
+
+// BindValue has the property of [NativeHost.Value] follow a signal, until that is called or
+// another signal is bound.
+func (n NativeHost) BindValue(value Signal[string]) NativeHost {
+	bind(n.node, C.nativane_go_bind_fn(C.nva_native_host_bind_value), "NativeHost", "BindValue", value, passString)
+	return n
+}
+
+// KindName sets a property: what kind of control the widget is, for an agent, such as "Rating". Shown in place of NativeHost.
+//
+// Default: "".
+func (n NativeHost) KindName(value string) NativeHost {
+	n.setString(C.nativane_go_string_fn(C.nva_native_host_set_kind_name), "NativeHost", "KindName", value)
+	return n
+}
+
+// BindKindName has the property of [NativeHost.KindName] follow a signal, until that is called or
+// another signal is bound.
+func (n NativeHost) BindKindName(value Signal[string]) NativeHost {
+	bind(n.node, C.nativane_go_bind_fn(C.nva_native_host_bind_kind_name), "NativeHost", "BindKindName", value, passString)
+	return n
+}
+
+// OnSetValue sets the handler of an event: an agent asks for a value: do what the user does to choose it. Never sent for what the user does. The handler gets value: the value that the widget is to have.
+//
+// It replaces the handler set before.
+func (n NativeHost) OnSetValue(handler func(value string)) NativeHost {
+	n.onStringEvent(C.nativane_go_string_event_fn(C.nva_native_host_on_set_value), "NativeHost", "OnSetValue", handler)
+	return n
+}
+
+// OnClickPart sets the handler of an event: an agent clicks on one of the `parts`: do what a click of the user there does. Never sent for one of the user. The handler gets part: the name of the part.
+//
+// It replaces the handler set before.
+func (n NativeHost) OnClickPart(handler func(part string)) NativeHost {
+	n.onStringEvent(C.nativane_go_string_event_fn(C.nva_native_host_on_click_part), "NativeHost", "OnClickPart", handler)
+	return n
+}
+
 // Focus gives it the keyboard focus, when all changes made so far are shown. The last
 // call before that counts. Without effect if it is not shown or not enabled by then.
 func (n NativeHost) Focus() NativeHost {
@@ -8103,4 +8182,275 @@ func (n NativeHost) Detach() {
 // again is an error.
 func (n NativeHost) Destroy() {
 	n.change(C.nativane_go_node_fn(C.nva_node_destroy), "NativeHost", "Destroy")
+}
+
+// ID sets a property: application-chosen name of the node for tests and agents; empty means none.
+//
+// Default: "".
+func (n Extension[Self]) ID(value string) Self {
+	n.setString(C.nativane_go_string_fn(C.nva_native_host_set_id), n.name(), "ID", value)
+	return n.self()
+}
+
+// BindID has the property of [Extension.ID] follow a signal, until that is called or
+// another signal is bound.
+func (n Extension[Self]) BindID(value Signal[string]) Self {
+	bind(n.node, C.nativane_go_bind_fn(C.nva_native_host_bind_id), n.name(), "BindID", value, passString)
+	return n.self()
+}
+
+// Visible sets a property: whether the node is shown; an invisible node takes no space.
+//
+// Default: true.
+func (n Extension[Self]) Visible(value bool) Self {
+	n.setBool(C.nativane_go_bool_fn(C.nva_native_host_set_visible), n.name(), "Visible", value)
+	return n.self()
+}
+
+// BindVisible has the property of [Extension.Visible] follow a signal, until that is called or
+// another signal is bound.
+func (n Extension[Self]) BindVisible(value Signal[bool]) Self {
+	bind(n.node, C.nativane_go_bind_fn(C.nva_native_host_bind_visible), n.name(), "BindVisible", value, passBool)
+	return n.self()
+}
+
+// AccessibleLabel sets a property: name of the node for assistive technology.
+//
+// Default: "".
+func (n Extension[Self]) AccessibleLabel(value string) Self {
+	n.setString(C.nativane_go_string_fn(C.nva_native_host_set_accessible_label), n.name(), "AccessibleLabel", value)
+	return n.self()
+}
+
+// BindAccessibleLabel has the property of [Extension.AccessibleLabel] follow a signal, until that is called or
+// another signal is bound.
+func (n Extension[Self]) BindAccessibleLabel(value Signal[string]) Self {
+	bind(n.node, C.nativane_go_bind_fn(C.nva_native_host_bind_accessible_label), n.name(), "BindAccessibleLabel", value, passString)
+	return n.self()
+}
+
+// AccessibleDescription sets a property: longer description of the node for assistive technology.
+//
+// Default: "".
+func (n Extension[Self]) AccessibleDescription(value string) Self {
+	n.setString(C.nativane_go_string_fn(C.nva_native_host_set_accessible_description), n.name(), "AccessibleDescription", value)
+	return n.self()
+}
+
+// BindAccessibleDescription has the property of [Extension.AccessibleDescription] follow a signal, until that is called or
+// another signal is bound.
+func (n Extension[Self]) BindAccessibleDescription(value Signal[string]) Self {
+	bind(n.node, C.nativane_go_bind_fn(C.nva_native_host_bind_accessible_description), n.name(), "BindAccessibleDescription", value, passString)
+	return n.self()
+}
+
+// Enabled sets a property: whether the user can operate the node.
+//
+// Default: true.
+func (n Extension[Self]) Enabled(value bool) Self {
+	n.setBool(C.nativane_go_bool_fn(C.nva_native_host_set_enabled), n.name(), "Enabled", value)
+	return n.self()
+}
+
+// BindEnabled has the property of [Extension.Enabled] follow a signal, until that is called or
+// another signal is bound.
+func (n Extension[Self]) BindEnabled(value Signal[bool]) Self {
+	bind(n.node, C.nativane_go_bind_fn(C.nva_native_host_bind_enabled), n.name(), "BindEnabled", value, passBool)
+	return n.self()
+}
+
+// Width sets a property: width in logical pixels; for a Window or Dialog, the initial content width.
+//
+// Default: [Auto].
+func (n Extension[Self]) Width(value Length) Self {
+	n.setNumber(C.nativane_go_number_fn(C.nva_native_host_set_width), n.name(), "Width", float64(value))
+	return n.self()
+}
+
+// BindWidth has the property of [Extension.Width] follow a signal, until that is called or
+// another signal is bound.
+func (n Extension[Self]) BindWidth(value Signal[Length]) Self {
+	bind(n.node, C.nativane_go_bind_fn(C.nva_native_host_bind_width), n.name(), "BindWidth", value, passLength)
+	return n.self()
+}
+
+// Height sets a property: height in logical pixels; for a Window or Dialog, the initial content height.
+//
+// Default: [Auto].
+func (n Extension[Self]) Height(value Length) Self {
+	n.setNumber(C.nativane_go_number_fn(C.nva_native_host_set_height), n.name(), "Height", float64(value))
+	return n.self()
+}
+
+// BindHeight has the property of [Extension.Height] follow a signal, until that is called or
+// another signal is bound.
+func (n Extension[Self]) BindHeight(value Signal[Length]) Self {
+	bind(n.node, C.nativane_go_bind_fn(C.nva_native_host_bind_height), n.name(), "BindHeight", value, passLength)
+	return n.self()
+}
+
+// MinWidth sets a property: smallest width the layout may give the node.
+//
+// Default: [Auto].
+func (n Extension[Self]) MinWidth(value Length) Self {
+	n.setNumber(C.nativane_go_number_fn(C.nva_native_host_set_min_width), n.name(), "MinWidth", float64(value))
+	return n.self()
+}
+
+// BindMinWidth has the property of [Extension.MinWidth] follow a signal, until that is called or
+// another signal is bound.
+func (n Extension[Self]) BindMinWidth(value Signal[Length]) Self {
+	bind(n.node, C.nativane_go_bind_fn(C.nva_native_host_bind_min_width), n.name(), "BindMinWidth", value, passLength)
+	return n.self()
+}
+
+// MinHeight sets a property: smallest height the layout may give the node.
+//
+// Default: [Auto].
+func (n Extension[Self]) MinHeight(value Length) Self {
+	n.setNumber(C.nativane_go_number_fn(C.nva_native_host_set_min_height), n.name(), "MinHeight", float64(value))
+	return n.self()
+}
+
+// BindMinHeight has the property of [Extension.MinHeight] follow a signal, until that is called or
+// another signal is bound.
+func (n Extension[Self]) BindMinHeight(value Signal[Length]) Self {
+	bind(n.node, C.nativane_go_bind_fn(C.nva_native_host_bind_min_height), n.name(), "BindMinHeight", value, passLength)
+	return n.self()
+}
+
+// MaxWidth sets a property: largest width the layout may give the node.
+//
+// Default: [Auto].
+func (n Extension[Self]) MaxWidth(value Length) Self {
+	n.setNumber(C.nativane_go_number_fn(C.nva_native_host_set_max_width), n.name(), "MaxWidth", float64(value))
+	return n.self()
+}
+
+// BindMaxWidth has the property of [Extension.MaxWidth] follow a signal, until that is called or
+// another signal is bound.
+func (n Extension[Self]) BindMaxWidth(value Signal[Length]) Self {
+	bind(n.node, C.nativane_go_bind_fn(C.nva_native_host_bind_max_width), n.name(), "BindMaxWidth", value, passLength)
+	return n.self()
+}
+
+// MaxHeight sets a property: largest height the layout may give the node.
+//
+// Default: [Auto].
+func (n Extension[Self]) MaxHeight(value Length) Self {
+	n.setNumber(C.nativane_go_number_fn(C.nva_native_host_set_max_height), n.name(), "MaxHeight", float64(value))
+	return n.self()
+}
+
+// BindMaxHeight has the property of [Extension.MaxHeight] follow a signal, until that is called or
+// another signal is bound.
+func (n Extension[Self]) BindMaxHeight(value Signal[Length]) Self {
+	bind(n.node, C.nativane_go_bind_fn(C.nva_native_host_bind_max_height), n.name(), "BindMaxHeight", value, passLength)
+	return n.self()
+}
+
+// Grow sets a property: share of the container's free space the node takes. In a Grid, it fills its cell, and its column takes the rest of the width.
+//
+// Default: 0. Smallest: 0.
+func (n Extension[Self]) Grow(value float64) Self {
+	n.setNumber(C.nativane_go_number_fn(C.nva_native_host_set_grow), n.name(), "Grow", value)
+	return n.self()
+}
+
+// BindGrow has the property of [Extension.Grow] follow a signal, until that is called or
+// another signal is bound.
+func (n Extension[Self]) BindGrow(value Signal[float64]) Self {
+	bind(n.node, C.nativane_go_bind_fn(C.nva_native_host_bind_grow), n.name(), "BindGrow", value, passF64)
+	return n.self()
+}
+
+// Shrink sets a property: how readily the node gives up size when space is short.
+//
+// Default: 1. Smallest: 0.
+func (n Extension[Self]) Shrink(value float64) Self {
+	n.setNumber(C.nativane_go_number_fn(C.nva_native_host_set_shrink), n.name(), "Shrink", value)
+	return n.self()
+}
+
+// BindShrink has the property of [Extension.Shrink] follow a signal, until that is called or
+// another signal is bound.
+func (n Extension[Self]) BindShrink(value Signal[float64]) Self {
+	bind(n.node, C.nativane_go_bind_fn(C.nva_native_host_bind_shrink), n.name(), "BindShrink", value, passF64)
+	return n.self()
+}
+
+// AlignSelf sets a property: placement on the cross axis, overriding the container's `align`.
+//
+// Default: [AlignSelfAuto].
+func (n Extension[Self]) AlignSelf(value AlignSelf) Self {
+	n.setEnum(C.nativane_go_enum_fn(C.nva_native_host_set_align_self), n.name(), "AlignSelf", int32(value))
+	return n.self()
+}
+
+// BindAlignSelf has the property of [Extension.AlignSelf] follow a signal, until that is called or
+// another signal is bound.
+func (n Extension[Self]) BindAlignSelf(value Signal[AlignSelf]) Self {
+	bind(n.node, C.nativane_go_bind_fn(C.nva_native_host_bind_align_self), n.name(), "BindAlignSelf", value, passEnum)
+	return n.self()
+}
+
+// ColumnSpan sets a property: how many columns of a Grid the node takes. It counts only in a Grid. The whole part counts, and more than the Grid has counts as all of them.
+//
+// Default: 1. Smallest: 1.
+func (n Extension[Self]) ColumnSpan(value float64) Self {
+	n.setNumber(C.nativane_go_number_fn(C.nva_native_host_set_column_span), n.name(), "ColumnSpan", value)
+	return n.self()
+}
+
+// BindColumnSpan has the property of [Extension.ColumnSpan] follow a signal, until that is called or
+// another signal is bound.
+func (n Extension[Self]) BindColumnSpan(value Signal[float64]) Self {
+	bind(n.node, C.nativane_go_bind_fn(C.nva_native_host_bind_column_span), n.name(), "BindColumnSpan", value, passF64)
+	return n.self()
+}
+
+// Focus gives it the keyboard focus, when all changes made so far are shown. The last
+// call before that counts. Without effect if it is not shown or not enabled by then.
+func (n Extension[Self]) Focus() Self {
+	n.change(C.nativane_go_node_fn(C.nva_node_focus), n.name(), "Focus")
+	return n.self()
+}
+
+// ScrollIntoView scrolls every [ScrollView] that it is in, as far as needed to show it,
+// when all changes made so far are shown. In each ScrollView the last call before that
+// counts. Without effect if it is not shown by then.
+func (n Extension[Self]) ScrollIntoView() Self {
+	n.change(C.nativane_go_node_fn(C.nva_node_scroll_into_view), n.name(), "ScrollIntoView")
+	return n.self()
+}
+
+// ContextMenu opens this Menu when the user asks for one here, as with the right button.
+// Where several nodes at one place have one, it is that of the innermost. A Menu that
+// is in a Window or belongs to another node is an error.
+//
+// It goes with this node, and the one that this had so far is destroyed. A shortcut in
+// it is shown and does nothing: give it to an item of the bar.
+func (n Extension[Self]) ContextMenu(menu Menu) Self {
+	n.contextMenu(n.name(), "ContextMenu", menu.node)
+	return n.self()
+}
+
+// RemoveContextMenu destroys the Menu that ContextMenu has set.
+func (n Extension[Self]) RemoveContextMenu() Self {
+	n.change(C.nativane_go_node_fn(C.nva_node_remove_context_menu), n.name(), "RemoveContextMenu")
+	return n.self()
+}
+
+// Detach takes it out of its parent. It keeps its state and can be a child again.
+//
+// Until then it is alive, with its handlers and what they hold: use [Extension.Destroy]
+// if it is not needed again.
+func (n Extension[Self]) Detach() {
+	n.change(C.nativane_go_node_fn(C.nva_node_detach), n.name(), "Detach")
+}
+
+// Destroy destroys it with all that is in it. Its handlers are released, and using it
+// again is an error.
+func (n Extension[Self]) Destroy() {
+	n.change(C.nativane_go_node_fn(C.nva_node_destroy), n.name(), "Destroy")
 }

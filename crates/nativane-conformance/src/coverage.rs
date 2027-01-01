@@ -13,7 +13,7 @@ use std::collections::BTreeSet;
 
 use nativane::untyped::{
     Align, AlignSelf, Capability, EnumId, EnumValue, EventKind, ImageFit, Justify, MenuRole,
-    PropertyId, ScrollAxis, SortOrder, TextAlign, Value, ValueType, WidgetKind,
+    PropertyId, ScrollAxis, SortOrder, TextAlign, TextStyle, Value, ValueType, WidgetKind,
 };
 use nativane_inspect::protocol::ActionKind;
 
@@ -164,8 +164,20 @@ const NO_EFFECT: &[(&str, &str)] = &[
         "it changes no size, and the inspection does not see the lines",
     ),
     (
+        "NativeHost.value",
+        "it is for the inspection, and the backend is not told of it",
+    ),
+    (
+        "NativeHost.kind_name",
+        "it is for the inspection, and the backend is not told of it",
+    ),
+    (
         "accessible_label",
         "missing_accessible_name goes by the value of the core",
+    ),
+    (
+        "names",
+        "the core gives the node the name, and the inspection tells that one",
     ),
 ];
 
@@ -348,6 +360,10 @@ pub fn enum_values(property: PropertyId) -> Vec<EnumValue> {
             let values = TextAlign::ALL.iter().copied();
             values.map(EnumValue::TextAlign).collect()
         }
+        EnumId::TextStyle => {
+            let values = TextStyle::ALL.iter().copied();
+            values.map(EnumValue::TextStyle).collect()
+        }
         EnumId::ImageFit => ImageFit::ALL
             .iter()
             .map(|value| EnumValue::ImageFit(*value))
@@ -379,6 +395,8 @@ fn actions_for(
         EventKind::Confirm if kind.is_file_dialog() => &[ActionKind::SetValue],
         EventKind::Cancel if kind.is_file_dialog() => &[ActionKind::Close],
         EventKind::Click => &[ActionKind::Click],
+        EventKind::SetValue => &[ActionKind::SetValue],
+        EventKind::ClickPart => &[ActionKind::Click],
         EventKind::Submit => &[ActionKind::Submit],
         EventKind::CloseRequested => &[ActionKind::Close],
         EventKind::Closed => &[],

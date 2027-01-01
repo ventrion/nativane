@@ -193,6 +193,7 @@ mod app;
 #[cfg(all(target_os = "macos", feature = "appkit"))]
 pub mod appkit;
 mod error;
+pub mod extension;
 mod generated;
 #[cfg(all(target_os = "linux", feature = "gtk"))]
 pub mod gtk;
@@ -203,6 +204,7 @@ mod property;
 mod records;
 mod sender;
 mod signal;
+mod sorted;
 mod ui;
 #[cfg(all(target_arch = "wasm32", feature = "web"))]
 pub mod web;
@@ -213,11 +215,18 @@ pub use nativane_core as untyped;
 #[cfg(feature = "headless")]
 pub use nativane_headless as headless;
 
+#[cfg(any(
+    all(target_os = "linux", feature = "gtk"),
+    all(windows, feature = "win32"),
+    all(target_os = "macos", feature = "appkit")
+))]
+pub use app::Running;
 pub use app::{App, BuildResult, RunError};
 pub use error::Error;
 pub use generated::*;
 pub use nativane_core::{
-    ApplicationGone, Bytes, Insets, InvalidValue, Length, TurnError, UsageError, WidgetKind,
+    ApplicationGone, Bytes, Insets, InvalidValue, Length, Part, Rect, TurnError, UsageError,
+    WidgetKind,
 };
 pub use node::{Child, Owner};
 pub use property::{IntoProperty, IntoValue};

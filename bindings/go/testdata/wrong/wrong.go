@@ -2,7 +2,10 @@
 // and no other one, as a test checks.
 package wrong
 
-import nativane "github.com/ventrion/nativane/bindings/go"
+import (
+	nativane "github.com/ventrion/nativane/bindings/go"
+	"github.com/ventrion/nativane/bindings/go/internal/extensiontest"
+)
 
 type child struct{}
 
@@ -43,6 +46,8 @@ func mistakes(ui nativane.UI) error {
 	ui.Window().ScrollIntoView()       // wrong
 	ui.Window().ContextMenu(ui.Menu()) // wrong
 	label.ContextMenu(label)           // wrong
+	label.Names(ui.Window())           // wrong
+	label.Names("city")                // wrong
 
 	// Values.
 	label.Text(1)                          // wrong
@@ -80,8 +85,11 @@ func mistakes(ui nativane.UI) error {
 
 	// Records.
 	words := nativane.NewRecords(ui, []string{"a"}, func(word string) string { return word })
-	nativane.NewRecords(ui, []int{1}, func(n int) int { return n })                      // wrong
-	nativane.NewRecords(ui, []int{1}, func(word string) string { return word })          // wrong
+	nativane.NewRecords(ui, []int{1}, func(n int) int { return n })             // wrong
+	nativane.NewRecords(ui, []int{1}, func(word string) string { return word }) // wrong
+	words.Selected(nativane.NewState(ui, []string{"a"}))
+	words.Selected(nativane.NewState(ui, "a"))                                           // wrong
+	words.Selected([]string{"a"})                                                        // wrong
 	words.Put(1)                                                                         // wrong
 	words.Get(1)                                                                         // wrong
 	words.Update("a", func(word string) string { return word })                          // wrong
@@ -108,6 +116,19 @@ func mistakes(ui nativane.UI) error {
 	nativane.ListRecords(ui.List(), []string{"a"}, row) // wrong
 	ui.List().ScrollTo(1)                               // wrong
 	return nil
+}
+
+// The handle of an extension has what every host has, and returns itself.
+func extensions(ui nativane.UI) {
+	name := nativane.NewState(ui, "")
+	stepper := extensiontest.NewStepper(ui)
+	stepper.Width(1).Focus().Amount(2).Reset().Visible(true).OnChange(func(float64) {})
+	stepper.Amount("1")                      // wrong
+	stepper.BindAmount(name)                 // wrong
+	stepper.OnChange(func(int) {})           // wrong
+	stepper.Width(1).Content(nil)            // wrong
+	stepper.KindName("a")                    // wrong
+	nativane.Follow(ui.Label(), name, print) // wrong
 }
 
 func build() {

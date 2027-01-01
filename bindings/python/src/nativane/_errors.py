@@ -19,6 +19,10 @@ WRONG_THREAD: Final = (
 ONLY_COMPUTES: Final = (
     "nothing can be changed while a signal, a text of a row or an order is computed"
 )
+READ_RECORDS: Final = (
+    "these records are read but are no input: name what `selected` or `map` makes of "
+    "them with `combine`"
+)
 OTHER_APPLICATION: Final = "the signals or nodes belong to different applications"
 
 _PACKAGE = "nativane."
@@ -189,7 +193,27 @@ def edge(function: F) -> F:
 def is_ours(frame: FrameType) -> bool:
     """Whether the code that runs in a frame is that of this package."""
     name = frame.f_globals.get("__name__")
-    return isinstance(name, str) and name.startswith(_PACKAGE)
+    if not isinstance(name, str):
+        return False
+    if name.startswith(_PACKAGE):
+        return True
+    while name:
+        if name in _BINDINGS:
+            return True
+        name = name.rpartition(".")[0]
+    return False
+
+
+# The packages and modules of the bindings of extensions, whose frames are no more
+# those of the application than those of this package are.
+_BINDINGS: Final[set[str]] = set()
+
+
+def add_binding(module: str) -> None:
+    """Counts the whole package that the module is in, as more of the binding may be
+    there, such as what is written by hand."""
+    package = getattr(sys.modules.get(module), "__package__", None)
+    _BINDINGS.add(package or module)
 
 
 def _is_of_standard_library(frame: FrameType) -> bool:

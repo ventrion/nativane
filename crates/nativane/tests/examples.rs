@@ -192,16 +192,15 @@ impl Example {
     /// Has the user do something at a node, if there is one here, until the Label
     /// `rating` has this text.
     fn user_acts(&mut self, target: &str, does: user::Does, expected: &str) {
-        self.user_acts_until(target, does, "rating", |text| text == expected);
+        self.user_acts_until(target, does, |it| it.text("rating") == expected);
     }
 
-    /// The same with another Label, and a text that is as expected.
+    /// The same until something else is as expected.
     fn user_acts_until(
         &mut self,
         target: &str,
         does: user::Does,
-        label: &str,
-        is_expected: impl Fn(&str) -> bool,
+        mut is_done: impl FnMut(&mut Example) -> bool,
     ) {
         let window = first_drawn(|| self.node("main"), |node| !node.outdated);
         let node = self.node(target).window_frame.unwrap();
@@ -214,7 +213,7 @@ impl Example {
         while user::acts(place, does) {
             // It takes the program a moment.
             for _ in 0..20 {
-                if is_expected(&self.text(label)) {
+                if is_done(self) {
                     return;
                 }
             }
@@ -253,6 +252,22 @@ impl Example {
     #[track_caller]
     fn wait_for_another_picture(&mut self, target: &str, before: &[u8]) {
         first_drawn(|| self.picture(target), |picture| picture != before);
+    }
+
+    /// Asks until a node looks the same so often in a row that it is what it shows now. On
+    /// Windows what a graphics card has drawn may come late: each picture that the
+    /// inspection takes can be the next of those from before, and three of them have been
+    /// alike (ADR 0017).
+    #[track_caller]
+    fn lasting_picture(&mut self, target: &str) -> Vec<u8> {
+        let (mut last, mut alike) = (Vec::new(), 0);
+        let looks = || {
+            let next = self.picture(target);
+            alike = if next == last { alike + 1 } else { 1 };
+            last = next;
+            (alike == 6).then(|| last.clone())
+        };
+        first_drawn(looks, Option::is_some).unwrap()
     }
 
     /// Asks until a screen reader gets this of the control that is called "Rating", if one
@@ -305,6 +320,37 @@ fn the_counter_counts() {
     counter.act("reset", ActionKind::Click, None);
     assert_eq!(counter.text("count"), "Count: 0");
     counter.close();
+}
+
+/// With GTK4, on Windows and on macOS the window and the list around it are those of another application.
+/// Elsewhere the same page is a program of its own.
+#[test]
+fn the_embedded_page_works_in_the_window_of_another_application() {
+    let place = tempfile::tempdir().unwrap();
+    let mut page = Example::start("embedded", place.path());
+    // The program around it shows its window after the page is built.
+    first_drawn(|| page.node("name"), |name| name.frame.is_some());
+    let name = Argument::String("Work".into());
+    page.act("name", ActionKind::SetValue, Some(name));
+    page.act("save", ActionKind::Click, None);
+    assert_eq!(page.text("saved"), "Saved as Work");
+    assert!(page.issues().is_empty());
+    let [width, height] = page.size("main");
+    if cfg!(all(target_os = "linux", feature = "gtk")) {
+        // Of 560 by 320 the list and the bar take their part.
+        assert!(width > 300.0 && width < 500.0, "{width}");
+        assert!(height > 200.0 && height < 320.0, "{height}");
+    }
+    if cfg!(all(windows, feature = "win32")) {
+        // Of 560 by 320 physical pixels the frame and the list take their part.
+        assert!(width > 150.0 && width < 400.0, "{width}");
+        assert!(height > 100.0 && height < 320.0, "{height}");
+    }
+    if cfg!(all(target_os = "macos", feature = "appkit")) {
+        assert_eq!([width, height], [400.0, 320.0]);
+    }
+    // Between the paddings, whatever the window around it gives.
+    assert_eq!(page.size("name")[0], width - 32.0);
 }
 
 #[test]
@@ -491,8 +537,9 @@ fn the_contacts_are_edited_saved_and_opened_again() {
     book.act("country", ActionKind::SetValue, text("Germany"));
     book.act("reach-by", ActionKind::SetValue, text("Post"));
     book.act("favorite", ActionKind::Toggle, None);
-    assert_eq!(book.column("people", 0)[1], "★ Ada Lovelace");
-    assert_eq!(book.column("people", 1)[1], "Paris");
+    // Sorted by city, Paris comes after New York.
+    assert_eq!(book.column("people", 0)[2], "★ Ada Lovelace");
+    assert_eq!(book.column("people", 1)[2], "Paris");
     assert_eq!(book.title(), "Address book (changed)");
 
     // A row for each number, with its own input and button.
@@ -545,7 +592,7 @@ fn the_contacts_are_edited_saved_and_opened_again() {
     assert_eq!(book.title(), "friends.book");
     assert_eq!(book.column("people", 0).len(), 3);
     assert!(!book.node("name").enabled);
-    let ada = book.keys("people")[1].clone();
+    let ada = book.keys("people")[2].clone();
     book.act("people", ActionKind::SetValue, select(&ada));
     assert_eq!(book.value("name"), "Ada Lovelace");
     assert_eq!(book.value("city"), "Paris");
@@ -635,7 +682,7 @@ fn the_guide_records_are_sorted_selected_and_read() {
     assert_eq!(stock.text("total"), total);
     assert!(!stock.node("restock").enabled);
     stock.act("report", ActionKind::Click, None);
-    assert_eq!(stock.text("ends"), "From Bolt 00000 to Hinge 09999");
+    assert_eq!(stock.text("ends"), "From Bolt 00000 to Washer 09997");
 
     stock.act("by-count", ActionKind::Click, None);
     assert_eq!(stock.column("stock", 1)[..3], ["0", "0", "0"]);
@@ -656,7 +703,20 @@ fn the_guide_records_are_sorted_selected_and_read() {
     stock.act("restock", ActionKind::Click, None);
     assert_eq!(stock.text("total"), "10000 items, 2495400 pieces");
     stock.act("report", ActionKind::Click, None);
-    assert_eq!(stock.text("ends"), "From Bolt 00000 to Washer 09527");
+    // The second of them now has the most, and went to the end.
+    assert_eq!(stock.text("ends"), "From Bolt 00000 to Bolt 00010");
+
+    // A second click on the same header reverses.
+    stock.act("by-count", ActionKind::Click, None);
+    assert_eq!(stock.column("stock", 1)[0], "570");
+
+    // A click of a real user on a header sorts too. Only Linux has one here who
+    // can: on Windows `user` reaches controls of the application's own only.
+    if cfg!(target_os = "linux") {
+        stock.user_acts_until("by-name", user::Does::Click(20.0), |it| {
+            it.column("stock", 0)[0] == "Bolt 00000"
+        });
+    }
     stock.close();
 }
 
@@ -820,7 +880,7 @@ fn the_sessions_of_the_skill_are_what_the_command_prints() {
 /// The guide "A control of your own": what a NativeHost has in it is drawn by the
 /// application. Without a screen the host is empty.
 #[test]
-fn the_guide_own_control_is_rated_by_a_menu_the_mouse_and_the_keys() {
+fn the_guide_own_control_is_rated_by_an_agent_the_mouse_and_the_keys() {
     let place = tempfile::tempdir().unwrap();
     let mut film = Example::start("guide_own_control", place.path());
     let expected = if cfg!(all(windows, feature = "win32")) {
@@ -836,6 +896,14 @@ fn the_guide_own_control_is_rated_by_a_menu_the_mouse_and_the_keys() {
     let stars = film.node("stars");
     assert_eq!(stars.content.as_deref(), expected);
     assert_eq!(film.text("rating"), "3 stars");
+    // What an agent is told, also where nothing is drawn.
+    let told: Vec<_> = stars
+        .parts
+        .iter()
+        .map(|part| (&*part.name, &*part.text))
+        .collect();
+    assert_eq!(told[..2], [("1", "1 star"), ("2", "2 stars")]);
+    assert_eq!(stars.parts[4].frame.x, 112.0);
 
     let has_screen = expected.is_some();
     if has_screen {
@@ -853,12 +921,20 @@ fn the_guide_own_control_is_rated_by_a_menu_the_mouse_and_the_keys() {
     }
     // It draws what the application says.
     let three = has_screen.then(|| film.picture("stars"));
-    film.act("rate-5", ActionKind::Click, None);
+    film.act(
+        "stars",
+        ActionKind::Click,
+        Some(Argument::String("5".into())),
+    );
     assert_eq!(film.text("rating"), "5 stars");
     if let Some(three) = &three {
         film.wait_for_another_picture("stars", three);
     }
-    film.act("rate-3", ActionKind::Click, None);
+    film.act(
+        "stars",
+        ActionKind::SetValue,
+        Some(Argument::String("3".into())),
+    );
     if let Some(three) = &three {
         // A star is filled little by little, and is then as if it had always been.
         film.wait_for_picture("stars", three);
@@ -892,7 +968,11 @@ fn the_guide_own_control_is_rated_by_a_menu_the_mouse_and_the_keys() {
         film.act(holds_focus, ActionKind::Focus, None);
     }
 
-    film.act("rate-3", ActionKind::Click, None);
+    film.act(
+        "stars",
+        ActionKind::SetValue,
+        Some(Argument::String("3".into())),
+    );
     film.act("locked", ActionKind::Toggle, None);
     assert!(!film.node("stars").enabled);
     let locked = has_screen.then(|| film.picture("stars"));
@@ -913,7 +993,11 @@ fn the_guide_own_control_is_rated_by_a_menu_the_mouse_and_the_keys() {
     if let Some(three) = &three {
         film.wait_for_another_picture("stars", three);
         film.wait_until_heard(0.0, true);
-        film.act("rate-3", ActionKind::Click, None);
+        film.act(
+            "stars",
+            ActionKind::SetValue,
+            Some(Argument::String("3".into())),
+        );
         film.wait_for_picture("stars", three);
     }
     film.close();
@@ -990,14 +1074,7 @@ fn the_guide_3d_is_turned_by_nodes_by_the_user_and_by_itself() {
             crystal.wait_for_text("degrees", |text| text != before);
             crystal.act("turns", ActionKind::Toggle, None);
             crystal.wait_until_idle();
-            // On Windows the first one may still be that before the last (ADR 0017).
-            let mut last = crystal.picture("solid");
-            let looks = || {
-                let next = crystal.picture("solid");
-                (std::mem::replace(&mut last, next.clone()) == next).then_some(next)
-            };
-            let picture = first_drawn(looks, Option::is_some).unwrap();
-            let rests = (crystal.text("degrees"), picture);
+            let rests = (crystal.text("degrees"), crystal.lasting_picture("solid"));
             crystal.wait_until_idle();
             assert_eq!(rests.0, crystal.text("degrees"));
             assert!(rests.1 == crystal.picture("solid"), "it looks different");
@@ -1008,7 +1085,7 @@ fn the_guide_3d_is_turned_by_nodes_by_the_user_and_by_itself() {
     // more than once, so the text is only another one.
     for does in [user::Does::Drag(40.0), user::Does::Right] {
         let before = crystal.text("degrees");
-        crystal.user_acts_until("solid", does, "degrees", |text| text != before);
+        crystal.user_acts_until("solid", does, |it| it.text("degrees") != before);
     }
     if let Some(first) = &first {
         // What is still to come of the user comes first.

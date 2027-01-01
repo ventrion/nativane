@@ -229,6 +229,15 @@ impl Application {
         Ok(tree.context_menu(node))
     }
 
+    /// What names a node for assistive technology, apart from its own `text`: its
+    /// `accessible_label`, or else the text of the Label whose `names` it is, or the
+    /// `accessible_label` of that. Empty if there is neither.
+    pub fn name(&self, node: NodeId) -> Result<String, UsageError> {
+        let tree = self.inner.tree.borrow();
+        tree.node(node)?;
+        Ok(tree.name(node))
+    }
+
     /// Takes a node with its subtree away from its parent, or from the roots, and a Menu
     /// from the node whose context menu it is.
     /// It stays alive, is not shown, and can be inserted again. Does nothing
@@ -708,6 +717,16 @@ impl Application {
             let (asked, there) = (answer.name(), names.join(", "));
             let reason = format!("the Message has no button {asked}, only: {there}");
             return Err(ActionError::Failed(reason));
+        }
+        if let Action::SetValue(_) | Action::ClickPart(_) = action
+            && self.kind(node) == Ok(WidgetKind::NativeHost)
+        {
+            // First, as nothing moves for an action that is refused.
+            self.ask_host(node, action)?;
+            if self.is_out_of_view(node) != Ok(false) {
+                self.scroll_to(node);
+            }
+            return Ok(());
         }
         // Whether anybody hears the click is what its header shows.
         if self.kind(node) == Ok(WidgetKind::TableColumn)

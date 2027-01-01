@@ -3,7 +3,7 @@
 #[derive(Debug, thiserror::Error)]
 pub enum SpecError {
     /// The text is not TOML, or does not have the shape of a spec.
-    #[error("cannot read the spec: {0}")]
+    #[error("cannot read it: {0}")]
     Syntax(#[from] toml::de::Error),
     /// A name has the wrong case, or is reserved.
     #[error("{entry}: the name must be {expected}")]
@@ -12,6 +12,16 @@ pub enum SpecError {
         entry: String,
         /// What a valid name looks like.
         expected: &'static str,
+    },
+    /// A name that a language, or the generated code, has for something else.
+    #[error("{entry}: \"{name}\" is {by}")]
+    TakenName {
+        /// The offending entry.
+        entry: String,
+        /// The name.
+        name: String,
+        /// Who has it.
+        by: &'static str,
     },
     /// A documentation text is empty or longer than one line.
     #[error("{entry}: the doc text must be one non-empty line")]
@@ -36,6 +46,14 @@ pub enum SpecError {
     /// A type is neither built in nor a defined enum.
     #[error("{entry}: unknown type \"{name}\"")]
     UnknownType {
+        /// The offending entry.
+        entry: String,
+        /// The type it asks for.
+        name: String,
+    },
+    /// A type that exists, but not at this place.
+    #[error("{entry}: the type \"{name}\" cannot be used here")]
+    UnfitType {
         /// The offending entry.
         entry: String,
         /// The type it asks for.
@@ -68,6 +86,27 @@ pub enum SpecError {
     /// `distinct` on a type other than strings, or with a default that is not.
     #[error("{entry}: only strings can be distinct, with a default of different texts")]
     InvalidDistinct {
+        /// The offending entry.
+        entry: String,
+    },
+    /// `keeps` where no event says what the widget shows instead.
+    #[error(
+        "{entry}: `keeps` is for an extension, where each kind that has the property has an \
+         event that names it"
+    )]
+    InvalidKeeps {
+        /// The offending entry.
+        entry: String,
+    },
+    /// `kinds` on a type other than node, or a node without.
+    #[error("{entry}: a node, and nothing else, names the `kinds` that it can be of")]
+    InvalidKinds {
+        /// The offending entry.
+        entry: String,
+    },
+    /// An event with a node, for which there is no use so far.
+    #[error("{entry}: an event carries no node")]
+    NodeInEvent {
         /// The offending entry.
         entry: String,
     },

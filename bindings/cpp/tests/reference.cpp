@@ -51,13 +51,16 @@ nativane::window settings_window(nativane::ui ui)
 nativane::column column(nativane::ui ui)
 {
     // snippet: Column
+    auto name = ui.text_input();
     auto column = ui.column()
                       .padding(16)
                       .gap(8)
                       .align(nativane::align::stretch)
                       .justify(nativane::justify::center)
-                      .child(ui.label().text("Name"))
-                      .child(ui.text_input().accessible_label("Name"))
+                      // The text of the label is the name of the field, also for
+                      // screen readers.
+                      .child(ui.label().text("Name").names(name))
+                      .child(name)
                       // One node can leave the `align` of its container.
                       .child(ui.button().text("Save").align_self(nativane::align_self::end));
     // end: Column
@@ -82,15 +85,16 @@ nativane::grid grid(nativane::ui ui)
     auto news = ui.state(false);
     // Cells are filled row by row. The column of the fields has `grow` and takes
     // the rest of the width, that of the labels is as wide as the widest.
+    auto name = ui.text_input(), city = ui.text_input();
     auto form = ui.grid()
                     .columns(2)
                     .gap(8)
                     .padding(16)
                     .align(nativane::align::center)
-                    .child(ui.label().text("Name"))
-                    .child(ui.text_input().accessible_label("Name").grow(1))
-                    .child(ui.label().text("City"))
-                    .child(ui.text_input().accessible_label("City").grow(1))
+                    .child(ui.label().text("Name").names(name))
+                    .child(name.grow(1))
+                    .child(ui.label().text("City").names(city))
+                    .child(city.grow(1))
                     // Takes both columns of a row of its own, and makes neither wider.
                     .child(ui.checkbox()
                                .text("Send me news")
@@ -151,14 +155,16 @@ nativane::tabs tab(nativane::ui ui)
     return mail;
 }
 
-nativane::label label(nativane::ui ui)
+nativane::column label(nativane::ui ui)
 {
     // snippet: Label
+    // The heading of a page, for the eyes and for screen readers.
+    auto title = ui.label().text("Downloads").style(nativane::text_style::title);
     auto files = ui.state(3);
     auto status = ui.label().id("status").text(
         files.map([](int count) { return std::to_string(count) + " files"; }));
     // end: Label
-    return status;
+    return ui.column().child(title).child(status);
 }
 
 nativane::button button(nativane::ui ui)
@@ -772,10 +778,19 @@ void a_table_of_files()
             .on_change([=](const std::vector<std::string>& keys) { chosen.set(keys); })
             .on_submit([=] { open(chosen.get()); });
 
+        // It follows the selection and the records.
+        auto total = ui.label().text(
+            files.selected(chosen).map([](const std::vector<file>& found) {
+                int size = 0;
+                for (const file& f : found)
+                    size += f.size;
+                return std::to_string(size) + " kB selected";
+            }));
+
         files.update("src/main.rs", [](file& f) { f.size = 14; });
         // end: records
         // clang-format on
-        ui.window().child(ui.column().child(table));
+        ui.window().child(ui.column().child(table).child(total));
         const auto shows = [=](std::string_view rows) {
             return shown_by_now(std::string_view(nva_test_rows(table.handle())).ends_with(rows));
         };
@@ -797,6 +812,7 @@ void a_table_of_files()
                 if (!shows(rows))
                     return;
                 check_shows(rows);
+                CHECK_EQUAL(text_of(total), "14 kB selected");
                 perform(table.handle(), "submit");
             },
         });

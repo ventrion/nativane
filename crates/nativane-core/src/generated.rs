@@ -310,6 +310,37 @@ impl From<ImageFit> for Value {
     }
 }
 
+/// What the text of a Label is: how it looks, and what screen readers say of it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum TextStyle {
+    /// A text like any other.
+    Body,
+    /// The heading of a section, of level 2.
+    Heading,
+    /// The title of a page, a heading of level 1.
+    Title,
+}
+
+impl TextStyle {
+    /// Every value, in the order of the spec.
+    pub const ALL: &'static [TextStyle] = &[TextStyle::Body, TextStyle::Heading, TextStyle::Title];
+
+    /// The name in the API spec.
+    pub const fn name(self) -> &'static str {
+        match self {
+            TextStyle::Body => "body",
+            TextStyle::Heading => "heading",
+            TextStyle::Title => "title",
+        }
+    }
+}
+
+impl From<TextStyle> for Value {
+    fn from(value: TextStyle) -> Self {
+        Value::Enum(EnumValue::TextStyle(value))
+    }
+}
+
 /// Identifies one of the enums of the spec.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum EnumId {
@@ -329,6 +360,8 @@ pub enum EnumId {
     MenuRole,
     /// How the picture of an Image lies in a frame of other proportions.
     ImageFit,
+    /// What the text of a Label is: how it looks, and what screen readers say of it.
+    TextStyle,
 }
 
 impl EnumId {
@@ -342,6 +375,7 @@ impl EnumId {
         EnumId::SortOrder,
         EnumId::MenuRole,
         EnumId::ImageFit,
+        EnumId::TextStyle,
     ];
 
     /// The name in the API spec.
@@ -355,6 +389,7 @@ impl EnumId {
             EnumId::SortOrder => "SortOrder",
             EnumId::MenuRole => "MenuRole",
             EnumId::ImageFit => "ImageFit",
+            EnumId::TextStyle => "TextStyle",
         }
     }
 }
@@ -378,6 +413,8 @@ pub enum EnumValue {
     MenuRole(MenuRole),
     /// How the picture of an Image lies in a frame of other proportions.
     ImageFit(ImageFit),
+    /// What the text of a Label is: how it looks, and what screen readers say of it.
+    TextStyle(TextStyle),
 }
 
 impl EnumValue {
@@ -392,6 +429,7 @@ impl EnumValue {
             EnumValue::SortOrder(_) => EnumId::SortOrder,
             EnumValue::MenuRole(_) => EnumId::MenuRole,
             EnumValue::ImageFit(_) => EnumId::ImageFit,
+            EnumValue::TextStyle(_) => EnumId::TextStyle,
         }
     }
 
@@ -406,6 +444,7 @@ impl EnumValue {
             EnumValue::SortOrder(value) => value.name(),
             EnumValue::MenuRole(value) => value.name(),
             EnumValue::ImageFit(value) => value.name(),
+            EnumValue::TextStyle(value) => value.name(),
         }
     }
 }
@@ -458,6 +497,10 @@ pub enum EventKind {
     Click,
     /// The user changed the node's value.
     Change,
+    /// An agent asks for a value: do what the user does to choose it. Never sent for what the user does.
+    SetValue,
+    /// An agent clicks on one of the `parts`: do what a click of the user there does. Never sent for one of the user.
+    ClickPart,
     /// The user confirmed the text input, or the selected rows.
     Submit,
     /// The user confirmed, with the button or with Enter, or chose files or a place for one.
@@ -475,6 +518,8 @@ impl EventKind {
         EventKind::Closed,
         EventKind::Click,
         EventKind::Change,
+        EventKind::SetValue,
+        EventKind::ClickPart,
         EventKind::Submit,
         EventKind::Confirm,
         EventKind::Reject,
@@ -488,6 +533,8 @@ impl EventKind {
             EventKind::Closed => "closed",
             EventKind::Click => "click",
             EventKind::Change => "change",
+            EventKind::SetValue => "set_value",
+            EventKind::ClickPart => "click_part",
             EventKind::Submit => "submit",
             EventKind::Confirm => "confirm",
             EventKind::Reject => "reject",
@@ -549,10 +596,18 @@ pub enum PropertyId {
     Key,
     /// Whether the text breaks into several lines when it does not fit. A TextArea without it scrolls sideways.
     Wrap,
+    /// Whether the text is a heading, for the eyes and for screen readers.
+    Style,
+    /// The node that the text of the Label names for assistive technology, as if it were its `accessible_label`, which wins if there is one.
+    Names,
     /// Whether Enter presses this button in its window, unless the control with the focus takes the key.
     Primary,
     /// What the user edits: the content of a text field, the chosen option, empty for none, or the `key` of the page that Tabs show, or its `text` if it has none. In a TextArea each line break is one LF: the core turns CR LF and CR into it. Elsewhere it is one line: the core removes line breaks (CR and LF).
     Value,
+    /// What the widget shows, as a text for an agent, such as "3" for a rating. The user does not see it.
+    HostedValue,
+    /// What kind of control the widget is, for an agent, such as "Rating". Shown in place of NativeHost.
+    KindName,
     /// Hint shown while the text input is empty. The core removes line breaks (CR and LF).
     Placeholder,
     /// Texts to choose from, all different and none empty. Each is one line: the core removes line breaks (CR and LF).
@@ -581,7 +636,7 @@ pub enum PropertyId {
     TextAlign,
     /// Height of each row in logical pixels; `auto` is that of the first row that the List makes, at the width that it has then, and stays so. A row that needs more is cut off, and its own size has no effect.
     RowHeight,
-    /// The arrow in the header. The rows are as the records are: the application sorts these.
+    /// The arrow in the header. The rows are as the records are, which the application sorts, unless the records are kept sorted: then they set this.
     Sort,
     /// Keys that choose the item while its menu is closed, such as "Ctrl+S": Ctrl, Alt, Shift, then a letter, a digit, F1 to F12 or a named key such as Delete, Up or Plus. Ctrl is Command on macOS. Empty means none.
     Shortcut,
@@ -629,8 +684,12 @@ impl PropertyId {
         PropertyId::Text,
         PropertyId::Key,
         PropertyId::Wrap,
+        PropertyId::Style,
+        PropertyId::Names,
         PropertyId::Primary,
         PropertyId::Value,
+        PropertyId::HostedValue,
+        PropertyId::KindName,
         PropertyId::Placeholder,
         PropertyId::Options,
         PropertyId::Checked,
@@ -684,8 +743,12 @@ impl PropertyId {
             PropertyId::Text => "text",
             PropertyId::Key => "key",
             PropertyId::Wrap => "wrap",
+            PropertyId::Style => "style",
+            PropertyId::Names => "names",
             PropertyId::Primary => "primary",
             PropertyId::Value => "value",
+            PropertyId::HostedValue => "value",
+            PropertyId::KindName => "kind_name",
             PropertyId::Placeholder => "placeholder",
             PropertyId::Options => "options",
             PropertyId::Checked => "checked",
@@ -742,8 +805,12 @@ impl PropertyId {
             PropertyId::Text => ValueType::String,
             PropertyId::Key => ValueType::String,
             PropertyId::Wrap => ValueType::Bool,
+            PropertyId::Style => ValueType::Enum(EnumId::TextStyle),
+            PropertyId::Names => ValueType::Node,
             PropertyId::Primary => ValueType::Bool,
             PropertyId::Value => ValueType::String,
+            PropertyId::HostedValue => ValueType::String,
+            PropertyId::KindName => ValueType::String,
             PropertyId::Placeholder => ValueType::String,
             PropertyId::Options => ValueType::Strings,
             PropertyId::Checked => ValueType::Bool,
@@ -798,8 +865,12 @@ impl PropertyId {
             PropertyId::Text => None,
             PropertyId::Key => None,
             PropertyId::Wrap => None,
+            PropertyId::Style => None,
+            PropertyId::Names => None,
             PropertyId::Primary => None,
             PropertyId::Value => None,
+            PropertyId::HostedValue => None,
+            PropertyId::KindName => None,
             PropertyId::Placeholder => None,
             PropertyId::Options => None,
             PropertyId::Checked => None,
@@ -854,8 +925,12 @@ impl PropertyId {
             PropertyId::Text => false,
             PropertyId::Key => false,
             PropertyId::Wrap => false,
+            PropertyId::Style => false,
+            PropertyId::Names => false,
             PropertyId::Primary => false,
             PropertyId::Value => false,
+            PropertyId::HostedValue => false,
+            PropertyId::KindName => false,
             PropertyId::Placeholder => false,
             PropertyId::Options => true,
             PropertyId::Checked => false,
@@ -910,8 +985,12 @@ impl PropertyId {
             PropertyId::Text => false,
             PropertyId::Key => false,
             PropertyId::Wrap => false,
+            PropertyId::Style => false,
+            PropertyId::Names => false,
             PropertyId::Primary => false,
             PropertyId::Value => false,
+            PropertyId::HostedValue => false,
+            PropertyId::KindName => false,
             PropertyId::Placeholder => false,
             PropertyId::Options => false,
             PropertyId::Checked => false,
@@ -967,8 +1046,12 @@ impl PropertyId {
             PropertyId::Text => true,
             PropertyId::Key => false,
             PropertyId::Wrap => true,
+            PropertyId::Style => true,
+            PropertyId::Names => false,
             PropertyId::Primary => false,
             PropertyId::Value => false,
+            PropertyId::HostedValue => false,
+            PropertyId::KindName => false,
             PropertyId::Placeholder => false,
             PropertyId::Options => true,
             PropertyId::Checked => false,
@@ -992,6 +1075,86 @@ impl PropertyId {
             PropertyId::Confirm => false,
             PropertyId::Reject => false,
             PropertyId::Cancel => false,
+        }
+    }
+
+    /// The kinds of the nodes that a property of the type `node` takes. Empty for any
+    /// other type.
+    pub const fn takes(self) -> &'static [WidgetKind] {
+        match self {
+            PropertyId::Id => &[],
+            PropertyId::Visible => &[],
+            PropertyId::AccessibleLabel => &[],
+            PropertyId::AccessibleDescription => &[],
+            PropertyId::Enabled => &[],
+            PropertyId::Width => &[],
+            PropertyId::Height => &[],
+            PropertyId::MinWidth => &[],
+            PropertyId::MinHeight => &[],
+            PropertyId::MaxWidth => &[],
+            PropertyId::MaxHeight => &[],
+            PropertyId::Grow => &[],
+            PropertyId::Shrink => &[],
+            PropertyId::AlignSelf => &[],
+            PropertyId::Title => &[],
+            PropertyId::Gap => &[],
+            PropertyId::Padding => &[],
+            PropertyId::Align => &[],
+            PropertyId::Justify => &[],
+            PropertyId::Columns => &[],
+            PropertyId::ColumnSpan => &[],
+            PropertyId::Axis => &[],
+            PropertyId::Text => &[],
+            PropertyId::Key => &[],
+            PropertyId::Wrap => &[],
+            PropertyId::Style => &[],
+            PropertyId::Names => &[
+                WidgetKind::Column,
+                WidgetKind::Row,
+                WidgetKind::Grid,
+                WidgetKind::ScrollView,
+                WidgetKind::Tabs,
+                WidgetKind::Button,
+                WidgetKind::TextInput,
+                WidgetKind::TextArea,
+                WidgetKind::Checkbox,
+                WidgetKind::Toggle,
+                WidgetKind::Slider,
+                WidgetKind::ProgressBar,
+                WidgetKind::Image,
+                WidgetKind::Select,
+                WidgetKind::RadioGroup,
+                WidgetKind::Table,
+                WidgetKind::List,
+                WidgetKind::NativeHost,
+            ],
+            PropertyId::Primary => &[],
+            PropertyId::Value => &[],
+            PropertyId::HostedValue => &[],
+            PropertyId::KindName => &[],
+            PropertyId::Placeholder => &[],
+            PropertyId::Options => &[],
+            PropertyId::Checked => &[],
+            PropertyId::Number => &[],
+            PropertyId::Minimum => &[],
+            PropertyId::Maximum => &[],
+            PropertyId::Step => &[],
+            PropertyId::Selection => &[],
+            PropertyId::Multiple => &[],
+            PropertyId::Extensions => &[],
+            PropertyId::Folder => &[],
+            PropertyId::FileName => &[],
+            PropertyId::TextAlign => &[],
+            PropertyId::RowHeight => &[],
+            PropertyId::Sort => &[],
+            PropertyId::Shortcut => &[],
+            PropertyId::Role => &[],
+            PropertyId::Indeterminate => &[],
+            PropertyId::Data => &[],
+            PropertyId::Fit => &[],
+            PropertyId::Confirm => &[],
+            PropertyId::Reject => &[],
+            PropertyId::Cancel => &[],
         }
     }
 
@@ -1023,8 +1186,12 @@ impl PropertyId {
             PropertyId::Text => Value::String(String::new()),
             PropertyId::Key => Value::String(String::new()),
             PropertyId::Wrap => Value::Bool(true),
+            PropertyId::Style => Value::from(TextStyle::Body),
+            PropertyId::Names => Value::Node(None),
             PropertyId::Primary => Value::Bool(false),
             PropertyId::Value => Value::String(String::new()),
+            PropertyId::HostedValue => Value::String(String::new()),
+            PropertyId::KindName => Value::String(String::new()),
             PropertyId::Placeholder => Value::String(String::new()),
             PropertyId::Options => Value::Strings(Strings::default()),
             PropertyId::Checked => Value::Bool(false),
@@ -1639,6 +1806,8 @@ impl WidgetKind {
                 PropertyId::ColumnSpan,
                 PropertyId::Text,
                 PropertyId::Wrap,
+                PropertyId::Style,
+                PropertyId::Names,
             ],
             WidgetKind::Button => &[
                 PropertyId::Id,
@@ -1933,6 +2102,8 @@ impl WidgetKind {
                 PropertyId::Shrink,
                 PropertyId::AlignSelf,
                 PropertyId::ColumnSpan,
+                PropertyId::HostedValue,
+                PropertyId::KindName,
             ],
         }
     }
@@ -2090,7 +2261,18 @@ impl WidgetKind {
                 property: None,
             }],
             WidgetKind::List => &[],
-            WidgetKind::NativeHost => &[],
+            WidgetKind::NativeHost => &[
+                EventSignature {
+                    kind: EventKind::SetValue,
+                    payload: Some(ValueType::String),
+                    property: None,
+                },
+                EventSignature {
+                    kind: EventKind::ClickPart,
+                    payload: Some(ValueType::String),
+                    property: None,
+                },
+            ],
         }
     }
 

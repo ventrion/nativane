@@ -3,7 +3,7 @@
 
 The API of Nativane for applications in Rust, on Linux with GTK4, on Windows and macOS with their own controls, and in a browser as WebAssembly. [SKILL.md](../SKILL.md) has what holds for every language: the layout rules, and how to look at and operate a running application. `nativane skill install` puts this skill into your project; `cargo install --locked nativane-cli` installs the command.
 
-Contents: [Depend on it](#depend-on-it), [A whole application](#a-whole-application), [How it works](#how-it-works), [States and signals](#states-and-signals), [Rows that come and go](#rows-that-come-and-go), [Many records](#many-records), [Other threads](#other-threads), [Errors](#errors), [Quitting](#quitting), [Widgets of the platform](#widgets-of-the-platform), [Node kinds](#node-kinds), [Shared properties](#shared-properties), [Other methods](#other-methods), [Enums](#enums).
+Contents: [Depend on it](#depend-on-it), [A whole application](#a-whole-application), [How it works](#how-it-works), [States and signals](#states-and-signals), [Rows that come and go](#rows-that-come-and-go), [Many records](#many-records), [Other threads](#other-threads), [Errors](#errors), [Quitting](#quitting), [Widgets of the platform](#widgets-of-the-platform), [In an application that you have](#in-an-application-that-you-have), [Node kinds](#node-kinds), [Shared properties](#shared-properties), [Other methods](#other-methods), [Enums](#enums).
 
 ## Depend on it
 
@@ -182,7 +182,7 @@ fn row(
 
 ## States and signals
 
-`ui.state(value)` makes a `State<T>`, which `set` and `update` change and `get` reads. `map` and `combine` derive a `Signal<T>`, which is read only. A derived signal is computed again only when one of its inputs changes: what else its function reads, such as another state with `get`, is not followed, so name it as an input. A `State` can be used wherever a `&Signal` is taken, and both have `get`. A property that is given a state or a signal follows it; a property that is given a value stops following.
+`ui.state(value)` makes a `State<T>`, which `set` and `update` change and `get` reads. `map` and `combine` derive a `Signal<T>`, which is read only. A derived signal is computed again only when one of its inputs changes. So it is an error if its function reads another state, signal or records with `get`: name each with `combine`, as in `a.combine(&b, f).combine(&c, g)`. A `State` can be used wherever a `&Signal` is taken, and both have `get`. A property that is given a state or a signal follows it; a property that is given a value stops following.
 
 State goes one way. A control that the user changes, such as a text input, check box, select or slider, and that follows a state needs `on_change` to set it, or what the user enters is undone. The values of a node cannot be read back from it: what the program needs later is in a state.
 
@@ -266,6 +266,11 @@ let table = ui.table().grow(1)
     .on_change(move |keys| chosen.set(keys))
     .on_submit(move || open(chosen.get()));
 
+// It follows the selection and the records.
+let size = files.selected(&chosen)
+    .map(|found| found.iter().map(|file| file.size).sum::<u64>());
+let status = ui.label().text(size.map(|size| format!("{size} kB selected")));
+
 files.update("src/main.rs", |file| file.size = 12);
 ```
 
@@ -277,11 +282,15 @@ files.update("src/main.rs", |file| file.size = 12);
 | `update(key, \|record\| ...)` | Changes one in place, and returns whether there was one. The key stays the same. |
 | `remove(key)` | Takes it out, and returns whether there was one. |
 | `sort_by(\|a, b\| ...)` | Sorts them. Records that come later are not sorted in. |
+| `keep_sorted(column, \|a, b\| ...)` | A click on the header of the column sorts them by this order, and they stay sorted, see below. |
 | `set(records)` | Replaces all. |
 | `all()` | A copy of all of them, a `Vec<T>` in their order, as to save them. |
 | `map(\|records\| ...)` | A signal of all of them, a slice, for example for their number. |
+| `selected(&keys)` | A signal of the records with the keys of another signal, a `Vec<T>` in their order. What is gone is not in it. |
 
 Two records with the same key, or an empty key, are an error, which changes nothing, and so is an `update` of a record that was replaced while its function ran. `get`, `update` and `remove` of a key that is gone do nothing. `insert` and `remove` move every record after theirs, so take many out with one `set` of those that stay.
+
+**Kept sorted.** Call `keep_sorted` once for each column. The first one named sorts at the start; a click on another sorts by that, a second click on the same one reverses, and the arrow shows it. Equal records keep their order, also reversed, the selection stays with its records, and the column's own click handler runs after the sort. A new, changed or replaced record goes to its place, so `sort_by` and `insert` are errors from then on. Do not sort by hand.
 
 A [List](#list) shows the same records as rows of nodes:
 
@@ -407,7 +416,7 @@ The others are `Menus`, `MultipleWindows`, `NativeHost` and `Screenshot`.
 
 ## Widgets of the platform
 
-What no kind of node offers, such as a drawing, a video or a browser view, is a widget of the platform in a `NativeHost`. The method `content` comes from a trait in the module of the platform, `nativane::gtk`, `nativane::win32`, `nativane::appkit` or `nativane::web`, and takes the widget type of that platform: a `gtk4` widget, an `HWND`, an `NSView` or a `web_sys::Element`. Use the `gtk4`, `windows`, `objc2_app_kit` and `web_sys` that these modules export, so that both sides have the same version. The example for GTK is under [NativeHost](#nativehost). Before you write a control that draws itself, read [A control of your own](own-control-rust.md): it has the code for each platform, with keys, focus, a name for screen readers, dark colours and animation. [Show 3D](https://github.com/ventrion/nativane/blob/main/docs/guides/3d.md) has the graphics card draw, with OpenGL, Direct3D, Metal or WebGL. In a browser:
+For a chart, a rating or a diagram with parts that the user chooses, take [the canvas](https://nativane.dev/docs/canvas/), the extension `nativane-canvas`. What else no kind of node offers, such as a video, is a widget of the platform in a `NativeHost`. The method `content` comes from a trait in the module of the platform, `nativane::gtk`, `nativane::win32`, `nativane::appkit` or `nativane::web`, and takes the widget type of that platform: a `gtk4` widget, an `HWND`, an `NSView` or a `web_sys::Element`. Use the `gtk4`, `windows`, `objc2_app_kit` and `web_sys` that these modules export, so that both sides have the same version. The example for GTK is under [NativeHost](#nativehost). Before you write a control that draws itself, read [A control of your own](own-control-rust.md): it has the code for each platform, with keys, focus, a name for screen readers, dark colours and animation. [Show 3D](https://github.com/ventrion/nativane/blob/main/docs/guides/3d.md) has the graphics card draw, with OpenGL, Direct3D, Metal or WebGL. In a browser:
 
 ```rust
 use nativane::web::HostContent;
@@ -450,6 +459,109 @@ let host = ui.native_host().accessible_label("Date").content(&picker);
 ```
 
 A class of AppKit that `objc2_app_kit` lacks there has a feature with its name. For it, add `objc2-app-kit` in the same version to the dependencies of the application, with that feature.
+
+## In an application that you have
+
+A GTK4 application with windows and a loop of its own takes one page or panel from Nativane: `start` in place of `run` builds the interface and returns, and the `widget` of a `Window` goes where any `gtk4::Widget` goes. It asks for the size of its content, and has the background and the fonts of its place; Tab goes in and out.
+
+```rust
+/// Adds the page that Nativane shows.
+fn add_appearance(pages: &Stack) -> Result<Running, RunError> {
+    App::new("dev.nativane.Embedded").start(|ui| {
+        let page = appearance(ui);
+        pages.add_titled(&page.widget(), Some("appearance"), "Appearance");
+    })
+}
+```
+
+The window closes, with `on_closed`, when nobody holds the widget any more. An application that keeps it in a variable, or that ends its loop itself, calls `quit` on what `start` has returned: `on_closed` has run when it returns, and the widget stays, empty. Dialogs open over the window around the widget. Menus of the `Window` are not shown, but context menus are.
+
+On Windows `widget` is an `HWND` for `SetParent`, from the trait `EmbeddedWindow` in `nativane::win32`. The program gives it its place, and asks `sizes` what the content needs, as Windows asks no window for its size:
+
+```rust
+/// Adds the page that Nativane shows.
+fn add_appearance(window: HWND) -> std::result::Result<Running, RunError> {
+    App::new("dev.nativane.Embedded").start(|ui| {
+        let page = appearance(ui).widget();
+        // SAFETY: takes handles.
+        unsafe { wm::SetParent(page, Some(window)) }?;
+        PARTS.set(Parts {
+            appearance: page,
+            ..PARTS.get()
+        });
+        Ok(())
+    })
+}
+
+/// Gives the list its place, and the pages theirs: in `WM_SIZE`, and in a `WM_NOTIFY` with
+/// `SIZE_CHANGED`, when the page needs another size than before.
+fn arrange(window: HWND) {
+    let Parts {
+        list,
+        general,
+        appearance,
+    } = PARTS.get();
+    // SAFETY: takes handles, valid or not, and numbers. The rectangle is there for the call.
+    unsafe {
+        let mut area = Default::default();
+        let _ = wm::GetClientRect(window, &mut area);
+        let side = 160 * GetDpiForWindow(window) as i32 / 96;
+        let _ = wm::MoveWindow(list, 0, 0, side, area.bottom, true);
+        // What does not fit is cut off, so the page is never lower than it has to be.
+        let width = area.right - side;
+        let height = area.bottom.max(sizes(appearance, Some(width)).least.1);
+        for page in [general, appearance] {
+            let _ = wm::MoveWindow(page, side, 0, width, height, true);
+        }
+    }
+}
+```
+
+The page closes with the window around it. Destroy that before the loop ends, or call `quit`. Tab goes in and out if the loop calls `IsDialogMessage` for the window around, and has the page at its place in the Z order, which is the first after `SetParent`; without that call it goes around in the page. The background is the colour with which the window around erases its own, and where that is dark the page is, too. The font is that of the user. Call `start` with the awareness of the scale that the window around was made with, or `SetParent` fails.
+
+On macOS `widget` is an `Option` of an `NSView`, without one only where an error is reported, from the trait `EmbeddedWindow` in `nativane::appkit`, for constraints or a frame:
+
+```rust
+/// Adds the page that Nativane shows, to the right of the list.
+fn add_appearance(
+    content: &NSView,
+    list: &NSView,
+) -> Result<(Retained<NSView>, Running), RunError> {
+    let mut page = None;
+    let running = App::new("dev.nativane.Embedded").start(|ui| {
+        // There is one on the main thread, and the start has checked that.
+        if let Some(view) = appearance(ui).widget() {
+            content.addSubview(&view);
+            arrange(content, list, &view);
+            page = Some(view);
+        }
+    })?;
+    // The function above has run.
+    let page = page.unwrap_or_else(|| content.into());
+    Ok((page, running))
+}
+
+/// Gives a page the room beside the list. The window gets no smaller than the page needs.
+fn arrange(content: &NSView, list: &NSView, page: &NSView) {
+    page.setTranslatesAutoresizingMaskIntoConstraints(false);
+    for side in [
+        page.leadingAnchor()
+            .constraintEqualToAnchor(&list.trailingAnchor()),
+        page.trailingAnchor()
+            .constraintEqualToAnchor(&content.trailingAnchor()),
+        page.topAnchor()
+            .constraintEqualToAnchor(&content.topAnchor()),
+        page.bottomAnchor()
+            .constraintEqualToAnchor(&content.bottomAnchor()),
+    ] {
+        side.setActive(true);
+    }
+}
+```
+
+With constraints the page is as high as its width needs, and the window gets no smaller than the page needs. With frames the program asks `intrinsicContentSize`. Tab goes in and out by `nextKeyView`, or by the places if the window finds its order itself. The page also closes when `NSApplication` terminates; a program that ends its loop with `stop` calls `quit` before. Dialogs are sheets, of which a window shows one at a time. Create your own subclass of `NSApplication`, if you have one, before you call `start`.
+
+In a page of the web an application is always in an element.
 
 ## Node kinds
 
@@ -720,14 +832,16 @@ Shared properties: [common](#shared-common), [control](#shared-control), [item](
 [Other methods](#other-methods): `child(node)`, `children(nodes_of_one_kind)`, `insert(index, node)`, `clear()`, `scroll_into_view()`, `context_menu(menu)`, `remove_context_menu()`, `detach()`, `destroy()`.
 
 ```rust
+let name = ui.text_input();
 let column = ui
     .column()
     .padding(16)
     .gap(8)
     .align(Align::Stretch)
     .justify(Justify::Center)
-    .child(ui.label().text("Name"))
-    .child(ui.text_input().accessible_label("Name"))
+    // The text of the Label is the name of the field, also for screen readers.
+    .child(ui.label().text("Name").names(name))
+    .child(name)
     // One node can leave the `align` of its container.
     .child(ui.button().text("Save").align_self(AlignSelf::End));
 ```
@@ -783,16 +897,17 @@ Shared properties: [common](#shared-common), [control](#shared-control), [item](
 let news = ui.state(false);
 // Cells are filled row by row. The column of the fields has `grow` and takes
 // the rest of the width, that of the labels is as wide as the widest.
+let (name, city) = (ui.text_input(), ui.text_input());
 let form = ui
     .grid()
     .columns(2)
     .gap(8)
     .padding(16)
     .align(Align::Center)
-    .child(ui.label().text("Name"))
-    .child(ui.text_input().accessible_label("Name").grow(1))
-    .child(ui.label().text("City"))
-    .child(ui.text_input().accessible_label("City").grow(1))
+    .child(ui.label().text("Name").names(name))
+    .child(name.grow(1))
+    .child(ui.label().text("City").names(city))
+    .child(city.grow(1))
     // Takes both columns of a row of its own, and makes neither wider.
     .child(
         ui.checkbox()
@@ -905,18 +1020,24 @@ A piece of read-only text.
 
 Leave its height to the layout: what does not fit is cut off, and the inspection reports `text_clipped`. An empty Label is one line high and has no width. `wrap` is true by default.
 
+`style` makes it a heading, which screen readers find as one: `title` for that of a page, `heading` for that of a section. `names` takes the control beside it, or a container, whose name for screen readers is then the text of the Label, unless it has an `accessible_label`. A second Label for the same control is an error.
+
 `ui.label()` makes one, a `Label`. It has no children.
 
 | Property | Default | What it is |
 |---|---|---|
 | `text(text: impl IntoProperty<String>)` | `""` | Text the node shows. |
 | `wrap(wrap: impl IntoProperty<bool>)` | `true` | Whether the text breaks into several lines when it does not fit. A TextArea without it scrolls sideways. |
+| `style(style: impl IntoProperty<TextStyle>)` | `TextStyle::Body` | Whether the text is a heading, for the eyes and for screen readers. |
+| `names(other: impl Child)` | none | The node that the text of the Label names for assistive technology, as if it were its `accessible_label`, which wins if there is one. |
 
 Shared properties: [common](#shared-common), [control](#shared-control), [item](#shared-item).
 
 [Other methods](#other-methods): `scroll_into_view()`, `context_menu(menu)`, `remove_context_menu()`, `detach()`, `destroy()`.
 
 ```rust
+// The heading of a page, for the eyes and for screen readers.
+let title = ui.label().text("Downloads").style(TextStyle::Title);
 let files = ui.state(3);
 let status = ui
     .label()
@@ -959,7 +1080,7 @@ let save = ui
 
 A single-line text field.
 
-`on_change` gets the text that the user has made, and `on_submit` runs for Enter. A TextInput without a handler for `on_submit` leaves Enter to the primary button. It has no `text` of its own, so give it an `accessible_label`: a `placeholder` is not a name.
+`on_change` gets the text that the user has made, and `on_submit` runs for Enter. A TextInput without a handler for `on_submit` leaves Enter to the primary button. It has no `text` of its own, so have the Label beside it name it with `names`, or give it an `accessible_label`: a `placeholder` is not a name.
 
 `ui.text_input()` makes one, a `TextInput`. It has no children.
 
@@ -1125,7 +1246,7 @@ let slider = ui
 
 A bar that shows how far some work is.
 
-The part `value` / `maximum` of its bar is filled. With `indeterminate` it shows that something goes on, in the way of the platform, and ignores `value`. It takes no focus. It is 160 pixels wide where nothing else says so, and needs an `accessible_label`.
+The part `value` / `maximum` of its bar is filled. With `indeterminate` it shows that something goes on, in the way of the platform, and ignores `value`. It takes no focus. It is 160 pixels wide where nothing else says so, and needs a name: from a Label that `names` it, or its `accessible_label`.
 
 `ui.progress_bar()` makes one, a `ProgressBar`. It has no children.
 
@@ -1211,7 +1332,7 @@ let format = ui
 
 Shows several options one below the other, each with a radio button, of which the user chooses one.
 
-Take it for one of a few options, all in sight. What a Select says of `value`, of the options and of what the application sets holds for it too. `on_change` comes once for each choice of the user. It has no `text` of its own, so give it an `accessible_label`.
+Take it for one of a few options, all in sight. What a Select says of `value`, of the options and of what the application sets holds for it too. `on_change` comes once for each choice of the user. It has no `text` of its own, so have the Label beside it name it with `names`, or give it an `accessible_label`.
 
 `ui.radio_group()` makes one, a `RadioGroup`. It has no children.
 
@@ -1296,7 +1417,7 @@ table.context_menu(ui.menu().child(delete));
 
 A column of a Table, with its header.
 
-`text` is its header. The Table does not sort: the application does, in `on_click` of the TableColumn, and `sort` shows the arrow. A column is 120 pixels wide where `width` says nothing else, and what is left of the width of the Table is shared by `grow`. The user may drag its width, and the application does not learn of that.
+`text` is its header. The Table does not sort: name the column to the records with `keep_sorted`, and a click on it sorts them and keeps them so. Else the application sorts, in `on_click` of the TableColumn, and `sort` shows the arrow. A column is 120 pixels wide where `width` says nothing else, and what is left of the width of the Table is shared by `grow`. The user may drag its width, and the application does not learn of that.
 
 `ui.table_column()` makes one, a `TableColumn`. It has no children.
 
@@ -1306,7 +1427,7 @@ A column of a Table, with its header.
 | `width(width: impl IntoProperty<Length>)` | `Length::AUTO` | Width in logical pixels; for a Window or Dialog, the initial content width. |
 | `grow(grow: impl IntoProperty<f64>)` | `0` | Share of the container's free space the node takes. In a Grid, it fills its cell, and its column takes the rest of the width. Smallest: `0`. |
 | `text_align(text_align: impl IntoProperty<TextAlign>)` | `TextAlign::Start` | Where the texts of the column and its header are. |
-| `sort(sort: impl IntoProperty<SortOrder>)` | `SortOrder::None` | The arrow in the header. The rows are as the records are: the application sorts these. |
+| `sort(sort: impl IntoProperty<SortOrder>)` | `SortOrder::None` | The arrow in the header. The rows are as the records are, which the application sorts, unless the records are kept sorted: then they set this. |
 
 Shared properties: [common](#shared-common).
 
@@ -1470,13 +1591,23 @@ list.records(tasks, move |task| {
 
 Hosts one platform widget supplied by the application.
 
-What no kind of node offers, such as a drawing, a video or a browser view, is a widget of the platform in a NativeHost. It is a leaf in the layout. Give it `grow`, or a `width` and a `height`, where the widget has no size of its own. The widget gets the wheel first.
+What no kind of node offers, such as a drawing, a video or a browser view, is a widget of the platform in a NativeHost. It is a leaf in the layout. Give it `grow`, or a `width` and a `height`, where the widget has no size of its own. The widget gets the wheel first. An agent sees only its type and frame, unless `kind_name`, `value` and `parts` tell more. It sets a value and clicks on a part only through `on_set_value` and `on_click_part`, which do what the user does there.
 
 `ui.native_host()` makes one, a `NativeHost`. It has no children.
 
+| Property | Default | What it is |
+|---|---|---|
+| `value(value: impl IntoProperty<String>)` | `""` | What the widget shows, as a text for an agent, such as "3" for a rating. The user does not see it. |
+| `kind_name(kind_name: impl IntoProperty<String>)` | `""` | What kind of control the widget is, for an agent, such as "Rating". Shown in place of NativeHost. |
+
 Shared properties: [common](#shared-common), [control](#shared-control), [item](#shared-item).
 
-[Other methods](#other-methods): `focus()`, `scroll_into_view()`, `context_menu(menu)`, `remove_context_menu()`, `detach()`, `destroy()`, `content(&widget)`, `remove_content()`, `follow(signal, |value| ...)`.
+| Event | The handler | When |
+|---|---|---|
+| `on_set_value(handler)` | `FnMut(String) + 'static` | An agent asks for a value: do what the user does to choose it. Never sent for what the user does. The handler gets `value`: The value that the widget is to have. |
+| `on_click_part(handler)` | `FnMut(String) + 'static` | An agent clicks on one of the `parts`: do what a click of the user there does. Never sent for one of the user. The handler gets `part`: The name of the part. |
+
+[Other methods](#other-methods): `focus()`, `scroll_into_view()`, `context_menu(menu)`, `remove_context_menu()`, `detach()`, `destroy()`, `content(&widget)`, `remove_content()`, `follow(signal, |value| ...)`, `parts(|| vec![Part { name, text, frame }])`.
 
 ```rust
 use nativane::gtk::HostContent;
@@ -1559,6 +1690,7 @@ How a node takes part in its container's layout. Every kind except `Window` and 
 | `content(&widget)` | NativeHost | Shows a widget of the platform in it, in place of the one it has. |
 | `remove_content()` | NativeHost | Takes the widget out of it, so that it can be used elsewhere. |
 | `follow(signal, \|value\| ...)` | NativeHost | Has the widget in it follow a state or signal: the function gets the value and shows it in the widget. It runs once the interface is built, and again after each handler that has changed the signal, until the node is destroyed. It may do what a handler may. A second call adds a function. |
+| `parts(\|\| vec![Part { name, text, frame }])` | NativeHost | Has a function tell an agent the parts of the widget, such as the bars of a chart, each with a name, a text and a frame in the host. It is asked whenever an agent looks, reads states and sets none. |
 
 ## Enums
 
@@ -1651,3 +1783,13 @@ How the picture of an Image lies in a frame of other proportions.
 | `ImageFit::Contain` | All of it, as large as fits, in the middle. |
 | `ImageFit::Cover` | It fills the frame, and what sticks out of the middle is cut off. |
 | `ImageFit::Fill` | Stretched to the frame, out of its proportions. |
+
+### TextStyle
+
+What the text of a Label is: how it looks, and what screen readers say of it.
+
+| Value | What it means |
+|---|---|
+| `TextStyle::Body` | A text like any other. |
+| `TextStyle::Heading` | The heading of a section, of level 2. |
+| `TextStyle::Title` | The title of a page, a heading of level 1. |

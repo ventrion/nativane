@@ -66,4 +66,4 @@ All three found `nativane skill install` by themselves, installed it and built a
 - Whether `nativane skill install` should ask for `--language` where no file shows one, instead of installing all. It would change what [ADR 0032](adr/0032-the-command-installs-the-skill.md) says.
 - The guide has no dragging. It would be a part more for each platform and language.
 - Keys and pointer for a `NativeHost` through the inspection, or a way to test them that the skill shows.
-- Not tried: Rust, Windows, macOS and the browser, dark colours of the models' controls, a second run of any pair, and the plugin of Claude Code from GitHub. One of the three models is not a small one.
+- Not tried: Rust, Windows, macOS and the browser, dark colours of the models' controls, and a second run of any pair. One of the three models is not a small one.

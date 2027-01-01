@@ -9,8 +9,8 @@ use std::sync::Arc;
 use crate::application::{Application, Inner, Moment};
 use crate::turn::Work;
 use crate::{
-    Answer, EventKind, EventSignature, MenuRole, NodeId, Shortcut, Size, TurnError, UsageError,
-    Value, WidgetKind,
+    Answer, EventKind, EventSignature, MenuRole, NodeId, RootSizes, Shortcut, Size, TurnError,
+    UsageError, Value, WidgetKind,
 };
 
 /// What a handler is told.
@@ -99,6 +99,15 @@ pub enum InputEvent {
         /// What came of it.
         files: Files,
     },
+    /// An agent asks something of the widget in a NativeHost. Only the core makes it.
+    Ask {
+        /// The host.
+        node: NodeId,
+        /// `SetValue` or `ClickPart`.
+        event: EventKind,
+        /// The value, or the name of the part.
+        text: String,
+    },
     /// The user pressed a button of a Message. The platform must leave it open, as with
     /// `CloseRequested`; the first answer counts, and every later one is dropped. With
     /// the focus on none of its buttons, Enter is `Enter`.
@@ -139,6 +148,7 @@ impl InputEvent {
             | InputEvent::Enter { node }
             | InputEvent::Files { node, .. }
             | InputEvent::Answer { node, .. }
+            | InputEvent::Ask { node, .. }
             | InputEvent::CloseRequested { node } => *node,
         }
     }
@@ -166,6 +176,8 @@ impl InputEvent {
             InputEvent::Files { .. } => None,
             InputEvent::CloseRequested { .. } => kind.event(EventKind::CloseRequested),
             InputEvent::Answer { answer, .. } => kind.event(answer.event()),
+            InputEvent::Ask { event, .. } if kind == WidgetKind::NativeHost => kind.event(*event),
+            InputEvent::Ask { .. } => None,
         }
     }
 }
@@ -203,6 +215,35 @@ impl InputSink {
                 app.inner.seen_rows(&event)
             };
             app.inner.enqueue(Work::Input { event, echo, seen });
+        }
+    }
+
+    /// The least and the natural size of an embedded Window (section 6 of the
+    /// architecture document), for a platform that asks before it gives a widget a size.
+    /// `width` is the one that the heights are for, and without it they are for the natural
+    /// one. A width below the least one counts as that. Nothing is sent, and no size changes.
+    ///
+    /// It asks the backend for measurements, so there is no answer, `None`, while one
+    /// of its methods is running. An invisible root asks for nothing. After a change the
+    /// answer may be another one, which is seen at the end of the turn.
+    pub fn measure_root(&self, root: NodeId, width: Option<f64>) -> Option<RootSizes> {
+        self.application()?.inner.measure_root(root, width)
+    }
+
+    /// The same as [`Application::quit`].
+    pub fn quit(&self) {
+        if let Some(app) = self.application() {
+            app.quit();
+        }
+    }
+
+    /// The platform has taken away what an embedded Window was shown in. It closes as with
+    /// [`Application::close`], and nobody is asked. Not for a backend to call out of one of
+    /// its methods.
+    pub fn close(&self, window: NodeId) {
+        if let Some(app) = self.application() {
+            // One that is gone already is what was wanted.
+            let _ = app.close(window);
         }
     }
 

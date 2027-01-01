@@ -49,6 +49,8 @@ const RESERVED: &[&str] = &[
     "DecodedFile",
     "FileShown",
     "FilesShown",
+    "Part",
+    "Parts",
     "Pictures",
     "ShownFile",
     "Shortcut",
@@ -74,6 +76,7 @@ const RESERVED: &[&str] = &[
     "TableRows",
     "PropertyId",
     "Rect",
+    "RootSizes",
     "Scale",
     "Self",
     "SignalId",
@@ -92,7 +95,7 @@ const RESERVED: &[&str] = &[
 ];
 
 /// Refuses the name if there is something else that a valid one must be.
-fn check_name(entry: &str, expected: Option<&'static str>) -> Result<(), SpecError> {
+pub(crate) fn check_name(entry: &str, expected: Option<&'static str>) -> Result<(), SpecError> {
     match expected {
         Some(expected) => Err(SpecError::InvalidName {
             entry: entry.to_owned(),
@@ -132,14 +135,14 @@ struct RawSpec {
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
-struct RawNamed {
+pub(crate) struct RawNamed {
     name: String,
     doc: String,
 }
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
-struct RawCoded {
+pub(crate) struct RawCoded {
     name: String,
     code: i32,
     doc: String,
@@ -147,7 +150,7 @@ struct RawCoded {
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
-struct RawEnum {
+pub(crate) struct RawEnum {
     name: String,
     doc: String,
     values: Vec<RawCoded>,
@@ -155,9 +158,9 @@ struct RawEnum {
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
-struct RawProperty {
-    name: String,
-    spelled: Option<String>,
+pub(crate) struct RawProperty {
+    pub(crate) name: String,
+    pub(crate) spelled: Option<String>,
     doc: String,
     #[serde(rename = "type")]
     ty: String,
@@ -167,6 +170,10 @@ struct RawProperty {
     distinct: bool,
     #[serde(default)]
     affects_size: bool,
+    #[serde(default)]
+    keeps: bool,
+    #[serde(default)]
+    kinds: Vec<String>,
 }
 
 #[derive(Deserialize)]
@@ -203,7 +210,7 @@ struct RawKind {
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
-struct RawKindEvent {
+pub(crate) struct RawKindEvent {
     name: String,
     payload: Option<RawPayload>,
     property: Option<String>,
@@ -241,41 +248,21 @@ impl Spec {
 
         let enums = enums(raw.enums, &mut codes)?;
 
-        let mut names = Names::new("property", Case::Snake);
-        let properties: Vec<Property> = raw
-            .properties
-            .into_iter()
-            .map(|p| {
-                let entry = names.add(&p.name, &p.doc)?;
-                let name = p.spelled.unwrap_or_else(|| p.name.clone());
-                if !Case::Snake.matches(&name) {
-                    return Err(SpecError::InvalidName {
-                        entry,
-                        expected: Case::Snake.description(),
-                    });
-                }
-                let expected = rust_binding::expected_property(&name);
-                let expected = expected.or_else(|| cpp::expected_property(&name));
-                let expected = expected.or_else(|| python::expected_property(&name));
-                let expected = expected.or_else(|| go::expected_property(&name));
-                check_name(&entry, expected)?;
-                let ty = value_type(&entry, &p.ty, &enums)?;
-                let default = default(&entry, &ty, &p.default, &enums)?;
-                let min = min(&entry, &ty, p.min.as_ref(), &default)?;
-                distinct(&entry, p.distinct, &default)?;
-                Ok(Property {
-                    key: p.name,
-                    name,
-                    doc: p.doc,
-                    ty,
-                    default,
-                    min,
-                    distinct: p.distinct,
-                    is_shortcut: p.ty == "shortcut",
-                    affects_size: p.affects_size,
-                })
-            })
-            .collect::<Result<_, SpecError>>()?;
+        let kind_names: Vec<String> = raw.kinds.iter().map(|kind| kind.name.clone()).collect();
+        let properties = properties(raw.properties, &enums)?;
+        // Only the API spec has kinds that a `node` can be of.
+        let known = kind_names.iter().map(String::as_str).collect();
+        for property in &properties {
+            let entry = format!("property \"{}\"", property.key);
+            references(&entry, "kind", &property.kinds, &known)?;
+            if (property.ty == Type::Node) == property.kinds.is_empty() {
+                return Err(SpecError::InvalidKinds { entry });
+            }
+            // Our own backends show what they are given.
+            if property.keeps {
+                return Err(SpecError::InvalidKeeps { entry });
+            }
+        }
         let property_names: HashSet<&str> = properties.iter().map(|p| p.key.as_str()).collect();
 
         let mut names = Names::new("group", Case::Snake);
@@ -293,21 +280,9 @@ impl Spec {
             })
             .collect::<Result<_, SpecError>>()?;
 
-        let mut names = Names::new("event", Case::Snake);
-        let events: Vec<Event> = raw
-            .events
-            .into_iter()
-            .map(|e| {
-                names.add(&e.name, &e.doc)?;
-                Ok(Event {
-                    name: e.name,
-                    doc: e.doc,
-                })
-            })
-            .collect::<Result<_, SpecError>>()?;
+        let events = events(raw.events)?;
 
         let mut names = Names::new("kind", Case::Pascal);
-        let kind_names: Vec<String> = raw.kinds.iter().map(|kind| kind.name.clone()).collect();
         let kinds = raw
             .kinds
             .into_iter()
@@ -342,15 +317,73 @@ impl Spec {
     }
 }
 
+pub(crate) fn properties(
+    raw: Vec<RawProperty>,
+    enums: &[Enum],
+) -> Result<Vec<Property>, SpecError> {
+    let mut names = Names::new("property", Case::Snake);
+    raw.into_iter()
+        .map(|p| {
+            let entry = names.add(&p.name, &p.doc)?;
+            let name = p.spelled.unwrap_or_else(|| p.name.clone());
+            if !Case::Snake.matches(&name) {
+                return Err(SpecError::InvalidName {
+                    entry,
+                    expected: Case::Snake.description(),
+                });
+            }
+            let expected = rust_binding::expected_property(&name);
+            let expected = expected.or_else(|| cpp::expected_property(&name));
+            let expected = expected.or_else(|| python::expected_property(&name));
+            let expected = expected.or_else(|| go::expected_property(&name));
+            check_name(&entry, expected)?;
+            let ty = value_type(&entry, &p.ty, enums)?;
+            let default = default(&entry, &ty, &p.default, enums)?;
+            let min = min(&entry, &ty, p.min.as_ref(), &default)?;
+            distinct(&entry, p.distinct, &default)?;
+            Ok(Property {
+                key: p.name,
+                name,
+                doc: p.doc,
+                ty,
+                default,
+                min,
+                distinct: p.distinct,
+                is_shortcut: p.ty == "shortcut",
+                affects_size: p.affects_size,
+                keeps: p.keeps,
+                kinds: p.kinds,
+            })
+        })
+        .collect()
+}
+
+pub(crate) fn events(raw: Vec<RawNamed>) -> Result<Vec<Event>, SpecError> {
+    let mut names = Names::new("event", Case::Snake);
+    raw.into_iter()
+        .map(|e| {
+            names.add(&e.name, &e.doc)?;
+            Ok(Event {
+                name: e.name,
+                doc: e.doc,
+            })
+        })
+        .collect()
+}
+
 /// The C ABI tells every value from zero and from all others by its code.
-fn check_code(entry: String, code: i32, codes: &mut HashSet<i32>) -> Result<(), SpecError> {
+pub(crate) fn check_code(
+    entry: String,
+    code: i32,
+    codes: &mut HashSet<i32>,
+) -> Result<(), SpecError> {
     match code > 0 && codes.insert(code) {
         true => Ok(()),
         false => Err(SpecError::InvalidCode { entry, code }),
     }
 }
 
-fn enums(raw: Vec<RawEnum>, codes: &mut HashSet<i32>) -> Result<Vec<Enum>, SpecError> {
+pub(crate) fn enums(raw: Vec<RawEnum>, codes: &mut HashSet<i32>) -> Result<Vec<Enum>, SpecError> {
     let mut names = Names::new("enum", Case::Pascal);
     raw.into_iter()
         .map(|e| {
@@ -436,10 +469,34 @@ fn kind(
     let expected = cpp::expected_kind(&raw.name, spellings.iter().copied());
     check_name(entry, expected.or_else(|| go::expected_kind(&raw.name)))?;
 
+    let kind_events = kind_events(entry, raw.events, events, &own, properties, enums)?;
+
+    Ok(Kind {
+        name: raw.name,
+        doc: raw.doc,
+        children: raw.children,
+        only_in: raw.only_in,
+        takes: raw.takes,
+        focusable: raw.focusable,
+        owned: raw.owned,
+        unfinished: raw.unfinished,
+        groups: raw.groups,
+        properties: raw.properties,
+        events: kind_events,
+    })
+}
+
+/// The events of a kind that has the properties `own`.
+pub(crate) fn kind_events(
+    entry: &str,
+    raw: Vec<RawKindEvent>,
+    events: &[Event],
+    own: &HashSet<&str>,
+    properties: &[Property],
+    enums: &[Enum],
+) -> Result<Vec<KindEvent>, SpecError> {
     let mut seen = HashSet::new();
-    let kind_events = raw
-        .events
-        .into_iter()
+    raw.into_iter()
         .map(|e| {
             let event = format!("{entry}, event \"{}\"", e.name);
             if !events.iter().any(|known| known.name == e.name) {
@@ -458,6 +515,9 @@ fn kind(
                     let mut names = Names::new("payload", Case::Snake).within(&event);
                     let entry = names.add(&p.name, &p.doc)?;
                     let ty = value_type(&entry, &p.ty, enums)?;
+                    if ty == Type::Node {
+                        return Err(SpecError::NodeInEvent { entry });
+                    }
                     Some(Payload {
                         name: p.name,
                         doc: p.doc,
@@ -465,7 +525,7 @@ fn kind(
                         property: None,
                     })
                 }
-                (None, Some(name)) => Some(edited(event, name, &own, properties)?),
+                (None, Some(name)) => Some(edited(event, name, own, properties)?),
                 (None, None) => None,
             };
             Ok(KindEvent {
@@ -473,21 +533,7 @@ fn kind(
                 payload,
             })
         })
-        .collect::<Result<_, SpecError>>()?;
-
-    Ok(Kind {
-        name: raw.name,
-        doc: raw.doc,
-        children: raw.children,
-        only_in: raw.only_in,
-        takes: raw.takes,
-        focusable: raw.focusable,
-        owned: raw.owned,
-        unfinished: raw.unfinished,
-        groups: raw.groups,
-        properties: raw.properties,
-        events: kind_events,
-    })
+        .collect()
 }
 
 /// The payload of an event that reports a user edit of property `name`.
@@ -516,7 +562,7 @@ fn edited(
 }
 
 /// Checks that every name of a list is defined and listed once.
-fn references(
+pub(crate) fn references(
     entry: &str,
     what: &'static str,
     list: &[String],
@@ -540,7 +586,7 @@ fn references(
     Ok(())
 }
 
-fn value_type(entry: &str, name: &str, enums: &[Enum]) -> Result<Type, SpecError> {
+pub(crate) fn value_type(entry: &str, name: &str, enums: &[Enum]) -> Result<Type, SpecError> {
     Ok(match name {
         "bool" => Type::Bool,
         "f64" => Type::F64,
@@ -550,6 +596,7 @@ fn value_type(entry: &str, name: &str, enums: &[Enum]) -> Result<Type, SpecError
         "insets" => Type::Insets,
         "strings" => Type::Strings,
         "bytes" => Type::Bytes,
+        "node" => Type::Node,
         _ if enums.iter().any(|e| e.name == name) => Type::Enum(name.to_owned()),
         _ => {
             return Err(SpecError::UnknownType {
@@ -607,6 +654,9 @@ fn default(entry: &str, ty: &Type, value: &Value, enums: &[Enum]) -> Result<Defa
                 .then_some(Default::Bytes)
                 .ok_or_else(|| mismatch("[], as only none can be the default"))?
         }
+        Type::Node => (value.as_str() == Some("none"))
+            .then_some(Default::Node)
+            .ok_or_else(|| mismatch("\"none\", as there is no node yet"))?,
         Type::Enum(name) => {
             let value = value
                 .as_str()
@@ -683,7 +733,7 @@ fn number(value: &Value) -> Option<f64> {
 }
 
 #[derive(Clone, Copy)]
-enum Case {
+pub(crate) enum Case {
     Snake,
     Pascal,
 }
@@ -691,7 +741,7 @@ enum Case {
 impl Case {
     /// Every `_` must be followed by a letter, so that two different snake_case
     /// names never become the same PascalCase identifier.
-    fn matches(self, name: &str) -> bool {
+    pub(crate) fn matches(self, name: &str) -> bool {
         match self {
             // `self` would become the keyword `Self`, the only one in PascalCase.
             Case::Snake => {
@@ -720,7 +770,7 @@ impl Case {
 }
 
 /// The names of one list of entries.
-struct Names {
+pub(crate) struct Names {
     what: &'static str,
     case: Case,
     parent: Option<String>,
@@ -728,7 +778,7 @@ struct Names {
 }
 
 impl Names {
-    fn new(what: &'static str, case: Case) -> Self {
+    pub(crate) fn new(what: &'static str, case: Case) -> Self {
         Names {
             what,
             case,
@@ -737,13 +787,13 @@ impl Names {
         }
     }
 
-    fn within(mut self, parent: &str) -> Self {
+    pub(crate) fn within(mut self, parent: &str) -> Self {
         self.parent = Some(parent.to_owned());
         self
     }
 
     /// Checks name and doc of the next entry and returns how to refer to it.
-    fn add(&mut self, name: &str, doc: &str) -> Result<String, SpecError> {
+    pub(crate) fn add(&mut self, name: &str, doc: &str) -> Result<String, SpecError> {
         let own = format!("{} \"{name}\"", self.what);
         let entry = match &self.parent {
             Some(parent) => format!("{parent}, {own}"),

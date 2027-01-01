@@ -7,7 +7,7 @@ use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
 use nativane::headless::Headless;
-use nativane::untyped::{Action, ActionError, Application, NodeId, PropertyId, Value};
+use nativane::untyped::{Action, ActionError, Application, NodeId, PropertyId, Value, WidgetKind};
 use nativane::{
     Align, App, Button, Column, Error, Insets, Label, Length, RunError, State, TextInput, Ui,
     UsageError,
@@ -351,6 +351,40 @@ fn the_errors_of_the_interface_surface_together() {
     let first = format!("\n  {}:{line}:34: Column.gap: property", file!());
     assert!(shown.contains(&first), "{shown}");
     assert!(shown.ends_with("\n  no such file"), "{shown}");
+}
+
+#[test]
+fn a_label_names_one_node_that_can_have_a_name() {
+    let foreign = start(|ui| {
+        ui.window();
+        ui.text_input()
+    });
+    let foreign = foreign.parts;
+    let result = try_start(|ui| {
+        let (city, label) = (ui.text_input(), ui.label().text("City"));
+        ui.window()
+            .child(ui.column().child(label.names(city)).child(city));
+        ui.label().names(city);
+        ui.label().names(ui.separator()).names(label);
+        ui.label().names(foreign);
+        // It is free again.
+        label.destroy();
+        ui.label().names(city);
+    });
+    let Err(RunError::Interface { errors, .. }) = result else {
+        panic!("it was built");
+    };
+    let texts: Vec<_> = errors.iter().map(without_location).collect();
+    let property = PropertyId::Names;
+    let kinds = [WidgetKind::Separator, WidgetKind::Label];
+    let [separator, label] = kinds.map(|kind| UsageError::WrongNode { property, kind });
+    let expected = [
+        UsageError::AlreadyNamed(WidgetKind::TextInput),
+        separator,
+        label,
+        UsageError::OtherApplication,
+    ];
+    assert_eq!(texts, expected.map(|error| format!("Label.names: {error}")));
 }
 
 #[test]
@@ -764,4 +798,37 @@ fn a_text_goes_over_the_clipboard() {
         ]
     );
     assert_eq!(running.headless.clipboard(), "a link");
+}
+
+/// `parts` only computes, so the error handler waits until it has returned, and may
+/// then set a state.
+#[test]
+fn the_error_of_parts_waits_for_a_handler_that_sets_a_state() {
+    let told: Rc<Cell<Option<State<String>>>> = Rc::default();
+    let shown = Rc::clone(&told);
+    let mut found = None;
+    let (app, headless) = App::new("dev.nativane.Test")
+        .on_error(move |error| {
+            if let Some(state) = shown.get() {
+                state.set(without_location(error));
+            }
+        })
+        .start_headless(|ui| {
+            let error = ui.state(String::new());
+            let other = ui.state(0);
+            told.set(Some(error));
+            let host = ui.native_host().parts(move || {
+                other.set(1);
+                Vec::new()
+            });
+            ui.window().child(host);
+            found = Some((host, error));
+        })
+        .unwrap();
+    headless.run().unwrap();
+    let (host, error) = found.unwrap();
+    app.parts(host.node_id().unwrap()).unwrap();
+    headless.run().unwrap();
+    let refused = UsageError::Recomputing;
+    assert_eq!(error.get(), format!("State.set: {refused}"));
 }

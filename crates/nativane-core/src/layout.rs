@@ -16,7 +16,10 @@ use taffy::prelude as tf;
 use crate::application::Inner;
 use crate::grid;
 use crate::list::NATURAL_ROWS;
-use crate::{Insets, LayoutMode, NodeId, Op, PropertyId, Rect, Size, TurnError, Value, WidgetKind};
+use crate::{
+    Insets, LayoutMode, MeasureRequest, NodeId, Op, PropertyId, Rect, Size, TurnError, Value,
+    WidgetKind,
+};
 use boxes::{Boxes, Way};
 pub use style::MAX_LENGTH;
 
@@ -31,6 +34,18 @@ pub(crate) struct LayoutState {
     remeasure: Cell<bool>,
     /// The nodes whose measurements alone are.
     changed: RefCell<Vec<NodeId>>,
+}
+
+/// What a root asks for that the platform puts among other things, see
+/// [`InputSink::measure_root`](crate::InputSink::measure_root).
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct RootSizes {
+    /// Less than this, and the content overflows. The height is for the width of the
+    /// question.
+    pub min: Size,
+    /// What the content takes if there is room, or the `width` and `height` of a Window
+    /// that has them. The height is for the width of the question.
+    pub natural: Size,
 }
 
 struct Engine {
@@ -145,31 +160,10 @@ impl Inner {
         if self.info.layout != LayoutMode::Core {
             return Ok(());
         }
-        // The platform lays out what is only answered.
-        let mut roots = self.tree.borrow().roots().to_vec();
-        roots.retain(|root| self.tree.borrow().is_laid_out(*root));
         let (ops, heights, broken) = {
             let mut engine = self.layout.engine.borrow_mut();
-            engine.set_roots(&roots);
-            self.layout.resized.borrow_mut().retain(|&(node, size)| {
-                engine.resized(node, size);
-                // The batch that creates a new node has yet to come.
-                !engine.nodes.contains_key(&node) && self.tree.borrow().node(node).is_ok()
-            });
-            if self.layout.remeasure.take() {
-                engine.remeasure();
-            }
-            for node in self.layout.changed.take() {
-                engine.content_changed(node);
-            }
-            engine.settle_containers(&mut |node| {
-                let insets = self.call_backend(|backend| backend.insets(node));
-                insets.unwrap_or_default()
-            });
-            let ops = engine.compute(&mut |node, request| {
-                let size = self.call_backend(|backend| backend.measure(node, request));
-                size.unwrap_or_default()
-            });
+            self.catch_up(&mut engine);
+            let ops = engine.compute(&mut |node, request| self.measure(node, request));
             let heights = mem::take(&mut engine.row_heights);
             (ops, heights, engine.broken.take())
         };
@@ -183,6 +177,46 @@ impl Inner {
             Some((node, size)) => Err(TurnError::InvalidSize { node, size }),
             None => Ok(()),
         }
+    }
+
+    /// Takes over what has changed outside of the ops. What that makes stale stays so.
+    fn catch_up(&self, engine: &mut Engine) {
+        // The platform lays out what is only answered.
+        let mut roots = self.tree.borrow().roots().to_vec();
+        roots.retain(|root| self.tree.borrow().is_laid_out(*root));
+        engine.set_roots(&roots);
+        self.layout.resized.borrow_mut().retain(|&(node, size)| {
+            engine.resized(node, size);
+            // The batch that creates a new node has yet to come.
+            !engine.nodes.contains_key(&node) && self.tree.borrow().node(node).is_ok()
+        });
+        if self.layout.remeasure.take() {
+            engine.remeasure();
+        }
+        for node in self.layout.changed.take() {
+            engine.content_changed(node);
+        }
+        engine.settle_containers(&mut |node| {
+            let insets = self.call_backend(|backend| backend.insets(node));
+            insets.unwrap_or_default()
+        });
+    }
+
+    fn measure(&self, node: NodeId, request: MeasureRequest) -> Size {
+        let size = self.call_backend(|backend| backend.measure(node, request));
+        size.unwrap_or_default()
+    }
+
+    /// See [`InputSink::measure_root`](crate::InputSink::measure_root).
+    pub fn measure_root(&self, root: NodeId, width: Option<f64>) -> Option<RootSizes> {
+        if self.info.layout != LayoutMode::Core || self.is_backend_busy() {
+            return None;
+        }
+        let mut engine = self.layout.engine.try_borrow_mut().ok()?;
+        self.catch_up(&mut engine);
+        Some(engine.measure_root(root, width, &mut |node, request| {
+            self.measure(node, request)
+        }))
     }
 
     /// See [`InputSink::resize`](crate::InputSink::resize).
@@ -264,6 +298,7 @@ impl Engine {
                 Op::SetRows { .. }
                     | Op::SetClickable { .. }
                     | Op::SetContextMenu { .. }
+                    | Op::SetNamedBy { .. }
                     | Op::ShowPage { .. }
             );
             if self.is_of_menus(op) {
@@ -386,7 +421,8 @@ impl Engine {
                 | Op::SetMinSize { .. }
                 | Op::SetRows { .. }
                 | Op::SetClickable { .. }
-                | Op::SetContextMenu { .. } => {}
+                | Op::SetContextMenu { .. }
+                | Op::SetNamedBy { .. } => {}
             }
         }
         self.place_cells();
@@ -765,25 +801,14 @@ impl Engine {
         ops
     }
 
-    fn compute_root(&mut self, node: NodeId, measure: &mut boxes::Measure, ops: &mut Vec<Op>) {
-        // A root that no batch has sent yet is not laid out.
-        let Some(entry) = self.nodes.get(&node).filter(|e| e.parent.is_none()) else {
-            return;
-        };
-        // An invisible root is not laid out, so its size stays undecided.
-        if entry.style.display == tf::Display::None {
-            return;
-        }
-        let root = entry.root;
-        let is_window = entry.kind.is_window();
-        // The properties of a root of another kind are those of its content.
-        let asked = if is_window {
-            let size = entry.style.size;
-            [size.width, size.height].map(|size| (!size.is_auto()).then(|| size.value()))
-        } else {
-            [None; 2]
-        };
-
+    /// Lets the solver work on the tree below a root.
+    fn solve<T>(
+        &mut self,
+        root: NodeId,
+        is_window: bool,
+        measure: &mut boxes::Measure,
+        work: impl FnOnce(&mut boxes::Solver) -> T,
+    ) -> T {
         // What a List needs, as the solver cannot look into it.
         let lists = self.lists.iter().map(|(node, list)| (*node, list.size()));
         let lists: HashMap<NodeId, Size> = lists.collect();
@@ -803,23 +828,69 @@ impl Engine {
                 Size::default()
             }
         };
-        let mut solver = self.boxes.solver(node, is_window, &mut checked);
+        work(&mut self.boxes.solver(root, is_window, &mut checked))
+    }
 
+    /// The sizes that a root asks for, whatever size it has.
+    fn measure_root(
+        &mut self,
+        node: NodeId,
+        width: Option<f64>,
+        measure: &mut boxes::Measure,
+    ) -> RootSizes {
+        let entry = self.nodes.get(&node).filter(|e| e.parent.is_none());
+        let Some(entry) = entry.filter(|e| e.style.display != tf::Display::None) else {
+            return RootSizes::default();
+        };
+        let (is_window, asked) = (entry.kind.is_window(), asked_size(entry));
+        let size = |[width, height]: [f32; 2]| Size {
+            width: width.into(),
+            height: height.into(),
+        };
+        self.solve(node, is_window, measure, |solver| {
+            let min_width = solver.min_width();
+            let natural_width = asked[0].unwrap_or_else(|| solver.natural_width());
+            let natural_width = natural_width.max(min_width);
+            let width = width.map_or(natural_width, style::pixels).max(min_width);
+            let min_height = solver.min_height_at(width);
+            let natural_height = asked[1].unwrap_or_else(|| solver.height_at(width));
+            RootSizes {
+                min: size([min_width, min_height]),
+                natural: size([natural_width, natural_height.max(min_height)]),
+            }
+        })
+    }
+
+    fn compute_root(&mut self, node: NodeId, measure: &mut boxes::Measure, ops: &mut Vec<Op>) {
+        // A root that no batch has sent yet is not laid out.
+        let Some(entry) = self.nodes.get(&node).filter(|e| e.parent.is_none()) else {
+            return;
+        };
+        // An invisible root is not laid out, so its size stays undecided.
+        if entry.style.display == tf::Display::None {
+            return;
+        }
+        let root = entry.root;
+        let is_window = entry.kind.is_window();
+        let asked = asked_size(entry);
         // The size: what is known, replaced by what was asked for, and the
         // natural size of the content where neither says anything.
         let fixed = |axis: usize| match root.size {
             Some(size) if !root.requested[axis] => Some(size[axis]),
             _ => asked[axis],
         };
-        let width = fixed(0).unwrap_or_else(|| solver.natural_width());
-        let height = fixed(1).unwrap_or_else(|| solver.height_at(width));
+        let (width, height, min) = self.solve(node, is_window, measure, |solver| {
+            let width = fixed(0).unwrap_or_else(|| solver.natural_width());
+            let height = fixed(1).unwrap_or_else(|| solver.height_at(width));
 
-        let min_width = solver.min_width();
-        let min = Size {
-            width: f64::from(min_width),
-            height: f64::from(solver.min_height_at(width.max(min_width))),
-        };
-        solver.place([width, height]);
+            let min_width = solver.min_width();
+            let min = Size {
+                width: f64::from(min_width),
+                height: f64::from(solver.min_height_at(width.max(min_width))),
+            };
+            solver.place([width, height]);
+            (width, height, min)
+        });
 
         if self.settle_row_heights(node, measure) {
             // The Lists have their natural heights only now. Each has got the height of
@@ -1040,6 +1111,16 @@ impl Root {
             ..Root::default()
         };
     }
+}
+
+/// The size that a Window or Dialog asks for. The properties of a root of another kind are
+/// those of its content.
+fn asked_size(root: &Node) -> [Option<f32>; 2] {
+    let size = root.style.size;
+    let asked = |length: tf::Dimension| {
+        (root.kind.is_window() && !length.is_auto()).then(|| length.value())
+    };
+    [asked(size.width), asked(size.height)]
 }
 
 /// Whether a size is finite and not negative.

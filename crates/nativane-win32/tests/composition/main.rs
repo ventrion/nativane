@@ -546,9 +546,12 @@ fn a_composition_keeps_enter_and_escape_in_a_dialog() {
     typist.press(VK_ESCAPE, "it is given up", || typist.composed().is_empty());
     assert_eq!(ui.take_events(), []);
     typist.press(VK_N, "a second one", || !typist.composed().is_empty());
-    // It takes the letters as they are.
-    typist.press(VK_RETURN, "the letters", || typist.composed().is_empty());
-    assert_eq!(content(typist.control()), "n");
+    // It takes the letters as they are. The composition is gone before they are in the
+    // text: they come in messages that the loop may not have handled when it asks.
+    typist.press(VK_RETURN, "the letters", || {
+        content(typist.control()) == "n"
+    });
+    assert_eq!(typist.composed(), "");
     assert_eq!(ui.take_events(), []);
     // Without it they are the Dialog's.
     press(&[], VK_RETURN);

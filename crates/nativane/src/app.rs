@@ -134,6 +134,58 @@ impl App {
         result
     }
 
+    /// Builds the interface within a program that has windows and a loop of its own, and
+    /// returns. The program gets the widget of a window with the method `widget` of the trait
+    /// `EmbeddedWindow`, which is in the module of the platform, and puts it where it likes.
+    /// With GTK4 it is a `gtk4::Widget`:
+    ///
+    #[cfg_attr(all(target_os = "linux", feature = "gtk"), doc = "```no_run")]
+    #[cfg_attr(not(all(target_os = "linux", feature = "gtk")), doc = "```ignore")]
+    /// use nativane::App;
+    /// use nativane::gtk::EmbeddedWindow;
+    /// use nativane::gtk::gtk4::prelude::*;
+    ///
+    /// # fn example(stack: &nativane::gtk::gtk4::Stack) -> Result<(), nativane::RunError> {
+    /// let settings = App::new("org.example.Files").start(|ui| {
+    ///     let window = ui.window().child(ui.checkbox().text("Show hidden files"));
+    ///     stack.add_child(&window.widget());
+    /// })?;
+    /// # Ok(())
+    /// # }
+    /// ```
+    ///
+    /// The application ends when its last window has closed, as after the one around the
+    /// widget was destroyed, or with [`Running::quit`]. The handle need not be kept.
+    ///
+    /// On Windows it is an `HWND` for `SetParent`, see `nativane::win32::EmbeddedWindow`, and on
+    /// macOS an `NSView` for `addSubview`, see `nativane::appkit::EmbeddedWindow`.
+    ///
+    /// The errors are those of [`run`](Self::run). Those of turns are only printed. It is
+    /// not there in a page of the web, where an application is always in an element, nor with
+    /// the headless backend.
+    #[cfg(any(
+        all(target_os = "linux", feature = "gtk"),
+        all(windows, feature = "win32"),
+        all(target_os = "macos", feature = "appkit")
+    ))]
+    pub fn start<R: BuildResult>(self, build: impl FnOnce(Ui) -> R) -> Result<Running, RunError> {
+        check_id(&self.id)?;
+        #[cfg(feature = "inspect")]
+        let mut server = None;
+        let running = platform::start(|app| {
+            start(app, self.on_error, build)?;
+            #[cfg(feature = "inspect")]
+            {
+                let started = nativane_inspect::start(app);
+                server = started.map_err(|error| RunError::Start(error.into()))?;
+            }
+            Ok(())
+        })?;
+        #[cfg(feature = "inspect")]
+        running.at_end(move || drop(server));
+        Ok(Running(running))
+    }
+
     /// Builds the interface for a test: with the headless backend whatever the
     /// target, and without a loop. The [`Headless`] runs the turns and shows
     /// the controls, and [`Application::perform`] does what a user does.
@@ -168,6 +220,34 @@ impl App {
             nativane_headless::application().map_err(|error| RunError::Start(error.into()))?;
         start(&app, self.on_error, build)?;
         Ok((app, headless))
+    }
+}
+
+/// An application that [`App::start`] has started. Clones refer to the same one.
+#[cfg(any(
+    all(target_os = "linux", feature = "gtk"),
+    all(windows, feature = "win32"),
+    all(target_os = "macos", feature = "appkit")
+))]
+#[derive(Clone)]
+pub struct Running(platform::Running);
+
+#[cfg(any(
+    all(target_os = "linux", feature = "gtk"),
+    all(windows, feature = "win32"),
+    all(target_os = "macos", feature = "appkit")
+))]
+impl Running {
+    /// Whether it has not ended yet.
+    pub fn is_running(&self) -> bool {
+        self.0.is_running()
+    }
+
+    /// Ends the application as [`Ui::quit`] does, and at once: the handlers of `on_closed`
+    /// have run when this returns, unless a handler of the application calls it. A program
+    /// that ends its loop itself calls it before that. Does nothing the second time.
+    pub fn quit(&self) {
+        self.0.quit();
     }
 }
 

@@ -32,7 +32,6 @@ host = (
     ui.native_host()
     .id("stars")
     .enabled(is_locked.map(lambda is_locked: not is_locked))
-    .context_menu(menu)
     .content(stars.widget)
     # Every change gets to the control through these, wherever it comes from.
     .follow(rating, stars.show)
@@ -707,32 +706,42 @@ def fillMore(self) -> None:
 
 An animation that never ends also has to stop while nobody sees it. [Show 3D](https://github.com/ventrion/nativane/blob/main/docs/guides/3d.md#5-turn-and-rest) says how on each platform.
 
-## 9. For agents: a context menu
+## 9. For agents
 
-An agent sees the host, not what is in it. The type of the widget is there, its place, whether it is enabled and whether it has the focus. The value is not there, and there is no action for a widget that Nativane does not know: an agent can give it the focus, and no more.
-
-So offer the same by nodes. A Label says the value, and a context menu has an item for each. The menu is good for people too. An agent clicks its items without opening it.
+An agent sees the host and the type of the widget, not what is in it. Tell it: `kind_name` says what the control is, `value` what it shows, and `parts` where the stars are. Nobody else sees these. With `on_set_value` and `on_click_part` an agent rates as the user does. A value that the program does not take is a failed action for the agent, as `value` stays what it was.
 
 ```python
 # What the user can do with the mouse and the keys, an agent does with these.
-menu = ui.menu()
-for value in range(6):
-    menu.child(
-        ui.menu_item()
-        .id(f"rate-{value}")
-        .text(in_words(value))
-        .on_click(partial(rating.set, value))
-    )
+def choose(value: str) -> None:
+    if value in ("0", "1", "2", "3", "4", "5"):
+        rating.set(int(value))
+
+def star(value: int) -> Part:
+    return Part(str(value), in_words(value), Rect((value - 1) * 28, 0, 24, 24))
+
+(
+    host.kind_name("Rating")
+    .value(rating.map(str))
+    .on_set_value(choose)
+    .parts(lambda: [star(value) for value in range(1, 6)])
+    .on_click_part(choose)
+)
 ```
 
 ```text
 $ nativane node stars
-stars  NativeHost  content="OwnStars"  0,0 136x24  focused
-  'main/column[0]/row[0]/native_host[0]/menu[0]'  Menu  (context menu, 6 items)
-$ nativane click rate-4
-rate-4  MenuItem  "4 stars"
+stars  Rating  value="3"  0,0 136x24  focused
+  part "1": "1 star"  0,0 24x24
+  part "2": "2 stars"  28,0 24x24
+  part "3": "3 stars"  56,0 24x24
+  part "4": "4 stars"  84,0 24x24
+  part "5": "5 stars"  112,0 24x24
+$ nativane click stars 4
+stars  Rating  value="4"  0,0 136x24  focused
+$ nativane set-value stars 2
+stars  Rating  value="2"  0,0 136x24  focused
 $ nativane node rating
-rating  Label  "4 stars"  148,3 51x18
+rating  Label  "2 stars"  148,3 51x18
 ```
 
 The picture that an agent takes shows the stars, as they are at that moment, also in the middle of an animation. It does not show what another part of the system draws into the window, such as a video or a page of the web on some platforms.
@@ -746,9 +755,8 @@ This is the interface.
 application draws itself. The control is in a file for each platform."""
 
 import sys
-from functools import partial
 
-from nativane import Align, App, Ui
+from nativane import Align, App, Part, Rect, Ui
 
 if sys.platform == "win32":
     from stars_win32 import Stars
@@ -770,26 +778,31 @@ def build(ui: Ui) -> None:
     # The control has changed by itself when it calls this.
     stars = Stars("Rating", rating.set)
 
-    # What the user can do with the mouse and the keys, an agent does with these.
-    menu = ui.menu()
-    for value in range(6):
-        menu.child(
-            ui.menu_item()
-            .id(f"rate-{value}")
-            .text(in_words(value))
-            .on_click(partial(rating.set, value))
-        )
-
     is_locked = ui.state(False)
     host = (
         ui.native_host()
         .id("stars")
         .enabled(is_locked.map(lambda is_locked: not is_locked))
-        .context_menu(menu)
         .content(stars.widget)
         # Every change gets to the control through these, wherever it comes from.
         .follow(rating, stars.show)
         .follow(is_locked, lambda is_locked: stars.enable(not is_locked))
+    )
+
+    # What the user can do with the mouse and the keys, an agent does with these.
+    def choose(value: str) -> None:
+        if value in ("0", "1", "2", "3", "4", "5"):
+            rating.set(int(value))
+
+    def star(value: int) -> Part:
+        return Part(str(value), in_words(value), Rect((value - 1) * 28, 0, 24, 24))
+
+    (
+        host.kind_name("Rating")
+        .value(rating.map(str))
+        .on_set_value(choose)
+        .parts(lambda: [star(value) for value in range(1, 6)])
+        .on_click_part(choose)
     )
 
     lock = (

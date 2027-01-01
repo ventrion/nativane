@@ -1,7 +1,7 @@
 //! A widget of the platform in the interface, and a host without one.
 
-use nativane::Ui;
 use nativane::untyped::{Capability, PropertyId};
+use nativane::{Part, Rect, Ui};
 use nativane_inspect::protocol::{ActionKind, Refusal};
 
 use crate::{Driver, Log, Scenario, widget};
@@ -29,6 +29,73 @@ pub const FOCUSED_HOST: Scenario = Scenario {
     build: build_focused,
     check: check_focused,
 };
+
+/// What the application tells an agent of the widget, and what the agent does with it.
+pub const TOLD_HOST: Scenario = Scenario {
+    name: "told_host",
+    needs: &[],
+    build: build_told,
+    check: check_told,
+};
+
+/// A rating from 1 to 3 without its widget.
+fn build_told(ui: Ui) {
+    let log = Log::new(ui);
+    let rating = ui.state(1);
+    let host = ui.native_host().id("rating").width(60).height(20);
+    host.accessible_label("Stars")
+        .kind_name("Rating")
+        .value(rating.map(|stars: &i32| stars.to_string()))
+        .parts(move || {
+            let star = |n: i32| Part {
+                name: n.to_string(),
+                text: format!("{n} of 3"),
+                frame: Rect {
+                    x: f64::from(n - 1) * 20.0,
+                    y: 0.0,
+                    width: 20.0,
+                    height: 20.0,
+                },
+            };
+            (1..=3).map(star).collect()
+        });
+    host.on_set_value(move |value| {
+        log.event_with("rating", "set_value", &value);
+        if let Ok(stars @ 1..=3) = value.parse() {
+            rating.set(stars);
+        }
+    })
+    .on_click_part(move |star| {
+        log.event_with("rating", "click_part", &star);
+        rating.set(star.parse().unwrap_or_default());
+    });
+    let silent = ui.native_host().id("silent").width(20).height(20);
+    let row = ui.column().child(host).child(silent).child(log.label());
+    ui.window().id("main").child(row);
+}
+
+fn check_told(ui: &mut Driver) {
+    ui.expect("rating", PropertyId::KindName, "Rating");
+    ui.expect("rating", PropertyId::HostedValue, "1");
+    ui.expect_parts(
+        "rating",
+        &[
+            ("1", "1 of 3", 0.0),
+            ("2", "2 of 3", 20.0),
+            ("3", "3 of 3", 40.0),
+        ],
+    );
+    ui.expect_parts("silent", &[]);
+    ui.set_value("rating", "3", &["rating.set_value: 3"]);
+    ui.expect("rating", PropertyId::HostedValue, "3");
+    ui.click_part("rating", "2", &["rating.click_part: 2"]);
+    ui.expect("rating", PropertyId::HostedValue, "2");
+    // What the application does not take, and what is not there.
+    ui.leave_value("rating", "9", &["rating.set_value: 9"]);
+    ui.expect("rating", PropertyId::HostedValue, "2");
+    ui.refuse_part("rating", "4", Refusal::Failed);
+    ui.refuse_part("silent", "1", Refusal::Unsupported);
+}
 
 fn build_empty(ui: Ui) {
     ui.window().id("main").child(

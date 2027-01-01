@@ -4,19 +4,41 @@ from __future__ import annotations
 
 import ctypes
 import sys
-from collections.abc import Callable
-from typing import TYPE_CHECKING, Any, Final, NamedTuple, Self, TypeVar
+from collections.abc import Callable, Iterable
+from typing import TYPE_CHECKING, Any, Final, NamedTuple, Self
 
+from ._abi import OK
+from ._callbacks import hold, release, run_parts
+from ._errors import Given, summary
 from ._library import library
-from ._node import Node, follow
+from ._node import Node, is_function
+from ._values import Refused, utf8
 
 if TYPE_CHECKING:
     from AppKit import NSView
     from gi.repository import Gtk
 
-    from ._signal import Signal
+    from ._ui import UiBase
 
-T = TypeVar("T")
+
+class Rect(NamedTuple):
+    """A place in the widget of a ``NativeHost``, in logical pixels from its corner at
+    the top left."""
+
+    x: float
+    y: float
+    width: float
+    height: float
+
+
+class Part(NamedTuple):
+    """A place in the widget of a ``NativeHost`` that has a name, such as a bar of a
+    chart. By its ``name`` it is clicked, and no other part of the host has it. The
+    ``text`` is what it shows or means, for people, such as "Jan: 40"."""
+
+    name: str
+    text: str
+    frame: Rect
 
 
 class HostContent(Node):
@@ -48,9 +70,9 @@ class HostContent(Node):
 
             ui.native_host().content(NSDatePicker.alloc().init())
 
-        A view from elsewhere, as from ctypes or a library in C, is given by its
-        address in a ``ctypes.c_void_p``. That has to be right, as nothing can check
-        it: with a wrong one the program crashes.
+        On Linux and macOS a widget from elsewhere, as from ctypes or a library in C, is
+        given by its address in a ``ctypes.c_void_p``. That has to be right, as nothing
+        can check it: with a wrong one the program crashes.
 
         The widget belongs to the application, as do its events, its focus and its
         looks; the host gives it the frame of the node. The host keeps it until it
@@ -80,26 +102,35 @@ class HostContent(Node):
         """
         self._change_content("remove_content", "remove_content")
 
-    def follow(self, signal: Signal[T], function: Callable[[T], object]) -> Self:
-        """Has the widget in it follow a state or a signal: the function gets the value
-        and shows it in the widget, whose properties Nativane does not know::
+    def parts(self, function: Callable[[], Iterable[Part]]) -> Self:
+        """Has a function tell the parts of the widget in it, such as the bars of a
+        chart, for an agent that looks at the application::
 
-            level = ui.state(0.5)
-            bar = Gtk.LevelBar()
-            ui.native_host().content(bar).follow(level, bar.set_value)
+            def stars() -> list[Part]:
+                return [
+                    Part(str(n), f"{n} stars", Rect((n - 1) * 28, 0, 28, 26))
+                    for n in range(1, 6)
+                ]
 
-        It never runs inside this call: first after the function or handler that makes
-        it, in the turn that shows the interface or the change. Then it runs after each
-        handler that has changed the signal, once, with the value of that moment.
+            (
+                host.kind_name("Rating")
+                .value(rating.map(str))
+                .parts(stars)
+                .on_click_part(lambda star: rating.set(int(star)))
+            )
 
-        The function may do whatever a handler may. Nothing but the signal is followed,
-        so ``combine`` several, or call this for each: a second call adds a function and
-        replaces none.
-
-        It ends with the node. Until then it also runs while the host is hidden, is in
-        no window or has no widget.
+        It is asked whenever somebody looks, and only then, so it tells what is there
+        now and nothing has to be said when that changes. It may read states but not
+        set any. A second call replaces it.
         """
-        follow(self, "follow", signal, function)
+        if not self._id or self._is_out_of_reach("parts"):
+            return self
+        call = self._call("parts")
+        if is_function(self._ui, call, function):
+            entry = _Parts(self._ui, Given(call, function))
+            set_parts = library.nva_native_host_set_parts
+            if set_parts(self._id, run_parts, hold(entry), release) != OK:
+                self._ui._refused(call)
         return self
 
     def _change_content(self, method: str, name: str, *arguments: int) -> None:
@@ -113,6 +144,44 @@ class HostContent(Node):
             self._change(method, function, *arguments)
 
 
+class _Parts:
+    """Passes on the parts of a widget."""
+
+    __slots__ = ("_given", "_ui")
+
+    def __init__(self, ui: UiBase, given: Given) -> None:
+        self._ui = ui
+        self._given = given
+
+    def run(self, out: int) -> None:
+        self._ui._enter_recomputation()
+        try:
+            told: Any = self._given.run()
+            for part in told:
+                self._add(out, part)
+        except BaseException as error:
+            self._ui._failed(self._given.call, error)
+        finally:
+            self._ui._leave_recomputation()
+
+    def _add(self, out: int, part: Any) -> None:
+        """One that is wrong is left out, and reported."""
+        what = "each with a name, a text and a Rect"
+        try:
+            name, text, (x, y, width, height) = part
+            what = "with a str for the name and the text"
+            texts = utf8(name), utf8(text)
+            what = "with numbers for the frame"
+            frame = float(x), float(y), float(width), float(height)
+        except (TypeError, ValueError, OverflowError, Refused) as error:
+            message = f"takes a function that returns Parts, {what}: {summary(error)}"
+            self._ui._report(self._given.call.error(message))
+            return
+        (name, text), add = texts, library.nva_value_add_part
+        if add(out, name, len(name), text, len(text), *frame) != OK:
+            self._ui._refused(self._given.call)
+
+
 class _Widget(NamedTuple):
     """What a widget is on this platform."""
 
@@ -122,7 +191,11 @@ class _Widget(NamedTuple):
 
 
 def _gtk_widget(widget: object) -> int | None:
-    """The `GtkWidget *` of a widget of PyGObject."""
+    """The `GtkWidget *` of a widget of PyGObject, or an address that is said to be one,
+    whose type the library checks. Not a plain number, which would get there by
+    mistake."""
+    if isinstance(widget, ctypes.c_void_p):
+        return widget.value or 0
     # A widget exists only if the application has imported this. The module does
     # that of version 3 as well, whose widgets the library must not get.
     gtk = sys.modules.get("gi.repository.Gtk")
@@ -165,5 +238,10 @@ _WIDGETS: Final = {
     ),
 }
 _WIDGET: Final = _WIDGETS.get(
-    sys.platform, _Widget("a widget of GTK 4", "nva_gtk_native_host", _gtk_widget)
+    sys.platform,
+    _Widget(
+        "a widget of GTK 4, or its address as a ctypes.c_void_p",
+        "nva_gtk_native_host",
+        _gtk_widget,
+    ),
 )

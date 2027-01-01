@@ -82,19 +82,24 @@
 //! GTK cannot make as small as its frame keeps its minimum size and
 //! overflows, as CSS content does.
 //!
-//! GTK strings cannot hold the character U+0000; it is shown as U+FFFD. A
-//! `gtk::Entry` holds at most 65,535 characters. No width or height given to
-//! GTK is above 8,192 logical pixels.
+//! GTK strings cannot hold the character U+0000; it is shown as U+FFFD. The
+//! buffer of GTK for a `gtk::Entry` holds at most 65,535 bytes, so a TextInput
+//! has one of its own. No width or height given to GTK is above 8,192 logical
+//! pixels.
 //!
 //! The locale mirrors none of the controls: each widget is set to run from
 //! left to right. A Label, Button, Checkbox or placeholder that begins with a
 //! right-to-left letter gets a left-to-right mark (U+200E) in front, so that
 //! its base direction is that of CSS.
 //!
-//! A root that is no Window (`add_root`) has controls but is not shown:
-//! embedding it in a foreign GTK application has no API yet.
+//! # In another application
+//!
+//! A GTK application with windows and a loop of its own calls [`start`], and gets a
+//! widget for a Window from [`widget`]. A root that is no Window (`add_root`) has
+//! controls but is not shown.
 
 mod backend;
+mod buffer;
 mod click;
 mod clipboard;
 mod container;
@@ -102,6 +107,7 @@ mod context_menu;
 mod controls;
 mod dialog;
 mod drawing;
+mod embedded;
 mod files;
 mod host;
 mod image;
@@ -119,6 +125,7 @@ mod text_area;
 mod toggle;
 
 use std::cell::RefCell;
+use std::collections::HashMap;
 
 use gtk4::gio;
 use gtk4::prelude::*;
@@ -230,6 +237,154 @@ pub fn attach(
 /// bear that inside some of its signals.
 pub fn detach(app: &Application, host: NodeId) -> Result<Option<gtk4::Widget>, UsageError> {
     backend::detach(app, host)
+}
+
+/// The widget of an embedded Window: a GTK application puts it into a window of its own,
+/// and the Window is shown there instead of in one that the backend makes. Every call
+/// returns the same one.
+///
+/// Call it before the turn that shows the Window, best while the interface is built.
+///
+/// The widget belongs to the caller, and the backend holds no reference. Once nobody holds
+/// one, as after the window around it is gone, the Window closes, with `closed` and
+/// without `close_requested`. When the Window goes first the widget stays, empty.
+///
+/// It asks for the least and the natural size of its content, or the `width` and `height`
+/// of the Window, and has the background, the fonts and the scale of its place. Dialogs over
+/// the Window are over the window around it. Menus of the Window are not shown.
+///
+/// ```no_run
+/// use gtk4::prelude::*;
+/// use nativane_core::{PropertyId, WidgetKind};
+///
+/// # fn example(page: &gtk4::Box) -> Result<(), nativane_gtk::RunError> {
+/// let running = nativane_gtk::start(|app| {
+///     let window = app.create(WidgetKind::Window)?;
+///     let label = app.create(WidgetKind::Label)?;
+///     app.set(label, PropertyId::Text, "Hello")?;
+///     app.append(window, label)?;
+///     page.append(&nativane_gtk::widget(app, window)?);
+///     Ok(())
+/// })?;
+/// // Before the program ends its loop itself:
+/// running.quit();
+/// # Ok(())
+/// # }
+/// ```
+///
+/// # Errors
+///
+/// The node is no Window, the Window is shown in a window of its own already, its widget is
+/// gone, or the application has another backend. Nothing changes then.
+pub fn widget(app: &Application, window: NodeId) -> Result<gtk4::Widget, UsageError> {
+    embedded::widget(app, window)
+}
+
+/// The same for a caller that does not own a reference from the first moment, as one that gets
+/// a bare pointer: the widget keeps itself until it gets a parent for the first time, or the
+/// Window has gone.
+pub fn widget_to_place(app: &Application, window: NodeId) -> Result<gtk4::Widget, UsageError> {
+    embedded::widget_to_place(app, window)
+}
+
+thread_local! {
+    /// What [`start`] has started. This is what keeps it. It is torn down when the thread
+    /// ends, with what still runs, so nothing may fail that asks for it then.
+    static STARTED: RefCell<HashMap<u64, Started>> = RefCell::default();
+}
+
+struct Started {
+    /// Before the application, which they may still use.
+    at_end: Vec<Box<dyn FnOnce()>>,
+    /// Drops the application.
+    end: Box<dyn FnOnce()>,
+}
+
+/// Ends what was started, if that has not happened yet.
+fn end_started(id: u64) {
+    // No borrow is held while anything of the application runs.
+    let started = STARTED.try_with(|all| all.borrow_mut().remove(&id));
+    if let Some(Started { at_end, end }) = started.ok().flatten() {
+        at_end.into_iter().for_each(|work| work());
+        end();
+    }
+}
+
+/// Builds an application within a program that runs the default main context itself, on
+/// this thread, and returns after the first turn, so the widgets know their sizes. It goes on until its last Window has closed or
+/// [`quit`](Running::quit) ends it, whether the handle is kept or not. The program around
+/// it goes on after that.
+pub fn start(
+    build: impl FnOnce(&Application) -> Result<(), Box<dyn std::error::Error + Send + Sync>>,
+) -> Result<Running, RunError> {
+    let (app, gtk) = application()?;
+    build(&app).map_err(RunError::Build)?;
+    Ok(start_application(&gtk, move || drop(app)))
+}
+
+/// The same for an application that [`application`] has made and that has its user interface
+/// already. `end` drops the application, and is called when that is finished, which may be
+/// before this returns. The caller keeps it until then.
+pub fn start_application(gtk: &Gtk, end: impl FnOnce() + 'static) -> Running {
+    let started = Started {
+        at_end: Vec::new(),
+        end: Box::new(end),
+    };
+    let id = gtk.on_end(end_started);
+    if let Some(id) = id {
+        STARTED.with_borrow_mut(|all| all.insert(id, started));
+    }
+    // So the widgets know what size they need when the program shows its window.
+    gtk.run_turn_now();
+    let gtk = gtk.clone();
+    Running { gtk, id }
+}
+
+/// An application that [`start`] has started. Clones refer to the same one.
+#[derive(Clone)]
+pub struct Running {
+    gtk: Gtk,
+    id: Option<u64>,
+}
+
+impl Running {
+    /// The GTK side of it, for the errors of its turns.
+    pub fn gtk(&self) -> &Gtk {
+        &self.gtk
+    }
+
+    /// Whether it has not ended yet.
+    pub fn is_running(&self) -> bool {
+        let id = self.id;
+        let has = |id| STARTED.try_with(|all| all.borrow().contains_key(&id));
+        id.is_some_and(|id| has(id).unwrap_or(false))
+    }
+
+    /// Calls `work` when the application ends, after the handlers of `closed`. Of one that
+    /// has ended already it is dropped.
+    pub fn at_end(&self, work: impl FnOnce() + 'static) {
+        // Fails only while the thread ends, and `work` is dropped, as after the end.
+        let _ = STARTED.try_with(|all| {
+            let mut all = all.borrow_mut();
+            if let Some(started) = self.id.and_then(|id| all.get_mut(&id)) {
+                started.at_end.push(Box::new(work));
+            }
+        });
+    }
+
+    /// Ends the application as [`Application::quit`] does, and at once: the handlers of
+    /// `closed` have run when this returns. Within a turn, as in a handler, they run after
+    /// that. Not for a signal of a widget in one of its NativeHosts. Does nothing the second
+    /// time.
+    pub fn quit(&self) {
+        self.gtk.quit_now();
+    }
+
+    /// Ends the application without another turn, so no handler of `closed` runs. Not within
+    /// a turn.
+    pub fn abandon(&self) {
+        self.id.into_iter().for_each(end_started);
+    }
 }
 
 /// Runs a GTK application: `build` creates the user interface, and the call

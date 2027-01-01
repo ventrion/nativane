@@ -1,7 +1,7 @@
 //! The interfaces of the pictures, with invented data and the same texts on all
 //! platforms.
 
-use nativane::{Align, Child, Column, MenuRole, SortOrder, TextInput, Ui, Window};
+use nativane::{Align, Child, Column, MenuRole, SortOrder, TextInput, TextStyle, Ui, Window};
 
 const PORTRAIT: &[u8] = include_bytes!("../../../crates/nativane/examples/portraits/blue.png");
 
@@ -146,17 +146,25 @@ pub fn build(ui: Ui, id: &str) {
             }
             subject(ui, tabs);
         }
-        "Label" => {
-            let label = if state == "wrapped" {
-                ui.label()
-                    .width(220)
-                    .wrap(true)
-                    .text("A label shows text that the user cannot change. A long one can wrap onto further lines.")
-            } else {
-                ui.label().text("Saved a moment ago")
-            };
-            subject(ui, label);
-        }
+        "Label" => match state {
+            "heading" | "title" => {
+                let (text, style) = match state {
+                    "heading" => ("Shipping", TextStyle::Heading),
+                    _ => ("Your order", TextStyle::Title),
+                };
+                let below = ui.label().text("Arrives on Thursday");
+                let lines = ui.column().gap(4);
+                lines.child(ui.label().text(text).style(style)).child(below);
+                subject(ui, lines);
+            }
+            "wrapped" => {
+                let label = ui.label().width(220).wrap(true);
+                subject(ui, label.text("A label shows text that the user cannot change. A long one can wrap onto further lines."));
+            }
+            _ => {
+                subject(ui, ui.label().text("Saved a moment ago"));
+            }
+        },
         "Button" => {
             let button = match state {
                 "primary" => ui.button().text("Send").primary(true),

@@ -26,12 +26,11 @@ fn build(ui: Ui) {
     // end: window
 
     // snippet: fields
-    let name_field = text_field(ui, "name", "Name", name).focus();
-    let email_field = text_field(ui, "email", "Email", email);
+    let name_field = text_field(ui, "name", name).focus();
+    let email_field = text_field(ui, "email", email);
     let course_field = ui
         .select()
         .id("course")
-        .accessible_label("Course")
         .options(["Cooking", "Drawing", "Gardening"])
         .grow(1)
         .value(course)
@@ -95,9 +94,9 @@ fn build(ui: Ui) {
 }
 
 // snippet: rows
-/// A label and its field: one row of the grid.
-fn add_row(ui: Ui, form: Grid, label: &str, field: impl nativane::Child) {
-    form.child(ui.label().text(label)).child(field);
+/// A label and the field that it names: one row of the grid.
+fn add_row(ui: Ui, form: Grid, label: &str, field: impl nativane::Child + Copy) {
+    form.child(ui.label().text(label).names(field)).child(field);
 }
 
 /// A row below a field that says what is missing there. Returns what a screen
@@ -116,10 +115,9 @@ fn add_hint(
 // end: rows
 
 // snippet: text-field
-fn text_field(ui: Ui, id: &str, label: &str, value: State<String>) -> TextInput {
+fn text_field(ui: Ui, id: &str, value: State<String>) -> TextInput {
     ui.text_input()
         .id(id)
-        .accessible_label(label)
         .grow(1)
         .value(value)
         .on_change(move |text| value.set(text))

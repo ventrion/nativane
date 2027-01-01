@@ -6,10 +6,12 @@ mod app_icon;
 mod area;
 mod classes;
 mod clipboard;
+mod embedded;
 mod files;
 mod group;
 mod host;
 mod image;
+mod label;
 mod list;
 mod menu;
 mod radio;
@@ -46,10 +48,12 @@ pub(crate) use area::{AreaFrame, AreaView, area_height};
 use classes::{Button, TabWindow};
 pub(crate) use classes::{Listener, ProcessListener, new_content_view, open_menu, take_panic};
 pub(crate) use clipboard::{Board, Clipboard};
+pub(crate) use embedded::{Monitor, Shell, Way as KeyWay, is_hidden, view_under, way_from};
 pub(crate) use files::{Panel, Wish};
 pub(crate) use group::{Group, put_into_group, told, told_around};
 pub(crate) use host::{HostView, class_name, next_in_chain};
 pub(crate) use image::{ImageView, Picture, decode};
+pub(crate) use label::{new_label, set_font, set_style, set_title};
 pub(crate) use list::RowView;
 pub(crate) use menu::{
     EditKeys, asks_for_menu, can_edit, choose_entry, edit, edit_of, is_composing, is_on_bar,
@@ -462,6 +466,11 @@ pub(crate) fn unbreakable(text: &str) -> Vec<String> {
         parts.push(part.trim_end_matches(is_space).to_owned());
     }
     parts
+}
+
+pub(crate) fn retain_window(window: &NSWindow) -> Retained<NSWindow> {
+    use objc2::Message as _;
+    window.retain()
 }
 
 /// The object as a number, to find it again.

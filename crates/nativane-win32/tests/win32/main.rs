@@ -5,12 +5,13 @@
 
 #[path = "../common/mod.rs"]
 mod common;
-use common::{support, user};
+use common::{around, support, user};
 
 mod checkbox;
 mod clipboard;
 mod context_menu;
 mod dialog;
+mod embedded;
 mod files;
 mod image;
 mod input;

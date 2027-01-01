@@ -7,6 +7,7 @@ import "C"
 
 import (
 	"fmt"
+	"reflect"
 	"unsafe"
 
 	"github.com/ventrion/nativane/bindings/go/internal/platform"
@@ -27,8 +28,12 @@ func (n node) Handle() uint64 { return uint64(n.id) }
 // whatever is done with it is not. The zero value of a handle is reported here.
 func (n node) isUsable(of, method string) bool {
 	if n.app == nil {
-		n.app.complain(&call{of, method, here()},
-			fmt.Sprintf("there is no node: make one with UI.%s", of))
+		message := fmt.Sprintf("there is no node: make one with UI.%s", of)
+		// That of an extension has a constructor of its own.
+		if _, isKind := reflect.TypeFor[UI]().MethodByName(of); !isKind {
+			message = "there is no node: the handle is a zero value"
+		}
+		n.app.complain(&call{of, method, here()}, message)
 	}
 	return n.id != 0
 }
@@ -104,9 +109,22 @@ func (n node) handler(of, method string, run any, isNil bool) (*callback, bool) 
 }
 
 func (n node) onEvent(function C.nativane_go_event_fn, of, method string, run func()) {
-	if c, isGiven := n.handler(of, method, run, run == nil); isGiven {
-		n.app.check(C.nativane_go_on_event(function, n.id, newHandle(c)), of, method)
+	c, isGiven := n.handler(of, method, run, run == nil)
+	if !isGiven {
+		return
 	}
+	// The click on a header may sort records as well, which the column keeps.
+	if of == "TableColumn" && method == "OnClick" {
+		// What it keeps is not to be looked at on another goroutine.
+		if !n.app.check(C.nativane_go_app_check(n.app.id), of, method) {
+			return
+		}
+		if click := n.app.columnClick(n.id, c.call); click != nil {
+			click.heard = c
+		}
+		return
+	}
+	n.app.check(C.nativane_go_on_event(function, n.id, newHandle(c)), of, method)
 }
 
 func (n node) onBoolEvent(function C.nativane_go_bool_event_fn, of, method string, run func(bool)) {
@@ -175,6 +193,19 @@ func (n node) open(of, method string, owner Owner) {
 		n.app.complain(&call{of, method, here()}, "the owner is nil")
 	} else if given.id != 0 {
 		n.app.check(C.nativane_go_open(n.id, given.id), of, method)
+	}
+}
+
+// setNode sets a property whose value is another node.
+func (n node) setNode(function C.nativane_go_node_value_fn, of, method string, other Child) {
+	if !n.isUsable(of, method) {
+		return
+	}
+	given := nodeOf(other)
+	if given.app == nil {
+		n.app.complain(&call{of, method, here()}, "the node is nil")
+	} else if given.id != 0 {
+		n.app.check(C.nativane_go_set_node(function, n.id, given.id), of, method)
 	}
 }
 
@@ -366,6 +397,18 @@ func (ui UI) Handle() uint64 {
 }
 
 func init() {
+	platform.Widget = func(window any, of, method string, function unsafe.Pointer) unsafe.Pointer {
+		n := window.(Window).node
+		if !n.isUsable(of, method) {
+			return nil
+		}
+		var widget unsafe.Pointer
+		result := C.nativane_go_widget(C.nativane_go_widget_fn(function), n.id, &widget)
+		if !n.app.check(result, of, method) {
+			return nil
+		}
+		return widget
+	}
 	platform.Call = func(host any, of, method string, function unsafe.Pointer) {
 		n := host.(NativeHost).node
 		if n.isUsable("NativeHost", method) {

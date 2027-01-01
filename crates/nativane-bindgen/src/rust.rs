@@ -12,8 +12,12 @@ pub(crate) const HEADER: &str = "\
 /// Formats the source as `cargo fmt` does.
 pub(crate) fn rustfmt(source: &str) -> io::Result<String> {
     let program = std::env::var_os("RUSTFMT").unwrap_or_else(|| "rustfmt".into());
+    // Else it takes the `rustfmt.toml` of the current directory, or of the user.
+    let defaults = tempfile::Builder::new().suffix(".toml").tempfile()?;
     let mut child = Command::new(program)
         .args(["--edition", "2024", "--emit", "stdout"])
+        .arg("--config-path")
+        .arg(defaults.path())
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())

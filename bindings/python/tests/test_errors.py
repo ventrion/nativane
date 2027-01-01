@@ -52,6 +52,26 @@ class WhileTheInterfaceIsBuilt(unittest.TestCase):
         file = {e.filename for e in errors if isinstance(e, Error)}
         self.assertEqual(file, {__file__})
 
+    def test_a_label_names_one_node_that_can_have_a_name(self) -> None:
+        def build(ui: Ui) -> None:
+            city, first = ui.text_input(), ui.label().text("City")
+            ui.window().child(ui.column().child(first.names(city)).child(city))
+            ui.label().names(city)
+            ui.label().names(ui.separator())
+            ui.label().names("city")  # type: ignore[arg-type]
+
+        with self.assertRaises(InterfaceError) as raised:
+            App(ID).run(build)
+        errors = [str(error) for error in raised.exception.exceptions]
+        expected = [
+            "Label.names: another Label names this TextInput already",
+            'Label.names: property "names" takes no Separator',
+            "Label.names: takes a node, not 'city'",
+        ]
+        self.assertEqual(len(errors), len(expected))
+        for error, part in zip(errors, expected, strict=True):
+            self.assertIn(part, error)
+
     def test_an_exception_of_the_function_leaves_run_as_it_is(self) -> None:
         def build(ui: Ui) -> None:
             ui.window()

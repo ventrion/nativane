@@ -116,6 +116,14 @@ static void bytes_arrive(nva_node node, const char *name,
     CHECK_PROPERTY(node, name, "Bytes(<3 bytes>)");
 }
 
+/* How Rust shows a handle is its own business. */
+static void node_arrives(nva_node node, const char *name, nva_status (*set)(nva_node, nva_node),
+                         nva_node other)
+{
+    CHECK(set(node, other) == NVA_OK);
+    CHECK(strncmp(nva_test_property(node, name), "Node(Some(", 10) == 0);
+}
+
 static void strings_arrive(nva_node node, const char *name,
                            nva_status (*set)(nva_node, const char *const *, const size_t *, size_t))
 {
@@ -198,9 +206,11 @@ static void every_property_arrives(const struct scene *scene)
 #define INSETS(kind, property, min) insets_arrive(ARRIVES(kind, property));
 #define STRINGS(kind, property) strings_arrive(ARRIVES(kind, property));
 #define BYTES(kind, property) bytes_arrive(ARRIVES(kind, property));
+#define NODE(kind, property, other) \
+    node_arrives(ARRIVES(kind, property), scene->nodes[KIND_##other]);
 #define ENUM(kind, property, Of) \
     enum_arrives(scene->nodes[KIND_##kind], #property, #Of, USE(nva_##kind##_set_##property));
-    EVERY_PROPERTY(BOOL, F64, STRING, LENGTH, INSETS, STRINGS, BYTES, ENUM)
+    EVERY_PROPERTY(BOOL, F64, STRING, LENGTH, INSETS, STRINGS, BYTES, NODE, ENUM)
 #undef ARRIVES
 #undef BOOL
 #undef F64
@@ -209,6 +219,7 @@ static void every_property_arrives(const struct scene *scene)
 #undef INSETS
 #undef STRINGS
 #undef BYTES
+#undef NODE
 #undef ENUM
 }
 
@@ -335,6 +346,10 @@ static const char *action_for(const struct event *event)
         return "number 2000"; /* The end of the range that has_a_range gives. */
     if (strcmp(event->name, "change") == 0)
         return strcmp(event->type, "bool") == 0 ? "toggle" : "type W\303\266rter";
+    if (strcmp(event->name, "set_value") == 0)
+        return "type W\303\266rter";
+    if (strcmp(event->name, "click_part") == 0)
+        return "part left"; /* That has_a_part tells. */
     /* Of an OpenDialog and a SaveDialog. */
     if (strcmp(event->name, "confirm") == 0 && event->type[0] != '\0')
         return "type /W\303\266rter";
@@ -533,7 +548,7 @@ static int has_normal_texts(struct run *run)
     CHECK(nva_##kind##_set_##property(run->scene.nodes[KIND_##kind],                   \
                                       is_shortcut(#property) ? "F5" : #property, NVA_STRLEN) \
           == NVA_OK);
-    EVERY_PROPERTY(IGNORE, IGNORE, STRING, IGNORE, IGNORE, IGNORE, IGNORE, IGNORE)
+    EVERY_PROPERTY(IGNORE, IGNORE, STRING, IGNORE, IGNORE, IGNORE, IGNORE, IGNORE, IGNORE)
 #undef IGNORE
 #undef STRING
     /* With most roles, an item does something else than to tell of a click. */
@@ -598,6 +613,21 @@ static int has_a_row(struct run *run)
     return 1;
 }
 
+static void one_part(void *user_data, nva_value out)
+{
+    (void)user_data;
+    CHECK(USE(nva_value_add_part)(out, "left", NVA_STRLEN, "W\303\266rter", NVA_STRLEN, 1, 2, 30, 40)
+          == NVA_OK);
+}
+
+static int has_a_part(struct run *run)
+{
+    nva_node host = run->scene.nodes[KIND_native_host];
+    CHECK(USE(nva_native_host_set_parts)(host, one_part, NULL, NULL) == NVA_OK);
+    CHECK_TEXT(nva_test_parts(host), "left=W\303\266rter 1,2,30,40");
+    return 1;
+}
+
 static int close_the_window(struct run *run)
 {
     CHECK(run->errors == 0);
@@ -606,8 +636,8 @@ static int close_the_window(struct run *run)
 }
 
 static int (*const parts[])(struct run *) = {
-    shows_every_property, has_normal_texts, has_a_range, has_a_record, has_a_row, open_the_dialog,
-    ask_to_close_the_dialog, answer_every_question, cause_and_check_an_event,
+    shows_every_property, has_normal_texts, has_a_range, has_a_record, has_a_row, has_a_part,
+    open_the_dialog, ask_to_close_the_dialog, answer_every_question, cause_and_check_an_event,
     focus_every_kind,
     close_the_window,
 };
@@ -676,9 +706,11 @@ static struct bound bounds[] = {
 #define ENTRY_INSETS(kind, property, min) ENTRY(INSETS, kind, property, )
 #define ENTRY_STRINGS(kind, property) ENTRY(STRINGS, kind, property, )
 #define ENTRY_BYTES(kind, property) ENTRY(BYTES, kind, property, )
+/* No signal has a node for its value. */
+#define ENTRY_NODE(kind, property, other)
 #define ENTRY_ENUM(kind, property, Of) ENTRY(ENUM, kind, property, Of)
     EVERY_PROPERTY(ENTRY_BOOL, ENTRY_F64, ENTRY_STRING, ENTRY_LENGTH, ENTRY_INSETS,
-                   ENTRY_STRINGS, ENTRY_BYTES, ENTRY_ENUM)
+                   ENTRY_STRINGS, ENTRY_BYTES, ENTRY_NODE, ENTRY_ENUM)
 };
 
 static struct {
@@ -873,7 +905,9 @@ static void every_property_follows_signals(void)
 /* For the list of functions that were called. */
 #define ANY(kind, ...) FIRST(kind, __VA_ARGS__, )
 #define FIRST(kind, property, ...) count_call("nva_" #kind "_bind_" #property);
-    EVERY_PROPERTY(ANY, ANY, ANY, ANY, ANY, ANY, ANY, ANY)
+#define NONE(...)
+    EVERY_PROPERTY(ANY, ANY, ANY, ANY, ANY, ANY, ANY, NONE, ANY)
+#undef NONE
 #undef ANY
 #undef FIRST
     CHECK(nva_window_on_closed(scene.nodes[KIND_window], window_closed, NULL, NULL) == NVA_OK);
@@ -940,6 +974,9 @@ static void look_what_is_in_view(void *user_data)
             CHECK(nva_app_quit(scrolled.app) == NVA_OK);
             return;
         }
+        double height = 0;
+        CHECK(nva_node_computed_size(scrolled.view, NULL, &height) == NVA_OK);
+        CHECK(height == 100);
         CHECK(nva_node_scroll_into_view(scrolled.first) == NVA_OK);
     }
     CHECK(nva_app_post(scrolled.app, look_what_is_in_view, user_data, NULL) == NVA_OK);
@@ -962,6 +999,9 @@ static void a_node_is_scrolled_into_view(void)
         scrolled.last = button;
     }
     CHECK(USE(nva_node_scroll_into_view)(scrolled.last) == NVA_OK);
+    double width = 1, height = 1;
+    CHECK(USE(nva_node_computed_size)(scrolled.view, &width, &height) == NVA_OK);
+    CHECK(width == 0 && height == 0);
     scrolled.begun = time(NULL);
     CHECK(nva_app_post(app, look_what_is_in_view, NULL, NULL) == NVA_OK);
     CHECK(nva_app_run(app) == NVA_OK);
@@ -1078,6 +1118,22 @@ static void a_callback_can_fail(void)
     CHECK_TEXT(nva_last_error_message(), "no reason");
 }
 
+/* The rest is in embedded.h, for the platforms that have windows. */
+static void an_application_can_be_a_part_of_a_program(void)
+{
+    nva_app app = USE(nva_app_new_within)(NVA_ABI_VERSION, "org.example.Page", NVA_STRLEN);
+#ifdef HEADLESS
+    CHECK(app == 0 && nva_last_error() == NVA_ERROR_CAPABILITY);
+    CHECK(USE(nva_app_start)(app) == NVA_ERROR_HANDLE);
+    CHECK(USE(nva_app_quit_now)(app) == NVA_ERROR_HANDLE);
+#else
+    CHECK(nva_node_append(nva_window_new(app), nva_label_new(app)) == NVA_OK);
+    CHECK(USE(nva_app_start)(app) == NVA_OK);
+    CHECK(USE(nva_app_quit_now)(app) == NVA_OK);
+    CHECK_REFUSED(nva_app_quit(app), NVA_ERROR_ENDED);
+#endif
+}
+
 static void nothing_was_left_out(void)
 {
     int missing = 0;
@@ -1099,6 +1155,7 @@ int main(void)
     a_text_is_copied_and_pasted();
     an_error_can_be_asked_for();
     a_callback_can_fail();
+    an_application_can_be_a_part_of_a_program();
     nothing_was_left_out();
     return 0;
 }

@@ -42,8 +42,8 @@
     KIND(list, List, 0, 1) \
     KIND(native_host, NativeHost, 0, 1)
 
-/* BOOL(kind, property) and so on; F64 and INSETS also get the smallest value, and ENUM the name of the enum */
-#define EVERY_PROPERTY(BOOL, F64, STRING, LENGTH, INSETS, STRINGS, BYTES, ENUM) \
+/* BOOL(kind, property) and so on; F64 and INSETS also get the smallest value, ENUM the name of the enum, and NODE a kind that the other node can be of */
+#define EVERY_PROPERTY(BOOL, F64, STRING, LENGTH, INSETS, STRINGS, BYTES, NODE, ENUM) \
     STRING(window, id) \
     BOOL(window, visible) \
     STRING(window, accessible_label) \
@@ -195,6 +195,8 @@
     F64(label, column_span, 1.0) \
     STRING(label, text) \
     BOOL(label, wrap) \
+    ENUM(label, style, TextStyle) \
+    NODE(label, names, column) \
     STRING(button, id) \
     BOOL(button, visible) \
     STRING(button, accessible_label) \
@@ -454,7 +456,9 @@
     F64(native_host, grow, 0.0) \
     F64(native_host, shrink, 0.0) \
     ENUM(native_host, align_self, AlignSelf) \
-    F64(native_host, column_span, 1.0)
+    F64(native_host, column_span, 1.0) \
+    STRING(native_host, value) \
+    STRING(native_host, kind_name)
 
 /* PLAIN(kind, event, ""), or with a payload STRING, BOOL, F64 or STRINGS(kind, event, the property that the event has changed) */
 #define EVERY_EVENT(PLAIN, STRING, BOOL, F64, STRINGS) \
@@ -482,7 +486,9 @@
     STRINGS(table, change, "selection") \
     PLAIN(table, submit, "") \
     PLAIN(table_column, click, "") \
-    PLAIN(menu_item, click, "")
+    PLAIN(menu_item, click, "") \
+    STRING(native_host, set_value, "") \
+    STRING(native_host, click_part, "")
 
 /* CODE(enum or Capability, value in Rust, constant) */
 #define EVERY_CODE(CODE) \
@@ -524,7 +530,10 @@
     CODE(MenuRole, SelectAll, NVA_MENU_ROLE_SELECT_ALL) \
     CODE(ImageFit, Contain, NVA_IMAGE_FIT_CONTAIN) \
     CODE(ImageFit, Cover, NVA_IMAGE_FIT_COVER) \
-    CODE(ImageFit, Fill, NVA_IMAGE_FIT_FILL)
+    CODE(ImageFit, Fill, NVA_IMAGE_FIT_FILL) \
+    CODE(TextStyle, Body, NVA_TEXT_STYLE_BODY) \
+    CODE(TextStyle, Heading, NVA_TEXT_STYLE_HEADING) \
+    CODE(TextStyle, Title, NVA_TEXT_STYLE_TITLE)
 
 /* FUNCTION(name) */
 #define EVERY_FUNCTION(FUNCTION) \
@@ -534,7 +543,10 @@
     FUNCTION(nva_abi_version) \
     FUNCTION(nva_callback_fail) \
     FUNCTION(nva_app_new) \
+    FUNCTION(nva_app_new_within) \
     FUNCTION(nva_app_run) \
+    FUNCTION(nva_app_start) \
+    FUNCTION(nva_app_quit_now) \
     FUNCTION(nva_app_destroy) \
     FUNCTION(nva_app_post) \
     FUNCTION(nva_app_quit) \
@@ -548,6 +560,7 @@
     FUNCTION(nva_node_destroy) \
     FUNCTION(nva_node_clear) \
     FUNCTION(nva_node_focus) \
+    FUNCTION(nva_node_computed_size) \
     FUNCTION(nva_node_scroll_into_view) \
     FUNCTION(nva_node_set_context_menu) \
     FUNCTION(nva_node_remove_context_menu) \
@@ -558,6 +571,8 @@
     FUNCTION(nva_node_reset_records) \
     FUNCTION(nva_node_update_record) \
     FUNCTION(nva_node_scroll_to) \
+    FUNCTION(nva_native_host_set_parts) \
+    FUNCTION(nva_value_add_part) \
     FUNCTION(nva_source_new) \
     FUNCTION(nva_source_changed) \
     FUNCTION(nva_derived_new) \
@@ -899,6 +914,9 @@
     FUNCTION(nva_label_bind_text) \
     FUNCTION(nva_label_set_wrap) \
     FUNCTION(nva_label_bind_wrap) \
+    FUNCTION(nva_label_set_style) \
+    FUNCTION(nva_label_bind_style) \
+    FUNCTION(nva_label_set_names) \
     FUNCTION(nva_button_new) \
     FUNCTION(nva_button_set_id) \
     FUNCTION(nva_button_bind_id) \
@@ -1448,22 +1466,32 @@
     FUNCTION(nva_native_host_set_align_self) \
     FUNCTION(nva_native_host_bind_align_self) \
     FUNCTION(nva_native_host_set_column_span) \
-    FUNCTION(nva_native_host_bind_column_span)
+    FUNCTION(nva_native_host_bind_column_span) \
+    FUNCTION(nva_native_host_set_value) \
+    FUNCTION(nva_native_host_bind_value) \
+    FUNCTION(nva_native_host_set_kind_name) \
+    FUNCTION(nva_native_host_bind_kind_name) \
+    FUNCTION(nva_native_host_on_set_value) \
+    FUNCTION(nva_native_host_on_click_part)
 
 /* The same for those of nativane_gtk.h */
 #define EVERY_GTK_FUNCTION(GTK_FUNCTION) \
     GTK_FUNCTION(nva_gtk_native_host_set_content) \
-    GTK_FUNCTION(nva_gtk_native_host_remove_content)
+    GTK_FUNCTION(nva_gtk_native_host_remove_content) \
+    GTK_FUNCTION(nva_gtk_window_widget)
 
 /* The same for those of nativane_win32.h */
 #define EVERY_WIN32_FUNCTION(WIN32_FUNCTION) \
     WIN32_FUNCTION(nva_win32_control) \
     WIN32_FUNCTION(nva_win32_native_host_set_content) \
-    WIN32_FUNCTION(nva_win32_native_host_remove_content)
+    WIN32_FUNCTION(nva_win32_native_host_remove_content) \
+    WIN32_FUNCTION(nva_win32_window_widget) \
+    WIN32_FUNCTION(nva_win32_sizes)
 
 /* The same for those of nativane_appkit.h */
 #define EVERY_APPKIT_FUNCTION(APPKIT_FUNCTION) \
     APPKIT_FUNCTION(nva_appkit_native_host_set_content) \
-    APPKIT_FUNCTION(nva_appkit_native_host_remove_content)
+    APPKIT_FUNCTION(nva_appkit_native_host_remove_content) \
+    APPKIT_FUNCTION(nva_appkit_window_widget)
 
 #endif

@@ -25,7 +25,7 @@ WRONG: dict[str, Any] = {
 RIGHT = {"str": "a text", "float": "a number"}
 
 # The methods that call the function which they are given at once.
-CALLS = {"map", "combine", "update", "sort", "Ui.records"}
+CALLS = {"map", "combine", "update", "sort", "keep_sorted", "Ui.records"}
 
 
 def errors_of(build: Callable[[Ui], object]) -> list[Exception]:
@@ -87,6 +87,8 @@ def good(annotation: str, ui: Ui) -> Any:
         return lambda *values: "x"
     if "Signal" in annotation:
         return ui.state("b")
+    if "TableColumn" in annotation:
+        return ui.table_column()
     return ui.label()
 
 

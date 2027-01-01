@@ -55,6 +55,10 @@ name = "records"
 required-features = ["headless"]
 
 [[test]]
+name = "keep_sorted"
+required-features = ["headless"]
+
+[[test]]
 name = "reference"
 required-features = ["headless"]
 
@@ -65,7 +69,17 @@ harness = false
 required-features = ["gtk", "win32", "appkit"]
 
 [[test]]
+name = "off_the_main_thread"
+harness = false
+# It has an effect with AppKit only.
+required-features = ["headless"]
+
+[[test]]
 name = "signals"
+required-features = ["headless"]
+
+[[test]]
+name = "inputs"
 required-features = ["headless"]
 
 [[test]]

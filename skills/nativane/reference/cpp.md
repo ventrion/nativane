@@ -3,7 +3,7 @@
 
 The API of Nativane for applications in C++20, on Linux with GTK4, and on Windows and macOS with their own controls. [SKILL.md](../SKILL.md) has what holds for every language: the layout rules, and how to look at and operate a running application. `nativane skill install` puts this skill into your project; `cargo install --locked nativane-cli` installs the command.
 
-Contents: [Build with it](#build-with-it), [A whole application](#a-whole-application), [How it works](#how-it-works), [States and signals](#states-and-signals), [Rows that come and go](#rows-that-come-and-go), [Many records](#many-records), [Other threads](#other-threads), [Errors](#errors), [Quitting](#quitting), [Widgets of the platform](#widgets-of-the-platform), [Node kinds](#node-kinds), [Shared properties](#shared-properties), [Other methods](#other-methods), [Enums](#enums).
+Contents: [Build with it](#build-with-it), [A whole application](#a-whole-application), [How it works](#how-it-works), [States and signals](#states-and-signals), [Rows that come and go](#rows-that-come-and-go), [Many records](#many-records), [Other threads](#other-threads), [Errors](#errors), [Quitting](#quitting), [Widgets of the platform](#widgets-of-the-platform), [In an application that you have](#in-an-application-that-you-have), [Node kinds](#node-kinds), [Shared properties](#shared-properties), [Other methods](#other-methods), [Enums](#enums).
 
 ## Build with it
 
@@ -31,26 +31,26 @@ Get the archive.
 On Linux, for an ARM processor with `aarch64` in place of `x86_64`:
 
 ```sh
-curl -L https://github.com/ventrion/nativane/releases/download/v0.1.0/nativane-0.1.0-linux-x86_64.tar.gz | tar xz
+curl -L https://github.com/ventrion/nativane/releases/download/v0.2.0/nativane-0.2.0-linux-x86_64.tar.gz | tar xz
 ```
 
 On macOS, for both processors:
 
 ```sh
-curl -L https://github.com/ventrion/nativane/releases/download/v0.1.0/nativane-0.1.0-macos-universal.tar.gz | tar xz
+curl -L https://github.com/ventrion/nativane/releases/download/v0.2.0/nativane-0.2.0-macos-universal.tar.gz | tar xz
 ```
 
 On Windows, in PowerShell:
 
 ```powershell
-curl.exe -LO https://github.com/ventrion/nativane/releases/download/v0.1.0/nativane-0.1.0-windows-x86_64.zip
-Expand-Archive nativane-0.1.0-windows-x86_64.zip .
+curl.exe -LO https://github.com/ventrion/nativane/releases/download/v0.2.0/nativane-0.2.0-windows-x86_64.zip
+Expand-Archive nativane-0.2.0-windows-x86_64.zip .
 ```
 
 Then build with it, on macOS and Windows with the name of the directory there. The archive for Linux needs glibc 2.39 or later, as in Ubuntu 24.04, Debian 13 and Fedora 40.
 
 ```sh
-cmake -B build -DCMAKE_PREFIX_PATH=$PWD/nativane-0.1.0-linux-x86_64
+cmake -B build -DCMAKE_PREFIX_PATH=$PWD/nativane-0.2.0-linux-x86_64
 cmake --build build
 ```
 
@@ -242,7 +242,7 @@ int main()
 
 ## States and signals
 
-`ui.state(value)` makes a `nativane::state<T>`, which `set` and `update` change and `get` reads. The function of `update` gets a copy of the value by reference and returns nothing. `map` and `combine` derive a `nativane::signal<T>`, which is read only. A derived signal is computed again only when one of its inputs changes: what else its function reads, such as another state with `get`, is not followed, so name it as an input. A `state` is a `signal` too, and every signal has `get`. A property that is given a state or a signal follows it; a property that is given a value stops following. `get` returns a copy, and two calls give two: keep one in a variable before you take its `begin()` and `end()`.
+`ui.state(value)` makes a `nativane::state<T>`, which `set` and `update` change and `get` reads. The function of `update` gets a copy of the value by reference and returns nothing. `map` and `combine` derive a `nativane::signal<T>`, which is read only. A derived signal is computed again only when one of its inputs changes. So it is an error if its function reads another state, signal or records with `get`: name each with `combine`, as in `a.combine(b, f).combine(c, g)`. A `state` is a `signal` too, and every signal has `get`. A property that is given a state or a signal follows it; a property that is given a value stops following. `get` returns a copy, and two calls give two: keep one in a variable before you take its `begin()` and `end()`.
 
 State goes one way. A control that the user changes, such as a text input, check box, select or slider, and that follows a state needs `on_change` to set it, or what the user enters is undone. The values of a node cannot be read back from it: what the program needs later is in a state.
 
@@ -318,6 +318,15 @@ auto table = ui.table().grow(1)
     .on_change([=](const std::vector<std::string>& keys) { chosen.set(keys); })
     .on_submit([=] { open(chosen.get()); });
 
+// It follows the selection and the records.
+auto total = ui.label().text(
+    files.selected(chosen).map([](const std::vector<file>& found) {
+        int size = 0;
+        for (const file& f : found)
+            size += f.size;
+        return std::to_string(size) + " kB selected";
+    }));
+
 files.update("src/main.rs", [](file& f) { f.size = 14; });
 ```
 
@@ -329,13 +338,17 @@ files.update("src/main.rs", [](file& f) { f.size = 14; });
 | `update(key, [](T& record) { ... })` | Changes one in place, and returns whether there was one. The key stays the same. |
 | `remove(key)` | Takes it out, and returns whether there was one. |
 | `sort_by(by)` | Sorts them by a member, `&file::name`, by what a function of one record returns, or with a function of two that says whether the first comes before the second. Records that come later are not sorted in. |
+| `keep_sorted(column, by)` | A click on the header of the column sorts them by `by`, which is as for `sort_by`, and they stay sorted, see below. |
 | `set(records)` | Replaces all, by those of any range. |
 | `all()` | A copy of all of them, a `std::vector<T>` in their order, as to save them. |
 | `map([](const std::vector<T>& records) { ... })` | A signal of all of them, for example for their number. |
+| `selected(keys)` | A signal of the records with the keys of another signal, a `std::vector<T>` in their order. What is gone is not in it. |
 
-`records<T>` is a small handle like a state, to be captured by value. The records live as long as a copy, a signal or a table needs them, so a table goes on to show them without one. A type that can only be moved works too, without `get` and `update`, which copy.
+`records<T>` is a small handle like a state, to be captured by value. The records live as long as a copy, a signal or a table needs them, so a table goes on to show them without one. A type that can only be moved works too, without `get`, `selected` and `update`, which copy.
 
 Two records with the same key, or an empty key, are an error, which changes nothing, and so is an `update` of a record that was replaced while its function ran. `get`, `update` and `remove` of a key that is gone do nothing. If the function for the texts throws, or returns another number of them, the rows stay empty and the handler of `app::on_error` learns of it. `insert` and `remove` move every record after theirs, so take many out with one `set` of those that stay.
+
+**Kept sorted.** Call `keep_sorted` once for each column. The first one named sorts at the start; a click on another sorts by that, a second click on the same one reverses, and the arrow shows it. Equal records keep their order, also reversed, the selection stays with its records, and the column's own click handler runs after the sort. A new, changed or replaced record goes to its place, so `sort_by` and `insert` are errors from then on. Do not sort by hand.
 
 A [List](#list) shows the same records as rows of nodes:
 
@@ -439,7 +452,7 @@ auto quit = ui.button().text("Quit").on_click([=] { ui.quit(); });
 
 ## Widgets of the platform
 
-What no kind of node offers, such as a drawing or a video, is a widget of the platform in a `native_host`. Before you write a control that draws itself, read [A control of your own](own-control-cpp.md): it has the code for each platform, with keys, focus, a name for screen readers, dark colours and animation. [Show 3D](https://github.com/ventrion/nativane/blob/main/docs/guides/3d.md) has the graphics card draw, with OpenGL, Direct3D or Metal.
+For a chart, a rating or a diagram with parts that the user chooses, take [the canvas](https://nativane.dev/docs/canvas/), the extension `nativane-canvas`. What else no kind of node offers, such as a video, is a widget of the platform in a `native_host`. Before you write a control that draws itself, read [A control of your own](own-control-cpp.md): it has the code for each platform, with keys, focus, a name for screen readers, dark colours and animation. [Show 3D](https://github.com/ventrion/nativane/blob/main/docs/guides/3d.md) has the graphics card draw, with OpenGL, Direct3D or Metal.
 
 On Linux it is one of GTK. Include `<nativane/gtk.hpp>`, find the component with `find_package(nativane REQUIRED COMPONENTS gtk)` and link `nativane::gtk`. `content` takes a `GtkWidget *`; with gtkmm, pass `widget.gobj()`. The example is under [NativeHost](#nativehost).
 
@@ -465,6 +478,72 @@ auto host = ui.native_host().accessible_label("Calendar").content(calendar);
 ```
 
 Any `NSView` that is in no other view will do. The host retains it, so compile with `-fobjc-arc` and there is nothing to release. Its natural size is what AppKit knows of it, and otherwise the size that it has when it comes, so a view that only draws is made with a frame, or the node gets a width and a height. Its target and action are Objective-C: a target that holds a `nativane::state` brings a value into the interface.
+
+## In an application that you have
+
+A program with windows and a loop of its own takes one page or panel from Nativane: `start` in place of `run` builds the interface and returns, and `widget` of a `window` goes where any widget of the platform goes. With GTK4 it is a `GtkWidget *`, from `<nativane/gtk.hpp>`:
+
+```cpp
+/// Adds the page that Nativane shows.
+nativane::running add_appearance(GtkStack* pages)
+{
+    return nativane::app("dev.nativane.Embedded").start([=](nativane::ui ui) {
+        auto window = appearance(ui);
+        gtk_stack_add_titled(pages, window.widget(), "appearance", "Appearance");
+    });
+}
+```
+
+`start` returns a `nativane::running`, which can be moved. **Its end ends the page**, so keep it for as long as the page is to be there, or call `detach`. The page also ends with the window around it: `on_closed` runs in both cases. A program that ends its loop itself calls `quit` before, or lets go of the handle. If the interface could not be built, the handle is empty, and the error is on stderr, or in the `run_error` that `start` was given.
+
+You get no reference to the widget: it is held by the container that you put it into. If you keep one, the page stays when its window goes. The widget asks for the size of its content, and has the background and the fonts of its place; Tab goes in and out. Dialogs open over the window around it. Menus of the `window` are not shown, but context menus are.
+
+On Windows it is an `HWND` for `SetParent`, from `<nativane/win32.hpp>`. The program gives it its place, and asks `nativane::win32::sizes` what the content needs, as Windows asks no window for its size:
+
+```cpp
+/// Adds the page that Nativane shows.
+nativane::running add_appearance(HWND window)
+{
+    return nativane::app("dev.nativane.Embedded").start([=](nativane::ui ui) {
+        page = appearance(ui).widget();
+        SetParent(page, window);
+    });
+}
+
+/// Gives the list its place, and the pages theirs: in `WM_SIZE`, and in a `WM_NOTIFY` with
+/// `NVA_WIN32_SIZE_CHANGED`, when the page needs another size than before.
+void arrange(HWND window)
+{
+    RECT area{};
+    GetClientRect(window, &area);
+    const int side = 160 * static_cast<int>(GetDpiForWindow(window)) / 96;
+    MoveWindow(list, 0, 0, side, area.bottom, TRUE);
+    // What does not fit is cut off, so the page is never lower than it has to be.
+    const int width = area.right - side;
+    const int height =
+        std::max<int>(area.bottom, nativane::win32::sizes(page, width).least_height);
+    for (const HWND one : {general, page})
+        MoveWindow(one, side, 0, width, height, TRUE);
+}
+```
+
+A window has no references: the page closes with the window around it, or with `DestroyWindow`. Tab goes in and out if the loop calls `IsDialogMessage` for the window around, and has the page at its place in the Z order, which is the first after `SetParent`; without that call it goes around in the page. The background is the colour with which the window around erases its own, and where that is dark the page is, too. The font is that of the user. Call `start` with the awareness of the scale that the window around was made with, or `SetParent` fails.
+
+On macOS it is an `NSView *`, from `<nativane/appkit.hpp>`, for constraints or a frame, here in Objective-C++:
+
+```objc++
+/// Adds the page that Nativane shows, to the right of the list.
+nativane::running add_appearance(NSView* content, NSView* list)
+{
+    return nativane::app("dev.nativane.Embedded").start([=](nativane::ui ui) {
+        NSView* const view = appearance(ui).widget();
+        [content addSubview:view];
+        arrange(content, list, view);
+    });
+}
+```
+
+With constraints the page is as high as its width needs, and the window gets no smaller than the page needs. With frames the program asks `intrinsicContentSize`. Tab goes in and out by `nextKeyView`, or by the places if the window finds its order itself. The page also closes when `NSApplication` terminates; a program that ends its loop with `stop` calls `quit` before. Dialogs are sheets, of which a window shows one at a time. Create your own subclass of `NSApplication`, if you have one, before you call `start`.
 
 ## Node kinds
 
@@ -716,13 +795,16 @@ Shared properties: [common](#shared-common), [control](#shared-control), [item](
 [Other methods](#other-methods): `child(node)`, `children({first, second})`, `insert(index, node)`, `clear()`, `scroll_into_view()`, `context_menu(menu)`, `remove_context_menu()`, `detach()`, `destroy()`.
 
 ```cpp
+auto name = ui.text_input();
 auto column = ui.column()
                   .padding(16)
                   .gap(8)
                   .align(nativane::align::stretch)
                   .justify(nativane::justify::center)
-                  .child(ui.label().text("Name"))
-                  .child(ui.text_input().accessible_label("Name"))
+                  // The text of the label is the name of the field, also for
+                  // screen readers.
+                  .child(ui.label().text("Name").names(name))
+                  .child(name)
                   // One node can leave the `align` of its container.
                   .child(ui.button().text("Save").align_self(nativane::align_self::end));
 ```
@@ -777,15 +859,16 @@ Shared properties: [common](#shared-common), [control](#shared-control), [item](
 auto news = ui.state(false);
 // Cells are filled row by row. The column of the fields has `grow` and takes
 // the rest of the width, that of the labels is as wide as the widest.
+auto name = ui.text_input(), city = ui.text_input();
 auto form = ui.grid()
                 .columns(2)
                 .gap(8)
                 .padding(16)
                 .align(nativane::align::center)
-                .child(ui.label().text("Name"))
-                .child(ui.text_input().accessible_label("Name").grow(1))
-                .child(ui.label().text("City"))
-                .child(ui.text_input().accessible_label("City").grow(1))
+                .child(ui.label().text("Name").names(name))
+                .child(name.grow(1))
+                .child(ui.label().text("City").names(city))
+                .child(city.grow(1))
                 // Takes both columns of a row of its own, and makes neither wider.
                 .child(ui.checkbox()
                            .text("Send me news")
@@ -891,18 +974,24 @@ A piece of read-only text.
 
 Leave its height to the layout: what does not fit is cut off, and the inspection reports `text_clipped`. An empty Label is one line high and has no width. `wrap` is true by default.
 
+`style` makes it a heading, which screen readers find as one: `title` for that of a page, `heading` for that of a section. `names` takes the control beside it, or a container, whose name for screen readers is then the text of the Label, unless it has an `accessible_label`. A second Label for the same control is an error.
+
 `ui.label()` makes one, a `nativane::label`. It has no children.
 
 | Property | Default | What it is |
 |---|---|---|
 | `text(const property<std::string>& text)` | `""` | Text the node shows. |
 | `wrap(const property<bool>& wrap)` | `true` | Whether the text breaks into several lines when it does not fit. A TextArea without it scrolls sideways. |
+| `style(const property<nativane::text_style>& style)` | `text_style::body` | Whether the text is a heading, for the eyes and for screen readers. |
+| `names(const child& other)` | none | The node that the text of the Label names for assistive technology, as if it were its `accessible_label`, which wins if there is one. |
 
 Shared properties: [common](#shared-common), [control](#shared-control), [item](#shared-item).
 
 [Other methods](#other-methods): `scroll_into_view()`, `context_menu(menu)`, `remove_context_menu()`, `detach()`, `destroy()`.
 
 ```cpp
+// The heading of a page, for the eyes and for screen readers.
+auto title = ui.label().text("Downloads").style(nativane::text_style::title);
 auto files = ui.state(3);
 auto status = ui.label().id("status").text(
     files.map([](int count) { return std::to_string(count) + " files"; }));
@@ -942,7 +1031,7 @@ auto save = ui.button()
 
 A single-line text field.
 
-`on_change` gets the text that the user has made, and `on_submit` runs for Enter. A TextInput without a handler for `on_submit` leaves Enter to the primary button. It has no `text` of its own, so give it an `accessible_label`: a `placeholder` is not a name.
+`on_change` gets the text that the user has made, and `on_submit` runs for Enter. A TextInput without a handler for `on_submit` leaves Enter to the primary button. It has no `text` of its own, so have the Label beside it name it with `names`, or give it an `accessible_label`: a `placeholder` is not a name.
 
 `ui.text_input()` makes one, a `nativane::text_input`. It has no children.
 
@@ -1104,7 +1193,7 @@ auto slider = ui.slider()
 
 A bar that shows how far some work is.
 
-The part `value` / `maximum` of its bar is filled. With `indeterminate` it shows that something goes on, in the way of the platform, and ignores `value`. It takes no focus. It is 160 pixels wide where nothing else says so, and needs an `accessible_label`.
+The part `value` / `maximum` of its bar is filled. With `indeterminate` it shows that something goes on, in the way of the platform, and ignores `value`. It takes no focus. It is 160 pixels wide where nothing else says so, and needs a name: from a Label that `names` it, or its `accessible_label`.
 
 `ui.progress_bar()` makes one, a `nativane::progress_bar`. It has no children.
 
@@ -1179,7 +1268,7 @@ auto format = ui.select()
 
 Shows several options one below the other, each with a radio button, of which the user chooses one.
 
-Take it for one of a few options, all in sight. What a Select says of `value`, of the options and of what the application sets holds for it too. `on_change` comes once for each choice of the user. It has no `text` of its own, so give it an `accessible_label`.
+Take it for one of a few options, all in sight. What a Select says of `value`, of the options and of what the application sets holds for it too. `on_change` comes once for each choice of the user. It has no `text` of its own, so have the Label beside it name it with `names`, or give it an `accessible_label`.
 
 `ui.radio_group()` makes one, a `nativane::radio_group`. It has no children.
 
@@ -1262,7 +1351,7 @@ table.context_menu(ui.menu().child(remove));
 
 A column of a Table, with its header.
 
-`text` is its header. The Table does not sort: the application does, in `on_click` of the TableColumn, and `sort` shows the arrow. A column is 120 pixels wide where `width` says nothing else, and what is left of the width of the Table is shared by `grow`. The user may drag its width, and the application does not learn of that.
+`text` is its header. The Table does not sort: name the column to the records with `keep_sorted`, and a click on it sorts them and keeps them so. Else the application sorts, in `on_click` of the TableColumn, and `sort` shows the arrow. A column is 120 pixels wide where `width` says nothing else, and what is left of the width of the Table is shared by `grow`. The user may drag its width, and the application does not learn of that.
 
 `ui.table_column()` makes one, a `nativane::table_column`. It has no children.
 
@@ -1272,7 +1361,7 @@ A column of a Table, with its header.
 | `width(const property<nativane::length>& width)` | `length::auto_` | Width in logical pixels; for a Window or Dialog, the initial content width. |
 | `grow(const property<double>& grow)` | `0` | Share of the container's free space the node takes. In a Grid, it fills its cell, and its column takes the rest of the width. Smallest: `0`. |
 | `text_align(const property<nativane::text_align>& text_align)` | `text_align::start` | Where the texts of the column and its header are. |
-| `sort(const property<nativane::sort_order>& sort)` | `sort_order::none` | The arrow in the header. The rows are as the records are: the application sorts these. |
+| `sort(const property<nativane::sort_order>& sort)` | `sort_order::none` | The arrow in the header. The rows are as the records are, which the application sorts, unless the records are kept sorted: then they set this. |
 
 Shared properties: [common](#shared-common).
 
@@ -1428,13 +1517,23 @@ list.records(tasks, [=](nativane::signal<task> item) {
 
 Hosts one platform widget supplied by the application.
 
-What no kind of node offers, such as a drawing, a video or a browser view, is a widget of the platform in a NativeHost. It is a leaf in the layout. Give it `grow`, or a `width` and a `height`, where the widget has no size of its own. The widget gets the wheel first.
+What no kind of node offers, such as a drawing, a video or a browser view, is a widget of the platform in a NativeHost. It is a leaf in the layout. Give it `grow`, or a `width` and a `height`, where the widget has no size of its own. The widget gets the wheel first. An agent sees only its type and frame, unless `kind_name`, `value` and `parts` tell more. It sets a value and clicks on a part only through `on_set_value` and `on_click_part`, which do what the user does there.
 
 `ui.native_host()` makes one, a `nativane::native_host`. It has no children.
 
+| Property | Default | What it is |
+|---|---|---|
+| `value(const property<std::string>& value)` | `""` | What the widget shows, as a text for an agent, such as "3" for a rating. The user does not see it. |
+| `kind_name(const property<std::string>& kind_name)` | `""` | What kind of control the widget is, for an agent, such as "Rating". Shown in place of NativeHost. |
+
 Shared properties: [common](#shared-common), [control](#shared-control), [item](#shared-item).
 
-[Other methods](#other-methods): `focus()`, `scroll_into_view()`, `context_menu(menu)`, `remove_context_menu()`, `detach()`, `destroy()`, `content(widget)`, `remove_content()`, `follow(signal, function)`.
+| Event | The handler | When |
+|---|---|---|
+| `on_set_value(handler)` | `void(std::string)` | An agent asks for a value: do what the user does to choose it. Never sent for what the user does. The handler gets `value`: The value that the widget is to have. |
+| `on_click_part(handler)` | `void(std::string)` | An agent clicks on one of the `parts`: do what a click of the user there does. Never sent for one of the user. The handler gets `part`: The name of the part. |
+
+[Other methods](#other-methods): `focus()`, `scroll_into_view()`, `context_menu(menu)`, `remove_context_menu()`, `detach()`, `destroy()`, `content(widget)`, `remove_content()`, `follow(signal, function)`, `parts(function)`.
 
 ```cpp
 // With <nativane/gtk.hpp>, and `nativane::gtk` to link in CMake.
@@ -1517,6 +1616,7 @@ How a node takes part in its container's layout. Every kind except `Window` and 
 | `content(widget)` | NativeHost | Shows a widget of the platform in it, in place of the one it has. |
 | `remove_content()` | NativeHost | Takes the widget out of it, so that it can be used elsewhere. |
 | `follow(signal, function)` | NativeHost | Has the widget in it follow a state or signal: the function gets the value and shows it in the widget. It runs once the interface is built, and again after each handler that has changed the signal, until the node is destroyed. It may do what a handler may. A second call adds a function. |
+| `parts(function)` | NativeHost | Has a function tell an agent the parts of the widget, such as the bars of a chart, each with a name, a text and a frame in the host. It is asked whenever an agent looks, reads states and sets none. |
 
 ## Enums
 
@@ -1609,3 +1709,13 @@ How the picture of an Image lies in a frame of other proportions.
 | `nativane::image_fit::contain` | All of it, as large as fits, in the middle. |
 | `nativane::image_fit::cover` | It fills the frame, and what sticks out of the middle is cut off. |
 | `nativane::image_fit::fill` | Stretched to the frame, out of its proportions. |
+
+### TextStyle
+
+What the text of a Label is: how it looks, and what screen readers say of it.
+
+| Value | What it means |
+|---|---|
+| `nativane::text_style::body` | A text like any other. |
+| `nativane::text_style::heading` | The heading of a section, of level 2. |
+| `nativane::text_style::title` | The title of a page, a heading of level 1. |

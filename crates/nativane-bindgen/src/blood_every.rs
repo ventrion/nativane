@@ -5,7 +5,9 @@ use std::fmt::Write as _;
 
 use crate::blood::HEADER;
 use crate::rust::{pascal, snake};
-use crate::samples::{OWNER, RECORD_KEYS, Sample, SampleEvent, SampleNode, WINDOW, every};
+use crate::samples::{
+    OWNER, RECORD_KEYS, REFERRED, Sample, SampleEvent, SampleNode, WINDOW, every,
+};
 use crate::{Spec, Type};
 
 /// Generates `every.blood` of the program.
@@ -43,6 +45,10 @@ pub fn generate(spec: &Spec) -> String {
             (false, true) if node.is_opened => writeln!(out, "    {made}\n        .open(owner)"),
             (false, true) if node.id == OWNER => writeln!(out, "    let owner = {made}"),
             (false, true) => writeln!(out, "    let _ = {made}"),
+            (false, false) if node.id == REFERRED => writeln!(
+                out,
+                "    let {REFERRED} = {made}\n    let _ = all.child({REFERRED})"
+            ),
             (false, false) => writeln!(out, "    let _ = all.child({made})"),
         };
     }
@@ -109,6 +115,7 @@ fn literal(value: &Sample) -> String {
             let all: Vec<_> = bytes.iter().map(u8::to_string).collect();
             format!("[{}]", all.join(", "))
         }
+        Sample::Referred => REFERRED.into(),
         Sample::Auto => "nativane.AUTO".into(),
         Sample::Insets([t, r, b, l]) => format!(
             "nativane.Insets {{ top: {}, right: {}, bottom: {}, left: {} }}",

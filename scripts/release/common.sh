@@ -1,0 +1,95 @@
+# What the scripts that make packages share: library.sh, for Nativane, and extension.sh, for
+# an extension. They source it; it sets `root`, `target`, `platform` and what follows from it.
+#
+# It has to work with the Bash of macOS, version 3.2, and with Git Bash.
+
+root=$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd -P)
+is_windows='' is_macos=''
+if [[ $(uname) == Darwin ]]; then
+    is_macos=yes
+    # shellcheck source=scripts/macos/commands.sh
+    source "$root/scripts/macos/commands.sh"
+elif [[ ${OS:-} == Windows_NT ]]; then
+    is_windows=yes
+    # As all programs understand it, such as D:/nativane.
+    root=$(cygpath -m "$root")
+    # shellcheck source=scripts/windows/msvc.sh
+    source "$root/scripts/windows/msvc.sh"
+fi
+target=$root/target
+
+# A shared library is $prefix<name>$extension, and a program <name>$suffix.
+prefix=lib extension=so component=gtk suffix=
+targets=("$(uname -m)-unknown-linux-gnu")
+platform=linux-$(uname -m)
+if [[ $is_macos ]]; then
+    extension=dylib component=appkit platform=macos-universal
+    targets=(aarch64-apple-darwin x86_64-apple-darwin)
+    # The oldest macOS that has all that the backend calls (ADR 0018).
+    export MACOSX_DEPLOYMENT_TARGET=11.0
+    # As a Python for macOS 11 and both processors builds it.
+    python_platform=macosx-11.0-universal2
+elif [[ $is_windows ]]; then
+    prefix='' extension=dll component=win32 platform=windows-x86_64 suffix=.exe
+    targets=(x86_64-pc-windows-msvc)
+fi
+
+# Has CMake find the compiler of Visual Studio.
+cmake_compiler() {
+    [[ $is_windows ]] || return 0
+    use_msvc
+    export CMAKE_GENERATOR=Ninja CXX=cl
+}
+
+# merge_library <to> <library>...: the one for both processors of a Mac, and elsewhere the one
+# that there is, with what the linker of MSVC takes.
+merge_library() {
+    local to=$1
+    shift
+    if [[ $is_macos && $# -gt 1 ]]; then
+        lipo -create "$@" -output "$to"
+    else
+        cp "$1" "$to"
+    fi
+    [[ ! $is_windows ]] || cp "$1.lib" "$to.lib"
+}
+
+# pack <directory> <name> <to>: an archive of <directory>/<name> in <to>.
+pack() {
+    if [[ $is_windows ]]; then
+        (cd "$1" && cmake -E tar cf "$3/$2.zip" --format=zip "$2")
+    else
+        tar -C "$1" -czf "$3/$2.tar.gz" "$2"
+    fi
+}
+
+# unpack <from> <name> <directory>
+unpack() {
+    if [[ $is_windows ]]; then
+        (cd "$3" && cmake -E tar xf "$1/$2.zip")
+    else
+        tar -C "$3" -xzf "$1/$2.tar.gz"
+    fi
+}
+
+# build_wheel <project> <to>: the wheel of a project of Python that takes its library from
+# NATIVANE_LIBRARY, with a tag that PyPI takes.
+build_wheel() {
+    local built into
+    into=$(mktemp -d)
+    (
+        [[ ! $is_macos ]] || export _PYTHON_HOST_PLATFORM=$python_platform
+        uv build --wheel --out-dir "$into" "$1"
+    )
+    built=("$into"/*.whl)
+    if [[ $is_windows || $is_macos || ${NATIVANE_PACKAGES:-} == quick ]]; then
+        cp "${built[0]}" "$2"
+    else
+        # PyPI takes no wheel for "linux" but only one for a version of the C library.
+        # The library would do with 2.34, but systems before 2.39 have no GTK 4.14: there
+        # pip had better say that it has no wheel. auditwheel refuses if 2.39 is too old.
+        uvx auditwheel@6.8.2 repair --plat "manylinux_2_39_$(uname -m)" --only-plat \
+            --exclude '*' --wheel-dir "$2" "${built[0]}"
+    fi
+    rm -rf "$into"
+}

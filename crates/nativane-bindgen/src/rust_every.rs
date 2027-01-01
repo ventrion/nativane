@@ -6,7 +6,7 @@ use std::fmt::Write as _;
 use std::io;
 
 use crate::rust::{HEADER, pascal, rustfmt, snake};
-use crate::samples::{RECORD_KEYS, Sample, SampleEvent, SampleNode, every};
+use crate::samples::{PART, RECORD_KEYS, REFERRED, Sample, SampleEvent, SampleNode, every};
 use crate::{Spec, Type};
 
 /// Generates `every.rs` of the program, formatted by `rustfmt`.
@@ -23,7 +23,7 @@ fn source(spec: &Spec) -> String {
         "{HEADER}\n\
          //! The scenario `every`: a node of each kind with each property and event, and\n\
          //! one for each value of an enum.\n\n\
-         use nativane::{{{}, Insets, Length, Ui}};\n\
+         use nativane::{{{}, Insets, Length, Part, Rect, Ui}};\n\
          use nativane_conformance::Log;\n\n\
          pub(crate) fn every(ui: Ui) {{\n\
          let log = Log::new(ui);\n\
@@ -38,6 +38,8 @@ fn source(spec: &Spec) -> String {
             let _ = writeln!(out, "{made}.open(owner);");
         } else if node.id == crate::samples::OWNER {
             let _ = writeln!(out, "let owner = {made};");
+        } else if node.id == REFERRED {
+            let _ = writeln!(out, "let {REFERRED} = {made}; all.child({REFERRED});");
         } else if node.is_window {
             let _ = writeln!(out, "{made};");
         } else {
@@ -75,6 +77,13 @@ fn call_chain(node: &SampleNode) -> String {
              move |key| ui.label().text(key))"
         );
     }
+    if node.has_a_part() {
+        let _ = write!(
+            out,
+            ".parts(|| vec![Part {{ name: {PART:?}.into(), text: \"text\".into(), \
+             frame: Rect {{ x: 1.0, y: 2.0, width: 3.0, height: 4.0 }} }}])"
+        );
+    }
     out
 }
 
@@ -102,6 +111,7 @@ fn literal(value: &Sample) -> String {
         Sample::Text(value) => format!("{value:?}"),
         Sample::Texts(texts) => format!("{texts:?}"),
         Sample::Bytes(bytes) => format!("{bytes:?}"),
+        Sample::Referred => REFERRED.into(),
         Sample::Auto => "Length::AUTO".into(),
         Sample::Insets([t, r, b, l]) => format!("Insets::new({t:?}, {r:?}, {b:?}, {l:?})"),
         Sample::Enum(name, value) => format!("{name}::{}", pascal(value)),

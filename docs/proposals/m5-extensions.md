@@ -228,6 +228,8 @@ The binding writes the drawing into one list of numbers and one text, and hands 
 
 At 60 pictures a second there are 16 ms for each, so 10,000 moving shapes are too many for Python here, and 1,000 are not. A call for each shape would take three times as long as the list. Cairo is faster here, but only GSK can use a graphics card, so I would take GSK.
 
+**Since it is built,** from Rust, on the same server while others worked on it (`extensions/canvas/examples/times.rs`): 10,000 shapes are drawn in 0.3 ms and handed over in 0.9 ms. GTK builds the picture in 17 ms, and its pixels on the processor take 69 ms. From a key to the picture that shows the choice it takes 15 ms with 10 shapes, 27 ms with 1,000 and 195 ms with 10,000. The 11 ms for Python above are those of the trial: with the pen as it is, which has a brush, checks each call and writes each shape, Python takes 19 ms for the 10,000 shapes, and Go under 1 ms.
+
 ### Left out
 
 - **At first:** curves, pictures, clipping, moving and turning, free pointer and keys, the wheel. The ticket has them. A chart does not need them, a game does.

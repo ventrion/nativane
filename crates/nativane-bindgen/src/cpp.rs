@@ -16,6 +16,8 @@ pub(crate) const HEADER: &str = "\
 
 /// The kind whose content is a widget of the platform.
 const NATIVE_HOST: &str = "NativeHost";
+/// The kind that can be embedded.
+const WINDOW: &str = "Window";
 /// The kind that shows records.
 const TABLE: &str = "Table";
 const LIST: &str = "List";
@@ -25,14 +27,17 @@ const LIST: &str = "List";
 const NAMES: &[&str] = &[
     "app",
     "child",
+    "computed",
     "detail",
     "detail_access",
     "error",
     "insets",
     "length",
     "nativane",
+    "part",
     "property",
     "records",
+    "rect",
     "run_error",
     "signal",
     "state",
@@ -41,10 +46,10 @@ const NAMES: &[&str] = &[
 
 /// Members of `ui` and of a typed handle that the binding for Rust does not
 /// have, whose names are taken already.
-const MEMBERS: &[&str] = &["handle", "make", "post", "change"];
+const MEMBERS: &[&str] = &["handle", "make", "parts", "post", "change"];
 
 /// The keywords of C++ in lower case, with the other spellings of operators.
-const KEYWORDS: &[&str] = &[
+pub(crate) const KEYWORDS: &[&str] = &[
     "alignas",
     "alignof",
     "and",
@@ -198,6 +203,9 @@ pub fn generate(spec: &Spec) -> String {
     for kind in &spec.kinds {
         class(&mut out, spec, kind);
     }
+    if let Some(host) = spec.host() {
+        base(&mut out, spec, host);
+    }
     ui(&mut out, spec);
     out.push_str("} // namespace nativane\n\n#endif\n");
     out
@@ -275,6 +283,8 @@ struct Class {
     name: String,
     /// The name of the kind in the C ABI.
     of_c: String,
+    /// Whether it is the base of the handles of extensions, whose name nobody knows here.
+    is_base: bool,
 }
 
 impl Class {
@@ -285,16 +295,22 @@ impl Class {
             let _ = writeln!(out, "{}", line.trim_end());
         }
         out.push_str(template);
+        let (returns, this) = match self.is_base {
+            true => ("Self".to_owned(), "static_cast<const Self&>(*this)"),
+            false => (format!("nativane::{}", self.name), "*this"),
+        };
         let _ = writeln!(
             out,
-            "    nativane::{} {signature} const\n    {{\n{body}        return *this;\n    }}\n",
-            self.name
+            "    {returns} {signature} const\n    {{\n{body}        return {this};\n    }}\n"
         );
     }
 
     /// The place of a call in an error.
     fn call(&self, method: &str) -> String {
-        format!("{{\"{}\", \"{method}\", where}}", self.name)
+        match self.is_base {
+            true => format!("{{Self::kind_name, \"{method}\", where}}"),
+            false => format!("{{\"{}\", \"{method}\", where}}", self.name),
+        }
     }
 }
 
@@ -302,6 +318,7 @@ fn class(out: &mut String, spec: &Spec, kind: &Kind) {
     let class = Class {
         name: name(&kind.name),
         of_c: snake(&kind.name),
+        is_base: false,
     };
     // Only a Window and a Dialog can be opened over, and only they close.
     let base = if kind.is_child() {
@@ -330,62 +347,21 @@ fn class(out: &mut String, spec: &Spec, kind: &Kind) {
     }
     children(out, &class, kind.children, spec.has_guests(kind));
     if kind.focusable {
-        class.method(
-            out,
-            "Gives it the keyboard focus, when all changes made so far are shown. The last\n\
-             call before that counts. Without effect if it is not shown or not enabled by\n\
-             then.",
-            "",
-            &format!("focus({WHERE})"),
-            &format!(
-                "        change(&nva_node_focus, {});\n",
-                class.call("focus")
-            ),
-        );
+        focus(out, &class);
     }
     if kind.is_item() {
-        class.method(
-            out,
-            "Scrolls every ScrollView that it is in, as far as needed to show it, when all\n\
-             changes made so far are shown. In each ScrollView the last call before that\n\
-             counts. Without effect if it is not shown by then.",
-            "",
-            &format!("scroll_into_view({WHERE})"),
-            &format!(
-                "        change(&nva_node_scroll_into_view, {});\n",
-                class.call("scroll_into_view")
-            ),
-        );
+        scroll_into_view(out, &class);
     }
     if spec.has_context_menu(kind) {
-        class.method(
-            out,
-            "Opens this Menu when the user asks for one here, as with the right button. Where\n\
-             several nodes at one place have one, it is that of the innermost. A Menu that is\n\
-             in a window or belongs to another node is an error.\n\n\
-             It goes with this node, and the one that this had so far is destroyed. A\n\
-             shortcut in it is shown and does nothing: give it to an item of the bar.",
-            "    template <std::same_as<nativane::menu> M>\n",
-            &format!("context_menu(const M& menu,\n        {WHERE})"),
-            &format!(
-                "        detail::context_menu(handle(), menu, {});\n",
-                class.call("context_menu")
-            ),
-        );
-        class.method(
-            out,
-            "Destroys the Menu that `context_menu` has set.",
-            "",
-            &format!("remove_context_menu({WHERE})"),
-            &format!(
-                "        change(&nva_node_remove_context_menu, {});\n",
-                class.call("remove_context_menu")
-            ),
-        );
+        context_menu(out, &class);
     }
     if kind.name == NATIVE_HOST {
         content(out, &class);
         follow(out, &class);
+        parts(out, &class);
+    }
+    if kind.name == WINDOW {
+        widget(out, &class);
     }
     if kind.name == TABLE {
         records(out, &class);
@@ -432,21 +408,10 @@ fn class(out: &mut String, spec: &Spec, kind: &Kind) {
         );
     }
     if kind.is_child() {
-        class.plain(
-            out,
-            "detach",
-            "Takes it out of its parent. It keeps its state and can be a child again.\n\n\
-             Until then it is alive, with its handlers and what they hold: use `destroy` if\n\
-             it is not needed again.",
-        );
+        detach(out, &class);
     }
     if kind.is_destroyed() {
-        class.plain(
-            out,
-            "destroy",
-            "Destroys it with all that is in it. Its handlers are destroyed too, and using\n\
-             it again is an error.",
-        );
+        destroy(out, &class);
     }
     let _ = writeln!(
         out,
@@ -470,6 +435,109 @@ impl Class {
             self.call(method)
         );
     }
+}
+
+/// The base of the handles of extensions, with what every host has.
+fn base(out: &mut String, spec: &Spec, host: &Kind) {
+    let class = Class {
+        name: "host_of".into(),
+        of_c: snake(&host.name),
+        is_base: true,
+    };
+    out.push_str(
+        "/// What the handle of an extension has as every `native_host` has it. `Self` is the\n\
+         /// type of the handle, see <nativane/extension.hpp>.\n\
+         template <class Self>\nclass host_of : public nativane::child {\npublic:\n",
+    );
+    for property in spec.properties_of_every_host() {
+        setter(out, &class, property);
+    }
+    focus(out, &class);
+    scroll_into_view(out, &class);
+    context_menu(out, &class);
+    follow(out, &class);
+    detach(out, &class);
+    destroy(out, &class);
+    out.push_str(
+        "protected:\n    \
+         explicit host_of(nva_node handle) noexcept : nativane::child(handle) {}\n};\n\n",
+    );
+}
+
+fn focus(out: &mut String, class: &Class) {
+    class.method(
+        out,
+        "Gives it the keyboard focus, when all changes made so far are shown. The last\n\
+         call before that counts. Without effect if it is not shown or not enabled by\n\
+         then.",
+        "",
+        &format!("focus({WHERE})"),
+        &format!(
+            "        change(&nva_node_focus, {});\n",
+            class.call("focus")
+        ),
+    );
+}
+
+fn scroll_into_view(out: &mut String, class: &Class) {
+    class.method(
+        out,
+        "Scrolls every ScrollView that it is in, as far as needed to show it, when all\n\
+         changes made so far are shown. In each ScrollView the last call before that\n\
+         counts. Without effect if it is not shown by then.",
+        "",
+        &format!("scroll_into_view({WHERE})"),
+        &format!(
+            "        change(&nva_node_scroll_into_view, {});\n",
+            class.call("scroll_into_view")
+        ),
+    );
+}
+
+fn context_menu(out: &mut String, class: &Class) {
+    class.method(
+        out,
+        "Opens this Menu when the user asks for one here, as with the right button. Where\n\
+         several nodes at one place have one, it is that of the innermost. A Menu that is\n\
+         in a window or belongs to another node is an error.\n\n\
+         It goes with this node, and the one that this had so far is destroyed. A\n\
+         shortcut in it is shown and does nothing: give it to an item of the bar.",
+        "    template <std::same_as<nativane::menu> M>\n",
+        &format!("context_menu(const M& menu,\n        {WHERE})"),
+        &format!(
+            "        detail::context_menu(handle(), menu, {});\n",
+            class.call("context_menu")
+        ),
+    );
+    class.method(
+        out,
+        "Destroys the Menu that `context_menu` has set.",
+        "",
+        &format!("remove_context_menu({WHERE})"),
+        &format!(
+            "        change(&nva_node_remove_context_menu, {});\n",
+            class.call("remove_context_menu")
+        ),
+    );
+}
+
+fn detach(out: &mut String, class: &Class) {
+    class.plain(
+        out,
+        "detach",
+        "Takes it out of its parent. It keeps its state and can be a child again.\n\n\
+         Until then it is alive, with its handlers and what they hold: use `destroy` if\n\
+         it is not needed again.",
+    );
+}
+
+fn destroy(out: &mut String, class: &Class) {
+    class.plain(
+        out,
+        "destroy",
+        "Destroys it with all that is in it. Its handlers are destroyed too, and using\n\
+         it again is an error.",
+    );
 }
 
 /// The methods of a Table for its records.
@@ -582,6 +650,36 @@ fn content(out: &mut String, class: &Class) {
     );
 }
 
+/// The method that gives the widget of an embedded Window, whose type the header of the
+/// platform adds.
+fn widget(out: &mut String, class: &Class) {
+    let template = "    template <class Platform = detail::include_the_header_of_the_platform>\n";
+    let doc = "The widget that shows the content of this window, in place of a window that Nativane\n\
+               makes, for a program that has windows of its own and calls `app::start`: with GTK a\n\
+               `GtkWidget *`, on Windows an `HWND`, on macOS an `NSView *`. This needs the header of\n\
+               the platform, <nativane/gtk.hpp>, <nativane/win32.hpp> or <nativane/appkit.hpp>,\n\
+               which says how the program puts it into its own window. Every call returns the same\n\
+               one.\n\n\
+               This window closes, with `on_closed`, when the one around the widget is destroyed.\n\
+               When this one goes first, the widget stays, empty.\n\n\
+               It is an error to ask for it once the window is shown in one of its own; null comes\n\
+               back then.";
+    for line in doc.lines() {
+        let _ = writeln!(out, "{}", format!("    /// {line}").trim_end());
+    }
+    let _ = writeln!(
+        out,
+        "{template}    [[nodiscard]] typename Platform::widget* widget(\n        {WHERE}) const\n    \
+         {{\n        \
+         typename Platform::widget* const made =\n            \
+         handle() == 0 ? nullptr : Platform::widget_of(handle());\n        \
+         if (handle() != 0 && made == nullptr)\n            \
+         detail::report(nva_last_error(), {});\n        \
+         return made;\n    }}\n",
+        class.call("widget")
+    );
+}
+
 /// The method that has the widget in a NativeHost follow a signal.
 fn follow(out: &mut String, class: &Class) {
     class.method(
@@ -609,6 +707,35 @@ fn follow(out: &mut String, class: &Class) {
     );
 }
 
+/// The method that has a NativeHost tell its parts.
+fn parts(out: &mut String, class: &Class) {
+    class.method(
+        out,
+        "Has a function tell the parts of the widget in it, such as the bars of a chart, for\n\
+         an agent that looks at the application. It returns a range of `nativane::part`.\n\n    \
+         host.kind_name(\"Rating\")\n        \
+         .value(rating.map([](int stars) { return std::to_string(stars); }))\n        \
+         .parts([] {\n            \
+         std::vector<nativane::part> parts;\n            \
+         for (int n = 1; n <= 5; ++n) {\n                \
+         const std::string name = std::to_string(n);\n                \
+         parts.push_back({name, name + \" stars\", {(n - 1) * 28.0, 0, 28, 26}});\n            \
+         }\n            \
+         return parts;\n        \
+         })\n        \
+         .on_click_part([=](std::string star) { rating.set(std::stoi(star)); });\n\n\
+         It is asked whenever somebody looks, and only then, so it tells what is there now\n\
+         and nothing has to be said when that changes. It may read states but not set any. A\n\
+         second call replaces it.",
+        "    template <class F>\n        requires detail::tells_parts<std::decay_t<F>>\n",
+        &format!("parts(F&& parts,\n        {WHERE})"),
+        &format!(
+            "        detail::set_parts(handle(), std::forward<F>(parts), {});\n",
+            class.call("parts")
+        ),
+    );
+}
+
 /// The default of a property.
 pub(crate) fn default_text(property: &Property) -> String {
     match &property.default {
@@ -621,7 +748,7 @@ pub(crate) fn default_text(property: &Property) -> String {
         Default::Insets([t, r, b, l]) => format!("`{t}`, `{r}`, `{b}`, `{l}`"),
         Default::Strings(texts) if texts.is_empty() => "none".into(),
         Default::Strings(texts) => format!("`{texts:?}`"),
-        Default::Bytes => "none".into(),
+        Default::Bytes | Default::Node => "none".into(),
         Default::Enum(value) => match &property.ty {
             Type::Enum(of) => format!("`{}::{}`", name(of), name(value)),
             _ => format!("`{value}`"),
@@ -631,6 +758,9 @@ pub(crate) fn default_text(property: &Property) -> String {
 
 /// The parameter of the method of a property, before the place of the call.
 pub(crate) fn setter_parameter(property: &Property) -> String {
+    if property.ty == Type::Node {
+        return "const child& other".into();
+    }
     format!(
         "const property<{}>& {}",
         cpp_type(&property.ty),
@@ -646,27 +776,24 @@ pub(crate) fn handler_arguments(event: &KindEvent) -> String {
 
 fn setter(out: &mut String, class: &Class, property: &Property) {
     let default = default_text(property);
-    let min = property.min.map(|min| format!(" Smallest: `{min}`."));
+    let doc = format!("{}\n\n{}", property.doc, property.limits(&default, "`"));
     let method = name(&property.name);
+    let (of_c, of_spec, call) = (&class.of_c, &property.name, class.call(&method));
+    let body = match property.ty {
+        Type::Node => {
+            format!("        detail::refer(&nva_{of_c}_set_{of_spec}, handle(), other, {call});\n")
+        }
+        _ => format!(
+            "        {method}.apply(handle(), &nva_{of_c}_set_{of_spec}, &nva_{of_c}_bind_{of_spec},\n            \
+             {call});\n"
+        ),
+    };
     class.method(
         out,
-        &format!(
-            "{}\n\nDefault: {default}.{}",
-            property.doc,
-            min.unwrap_or_default()
-        ),
+        doc.trim_end(),
         "",
-        &format!(
-            "{method}({},\n        {WHERE})",
-            setter_parameter(property)
-        ),
-        &format!(
-            "        {method}.apply(handle(), &nva_{of_c}_set_{of_spec}, &nva_{of_c}_bind_{of_spec},\n            \
-             {});\n",
-            class.call(&method),
-            of_c = class.of_c,
-            of_spec = property.name,
-        ),
+        &format!("{method}({},\n        {WHERE})", setter_parameter(property)),
+        &body,
     );
 }
 
@@ -785,6 +912,7 @@ pub(crate) fn cpp_type(ty: &Type) -> String {
         Type::Insets => "nativane::insets".into(),
         Type::Strings => "std::vector<std::string>".into(),
         Type::Bytes => "std::span<const std::byte>".into(),
+        Type::Node => "nativane::child".into(),
         Type::Enum(of) => format!("nativane::{}", name(of)),
     }
 }

@@ -125,17 +125,30 @@ impl Shared {
     /// Looks whether an event in a window asks for a context menu, before a view gets it,
     /// or once the views of the application have left it (`is_left`). Returns whether that
     /// is done with.
-    pub fn menu_asked(&self, window: &NSWindow, event: &NSEvent, is_left: bool) -> bool {
+    pub fn menu_asked(
+        &self,
+        root: NodeId,
+        window: &NSWindow,
+        event: &NSEvent,
+        is_left: bool,
+    ) -> bool {
         if !sys::asks_for_menu(event) || self.busy.get() > 0 || sys::is_on_bar(window, event) {
             return false;
         }
+        let Some(content) = self.with_window(root, |window| window.content.clone()) else {
+            return false;
+        };
+        if self.is_embedded(root) {
+            // Something of the program may lie over it, or beside it.
+            let under = sys::view_under(window, event);
+            if !under.is_some_and(|under| under.isDescendantOf(&content)) {
+                return false;
+            }
+        }
         // One that still waits for a turn is not to open over what is asked for now.
         self.asked_menu.take();
-        let place = window.contentView();
-        let place =
-            place.map(|content| content.convertPoint_fromView(event.locationInWindow(), None));
-        let node = self.node_of(window).zip(place);
-        let Some(node) = node.and_then(|(root, place)| self.node_at(root, place)) else {
+        let place = content.convertPoint_fromView(event.locationInWindow(), None);
+        let Some(node) = self.node_at(root, place) else {
             return false;
         };
         let Some((owner, menu)) = self.sink.context_menu_at(node) else {
@@ -233,7 +246,7 @@ impl Shared {
     /// Opens a menu and returns once it is closed.
     fn open_context_menu(&self, owner: NodeId, menu: NodeId, event: &NSEvent) {
         let window = Self::top(&self.nodes.borrow(), owner);
-        let content = window.and_then(|window| self.window(window)?.contentView());
+        let content = window.and_then(|w| self.with_window(w, |window| window.content.clone()));
         let native = self.with_node(menu, |entry| entry.entry.as_ref()?.menu());
         if let Some((content, native)) = content.zip(native.flatten()) {
             let open = Open {

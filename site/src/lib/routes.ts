@@ -11,6 +11,8 @@ const routes: [RegExp, (found: RegExpExecArray) => string][] = [
   [/^docs\/guides\/README\.md$/, () => '/docs/guides/'],
   [/^docs\/guides\/([a-z0-9-]+)\.md$/, (m) => `/docs/guides/${m[1]}/`],
   [/^docs\/state\.md$/, () => '/docs/state/'],
+  [/^docs\/canvas\.md$/, () => '/docs/canvas/'],
+  [/^docs\/extensions\.md$/, () => '/docs/extensions/'],
   [/^docs\/inspection\.schema\.json$/, () => '/docs/inspect/protocol/'],
   [/^skills\/nativane\/SKILL\.md$/, () => '/docs/agents/'],
   [/^skills\/nativane\/reference\/([a-z]+)\.md$/, (m) => `/docs/reference/${m[1]}/`],

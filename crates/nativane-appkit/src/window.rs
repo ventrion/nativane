@@ -32,7 +32,8 @@ struct Around {
 /// What only a Window, a Dialog or a Message has. Sizes are of the content area, unless
 /// something else is said.
 pub(crate) struct Window {
-    pub native: Retained<NSWindow>,
+    /// `None` for an embedded Window, which is in one of the program.
+    pub native: Option<Retained<NSWindow>>,
     /// The view with all controls.
     pub content: Retained<NSView>,
     /// The windows of an application count from 0.
@@ -56,6 +57,7 @@ pub(crate) struct Window {
     /// Whether a Column or Row in it has a name.
     pub has_groups: bool,
     around: Option<Around>,
+    title: Retained<NSString>,
     /// What the application has given it for a screen reader.
     name: Option<Retained<NSString>>,
     /// Of a Dialog or a Message: whether it is on the screen.
@@ -70,7 +72,12 @@ impl Window {
         listener: &Listener,
         number: u64,
         kind: WidgetKind,
+        is_embedded: bool,
     ) -> Window {
+        let content = sys::new_content_view(main, listener);
+        if is_embedded {
+            return Window::of(content, number);
+        }
         let is_dialog = kind == WidgetKind::Dialog;
         let native = sys::new_window(main, listener, kind);
         // Else the size of a window could be that of another one.
@@ -78,7 +85,6 @@ impl Window {
         native.setRestorable(false);
         // The default of the spec. A new one of macOS 15 and 26 has no title either.
         native.setTitle(&NSString::new());
-        let content = sys::new_content_view(main, listener);
         let around = is_dialog.then(|| {
             let view = NSView::new(main);
             let heading = NSTextField::labelWithString(&NSString::new(), main);
@@ -100,11 +106,22 @@ impl Window {
         Window {
             scale: Scale(native.backingScaleFactor()),
             least: native.minSize(),
-            native,
+            native: Some(native),
+            around,
+            ..Window::of(content, number)
+        }
+    }
+
+    fn of(content: Retained<NSView>, number: u64) -> Window {
+        Window {
+            scale: Scale(1.0),
+            least: NSSize::ZERO,
+            native: None,
             content,
             number,
             was_shown: false,
-            around,
+            around: None,
+            title: NSString::new(),
             name: None,
             is_up: false,
             menus: Menus::default(),
@@ -124,16 +141,23 @@ impl Window {
 
     pub fn set_min_size(&mut self, size: Size) {
         self.min_size = size;
+        let Some(native) = &self.native else {
+            // The shell asks for it, see `follow_size`.
+            return;
+        };
         self.may_be_small = true;
         // Only the width: the height that is needed depends on it, and AppKit knows
         // one for all. See `limit`.
         let width = self.scale.up(size.width);
-        self.native.setContentMinSize(NSSize::new(width, 0.0));
+        native.setContentMinSize(NSSize::new(width, 0.0));
     }
 
     /// The title of the window, which a Dialog also shows above its content.
     pub fn set_title(&mut self, title: &NSString) {
-        self.native.setTitle(title);
+        self.title = title.copy();
+        if let Some(native) = &self.native {
+            native.setTitle(title);
+        }
         if let Some(around) = &self.around {
             around.heading.setStringValue(title);
             around.heading.setHidden(title.is_empty());
@@ -145,10 +169,16 @@ impl Window {
     /// The name for a screen reader. AppKit gives a sheet none of itself.
     pub fn set_name(&mut self, name: Option<&NSString>) {
         self.name = name.map(NSString::copy);
-        let title = self.native.title();
-        let title = (self.around.is_some() && !title.is_empty()).then_some(title);
-        let name = self.name.as_deref().or(title.as_deref());
-        self.native.setAccessibilityLabel(name);
+        if let Some(native) = &self.native {
+            let title = (self.around.is_some() && !self.title.is_empty()).then_some(&*self.title);
+            native.setAccessibilityLabel(self.name.as_deref().or(title));
+        }
+    }
+
+    /// That of an embedded Window, which has no title bar.
+    pub fn name_in_program(&self) -> Option<Retained<NSString>> {
+        let title = (!self.title.is_empty()).then(|| self.title.clone());
+        self.name.clone().or(title)
     }
 
     /// How high the title in a Dialog is, with the space above it.
@@ -188,12 +218,14 @@ impl Window {
     fn outer(&self, size: NSSize) -> NSSize {
         let size = NSSize::new(size.width, size.height + self.heading_height());
         let area = NSRect::new(NSPoint::ZERO, size);
-        self.native.frameRectForContentRect(area).size
+        let native = self.native.as_ref();
+        native.map_or(size, |native| native.frameRectForContentRect(area).size)
     }
 
     fn fills_screen(&self) -> bool {
-        let styles = self.native.styleMask();
-        styles.contains(NSWindowStyleMask::FullScreen)
+        self.native
+            .as_ref()
+            .is_some_and(|native| native.styleMask().contains(NSWindowStyleMask::FullScreen))
     }
 
     /// The least width and the least height that the window may have when it gets
@@ -262,6 +294,18 @@ impl Shared {
         let Some((native, is_visible, is_first)) = found else {
             return;
         };
+        let Some(native) = native else {
+            // It has its place, and does not take the focus.
+            if !is_visible {
+                self.close_menus_in(node);
+            }
+            let content = self.with_window(node, |window| window.content.clone());
+            if let Some(content) = content {
+                content.setHidden(!is_visible);
+            }
+            self.color_buttons(node);
+            return;
+        };
         if !is_visible {
             menu_bar::outdate();
             self.close_menus_in(node);
@@ -281,6 +325,8 @@ impl Shared {
             self.next_place.set(Some(next));
         }
         self.is_in_front(node);
+        // A program that runs already comes to the front when the user wants it.
+        let is_very_first = is_very_first && !self.is_guest.get();
         presence::show(self.main, &native, is_very_first);
         self.color_buttons(node);
         self.color_sheets(node);
@@ -307,13 +353,16 @@ impl Shared {
         let Some((native, size, is_delayed)) = found else {
             return;
         };
-        if !is_delayed {
+        if let Some(native) = native.filter(|_| !is_delayed) {
             set_size(&native, size);
         }
         if is_first {
             self.toggle(node);
         }
-        self.sized(node);
+        // An embedded Window tells what it has got after the turn, see `follow_embedded`.
+        if !self.is_embedded(node) {
+            self.sized(node);
+        }
     }
 
     /// A Dialog has another title: its content keeps its size, and the window makes
@@ -327,7 +376,7 @@ impl Shared {
             window
                 .around
                 .as_ref()
-                .map(|_| (window.native.clone(), size))
+                .and_then(|_| Some((window.native.clone()?, size)))
         });
         if let Some((native, size)) = found.flatten() {
             set_size(&native, size);
@@ -339,7 +388,8 @@ impl Shared {
     pub fn left_full_screen(&self, node: NodeId) {
         let size = self.with_window(node, |window| {
             let is_delayed = std::mem::take(&mut window.is_delayed);
-            is_delayed.then(|| (window.native.clone(), window.outer(window.asked)))
+            let native = window.native.clone().filter(|_| is_delayed)?;
+            Some((native, window.outer(window.asked)))
         });
         if let Some((native, size)) = size.flatten() {
             set_size(&native, size);
@@ -348,6 +398,10 @@ impl Shared {
 
     /// Tells the core the size that a window has, if it is another one.
     pub fn sized(&self, node: NodeId) {
+        if self.is_following.get() {
+            // It is told afterwards.
+            return;
+        }
         // Its size is no business of the core.
         let is_message = self.with_node(node, |entry| entry.question.is_some()) == Some(true);
         let size = self.with_window(node, |window| {
@@ -372,7 +426,7 @@ impl Shared {
             if window.reported.replace(size) == Some(size) {
                 return;
             }
-            window.may_be_small = true;
+            window.may_be_small = window.native.is_some();
             // The core does not send this size back.
             (entry.frame.width, entry.frame.height) = (size.width, size.height);
         }
@@ -442,7 +496,7 @@ impl Shared {
             };
             let current = window.size();
             let size = NSSize::new(wanted(width, current.width), wanted(height, current.height));
-            Some((window.native.clone(), window.outer(size)))
+            Some((window.native.clone()?, window.outer(size)))
         });
         if let Some((native, size)) = found.flatten() {
             set_size(&native, self.limit(&native, size).unwrap_or(size));
@@ -451,8 +505,14 @@ impl Shared {
 
     /// A window may be on a screen with another scale.
     pub fn rescale(&self, node: NodeId) {
+        let scale = self.window(node).map(|window| window.backingScaleFactor());
+        if let Some(scale) = scale {
+            self.rescale_to(node, Scale(scale));
+        }
+    }
+
+    pub fn rescale_to(&self, node: NodeId, scale: Scale) {
         let is_new = self.with_window(node, |window| {
-            let scale = Scale(window.native.backingScaleFactor());
             std::mem::replace(&mut window.scale, scale) != scale
         });
         if is_new == Some(true) {
@@ -501,7 +561,12 @@ impl Shared {
             return;
         }
         let mut is_new = false;
-        for (node, _) in self.windows() {
+        let roots: Vec<NodeId> = {
+            let nodes = self.nodes.borrow();
+            let roots = nodes.iter().filter(|(_, entry)| entry.window.is_some());
+            roots.map(|(node, _)| *node).collect()
+        };
+        for node in roots {
             if self.is_drawn(node) {
                 let was_awaited =
                     self.with_window(node, |window| std::mem::take(&mut window.is_awaited));
@@ -518,20 +583,20 @@ impl Shared {
         let window = Self::top(&self.nodes.borrow(), node).ok_or(CaptureError::StaleNode(node))?;
         let found = self.with_window(window, |window| {
             let was_shown = window.was_shown;
-            (window.native.clone(), window.content.clone(), was_shown)
+            (window.content.clone(), was_shown)
         });
-        let (native, content, was_shown) =
-            found.ok_or_else(|| failed("the node is in no window"))?;
-        if !was_shown {
-            return Err(CaptureError::NotReady);
-        }
+        let (content, was_shown) = found.ok_or_else(|| failed("the node is in no window"))?;
+        let native = self.window(window).filter(|_| was_shown);
+        let native = native.ok_or(CaptureError::NotReady)?;
         let place = self.place(node).ok_or(CaptureError::StaleNode(node))?;
         let place = NSIntersectionRect(self.part_in_view(node, place), content.bounds());
         if place.size.width <= 0.0 || place.size.height <= 0.0 {
             return Err(failed("the node has no size, or is outside its window"));
         }
         let missing = self.missing_from_views(window, place);
-        let png = draw(&native, &content, place, &missing);
+        // The background of an embedded one is that of the program.
+        let has_background = !self.is_embedded(window);
+        let png = draw(&native, &content, place, &missing, has_background);
         let png = png.ok_or_else(|| failed("AppKit gives no picture of the window"))?;
         Ok(Image { png })
     }
@@ -572,7 +637,13 @@ impl Shared {
 /// the picture, so it does not matter whether the user sees the window. Over what is
 /// `missing` then comes what the window server has composed, if the window is on the
 /// screen.
-fn draw(window: &NSWindow, content: &NSView, area: NSRect, missing: &[NSRect]) -> Option<Vec<u8>> {
+fn draw(
+    window: &NSWindow,
+    content: &NSView,
+    area: NSRect,
+    missing: &[NSRect],
+    has_background: bool,
+) -> Option<Vec<u8>> {
     // The background belongs to the view around it.
     let around = sys::around(content)?;
     let area = content.convertRect_toView(area, Some(&around));
@@ -582,6 +653,9 @@ fn draw(window: &NSWindow, content: &NSView, area: NSRect, missing: &[NSRect]) -
     NSGraphicsContext::saveGraphicsState_class();
     NSGraphicsContext::setCurrentContext(Some(&context));
     let fill = RcBlock::new(move || {
+        if !has_background {
+            return;
+        }
         NSColor::windowBackgroundColor().setFill();
         NSBezierPath::fillRect(NSRect::new(NSPoint::ZERO, area.size));
     });

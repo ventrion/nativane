@@ -12,7 +12,7 @@ use std::rc::Rc;
 use nativane_core::{Application, SignalId, UsageError};
 
 use crate::error::Call;
-use crate::ui::{Ui, computing};
+use crate::ui::{Function, Ui, following, reads};
 
 /// A value and everything that may change it. `None` only until a derived
 /// signal has computed its first value.
@@ -25,11 +25,21 @@ fn current<T>(cell: &Cell<T>) -> Option<Rc<T>> {
 
 /// Stores a value unless it equals the present one, and returns whether it
 /// did. What is left over is dropped here, with nothing borrowed.
-fn store<T: PartialEq>(cell: &Cell<T>, value: T) -> bool {
+pub(crate) fn store<T: PartialEq>(cell: &Cell<T>, value: T) -> bool {
     if current(cell).is_some_and(|old| *old == value) {
         return false;
     }
     drop(cell.replace(Some(Rc::new(value))));
+    true
+}
+
+/// The same for some records, which are not compared, as one that is there may have been
+/// replaced: they count as changed unless there are none before and after.
+pub(crate) fn store_records<T>(cell: &Cell<Vec<T>>, records: Vec<T>) -> bool {
+    if records.is_empty() && current(cell).is_some_and(|old| old.is_empty()) {
+        return false;
+    }
+    drop(cell.replace(Some(Rc::new(records))));
     true
 }
 
@@ -59,7 +69,19 @@ fn store<T: PartialEq>(cell: &Cell<T>, value: T) -> bool {
 /// ```
 ///
 /// A closure given to [`map`](Self::map) or [`combine`](Self::combine) computes
-/// a value from the values it is given, and changes nothing.
+/// a value from the values it is given, and changes nothing. It runs again when one of
+/// these has changed, and only then. So it is an error if it reads another state, signal
+/// or [`Records`](crate::Records) with [`get`](Self::get): the signal would keep an old
+/// value. Name each with `combine`:
+///
+/// ```
+/// # fn build(ui: nativane::Ui) {
+/// let (amount, people, tip) = (ui.state(90), ui.state(3), ui.state(10));
+/// let share = amount
+///     .combine(&people, |amount, people| amount / people)
+///     .combine(&tip, |share, tip| share + tip);
+/// # }
+/// ```
 ///
 /// A wrong call is reported like that of a node, see [`Error`](crate::Error). A
 /// signal that could not be made has the value computed from what it was to
@@ -75,6 +97,8 @@ struct Handle<T> {
     /// with it is not.
     id: Option<SignalId>,
     value: Cell<T>,
+    /// What it is called in errors: a state or a signal.
+    kind: &'static str,
 }
 
 impl<T> Drop for Handle<T> {
@@ -137,20 +161,35 @@ impl<T: 'static> Signal<T> {
         let made = ui
             .upgrade()
             .and_then(|app| app.create_derived(&[record], recompute));
-        let id = made.ok();
-        Signal(Rc::new(Handle { ui, id, value }))
+        Signal::from_parts(ui, made.ok(), value)
     }
 
     /// The current value: also right after a state it depends on was set.
     /// Once the application is gone, the last value that was computed.
+    ///
+    /// An error in a closure that computes another signal, unless this one is an input
+    /// of that.
     pub fn get(&self) -> T
     where
         T: Clone,
     {
+        if let Some(id) = self.0.id {
+            reads(self.0.ui, id, || UsageError::UnnamedInput(self.0.kind));
+        }
         T::clone(&self.shared())
     }
 
-    fn shared(&self) -> Rc<T> {
+    fn from_parts(ui: Ui, id: Option<SignalId>, value: Cell<T>) -> Signal<T> {
+        let kind = "signal";
+        Signal(Rc::new(Handle {
+            ui,
+            id,
+            value,
+            kind,
+        }))
+    }
+
+    pub(crate) fn shared(&self) -> Rc<T> {
         if let (Some(app), Some(id)) = (self.0.ui.application(), self.0.id) {
             // Cannot fail, this handle keeps the signal.
             let _ = app.refresh(id);
@@ -164,12 +203,9 @@ impl<T: 'static> Signal<T> {
     /// A signal whose value is `f` of this one's.
     #[must_use = "a signal that nothing follows has no effect"]
     #[track_caller]
-    pub fn map<U: PartialEq + 'static>(&self, mut f: impl FnMut(&T) -> U + 'static) -> Signal<U> {
+    pub fn map<U: PartialEq + 'static>(&self, f: impl FnMut(&T) -> U + 'static) -> Signal<U> {
         let call = self.0.ui.call("Signal", "map");
-        let input = Rc::clone(&self.0.value);
-        derive(&self.0.ui, call, &[self.0.id], move || {
-            current(&input).map(|a| f(&a))
-        })
+        derive(self.0.ui, call, &[self.0.id], self.reader(f), store)
     }
 
     /// A signal whose value is `f` of this one's and another's.
@@ -186,56 +222,98 @@ impl<T: 'static> Signal<T> {
         let call = self.0.ui.call("Signal", "combine");
         let (a, b) = (Rc::clone(&self.0.value), Rc::clone(&other.0.value));
         let compute = move || current(&a).zip(current(&b)).map(|(a, b)| f(&a, &b));
-        if self.0.ui == other.0.ui {
-            return derive(&self.0.ui, call, &[self.0.id, other.0.id], compute);
+        if self.0.ui != other.0.ui {
+            drop(self.shared());
         }
-        if self.0.id.is_some() && other.0.id.is_some() {
-            self.0.ui.report(call.error(UsageError::OtherApplication));
-        }
-        // It is computed from the present values and then depends on nothing.
-        // `None` says that this was reported.
-        drop((self.shared(), other.shared()));
-        derive(&self.0.ui, call, &[None], compute)
+        derive_with(self.0.ui, call, self.0.id, other, compute, store)
+    }
+
+    /// What is computed of the present value, for a signal that depends on this one.
+    pub(crate) fn reader<U, F: FnMut(&T) -> U>(
+        &self,
+        mut f: F,
+    ) -> impl FnMut() -> Option<U> + use<T, U, F> {
+        let input = Rc::clone(&self.0.value);
+        move || current(&input).map(|value| f(&value))
     }
 }
 
+/// Makes a signal that is computed from `first`, of this application, and from another
+/// signal. If that is of another one, it is computed from the present values and then
+/// depends on nothing.
+pub(crate) fn derive_with<B: 'static, U: 'static>(
+    ui: Ui,
+    call: Call,
+    first: Option<SignalId>,
+    other: &Signal<B>,
+    compute: impl FnMut() -> Option<U> + 'static,
+    store: fn(&Cell<U>, U) -> bool,
+) -> Signal<U> {
+    let follows = ui == other.0.ui;
+    if !follows {
+        if first.is_some() && other.0.id.is_some() {
+            ui.report(call.error(UsageError::OtherApplication));
+        }
+        drop(other.shared());
+    }
+    derive_if(follows, ui, call, &[first, other.0.id], compute, store)
+}
+
 /// Makes a signal that is computed from `deps`, of which those that could not
-/// be made never change.
-pub(crate) fn derive<U: PartialEq + 'static>(
-    ui: &Ui,
+/// be made never change. `store` keeps a value and says whether it is another one.
+pub(crate) fn derive<U: 'static>(
+    ui: Ui,
     call: Call,
     deps: &[Option<SignalId>],
     compute: impl FnMut() -> Option<U> + 'static,
+    store: fn(&Cell<U>, U) -> bool,
+) -> Signal<U> {
+    derive_if(true, ui, call, deps, compute, store)
+}
+
+/// The same, but the signal depends on nothing unless it `follows`.
+fn derive_if<U: 'static>(
+    follows: bool,
+    ui: Ui,
+    call: Call,
+    deps: &[Option<SignalId>],
+    compute: impl FnMut() -> Option<U> + 'static,
+    store: fn(&Cell<U>, U) -> bool,
 ) -> Signal<U> {
     let value: Cell<U> = Rc::default();
     // Shared, to have it still if the core refuses the signal. Never borrowed
     // twice, because the core does not run a recomputation inside itself.
     let compute = Rc::new(RefCell::new(compute));
-    let ui = *ui;
+    let inputs: Vec<_> = deps.iter().copied().flatten().collect();
+    let is_whole = inputs.len() == deps.len();
+    let live = if follows { inputs.clone() } else { Vec::new() };
+    let function = Function::new(call, inputs);
     let recompute = {
         let (compute, output) = (Rc::clone(&compute), Rc::clone(&value));
+        let function = Rc::clone(&function);
         move |_: &Application| {
-            let next = computing(ui, || (compute.borrow_mut())());
+            let next = following(ui, &function, || (compute.borrow_mut())());
             next.is_some_and(|next| store(&output, next))
         }
     };
-    let live: Vec<_> = deps.iter().copied().flatten().collect();
     let result = ui
         .upgrade()
         .and_then(|app| app.create_derived(&live, recompute));
     let id = match result {
         Ok(id) => Some(id),
         Err(error) => {
-            if live.len() == deps.len() {
+            // Else it has been told: why a part could not be made, or that
+            // the two are of different applications.
+            if is_whole && follows {
                 ui.report(call.error(error));
             }
             // The core refuses it before it runs the callback.
-            let only = computing(ui, || (compute.borrow_mut())());
+            let only = following(ui, &function, || (compute.borrow_mut())());
             only.map(|only| store(&value, only));
             None
         }
     };
-    Signal(Rc::new(Handle { ui, id, value }))
+    Signal::from_parts(ui, id, value)
 }
 
 /// A signal whose value the application sets. It reads like any [`Signal`].
@@ -289,6 +367,7 @@ impl<T: PartialEq + 'static> State<T> {
             ui,
             id,
             value,
+            kind: "state",
         })))))
     }
 
@@ -310,7 +389,7 @@ impl<T: PartialEq + 'static> State<T> {
     where
         T: Clone,
     {
-        let mut value = self.get();
+        let mut value = T::clone(&self.shared());
         change(&mut value);
         self.replace("update", value);
     }
@@ -321,6 +400,7 @@ impl<T: PartialEq + 'static> State<T> {
             ui,
             id,
             value: cell,
+            ..
         } = &*self.0.0;
         let call = ui.call("State", method);
         let Some(id) = *id else {

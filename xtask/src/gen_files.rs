@@ -5,9 +5,11 @@ use std::fs;
 use std::io::ErrorKind;
 use std::path::Path;
 
+use nativane_bindgen::extension::Extension;
 use nativane_bindgen::{
     Spec, blood, blood_every, c_header, c_tests, cpp, cpp_every, go, go_every, guides, notes,
     own_control, python, python_every, reference, rust_binding, rust_core, rust_every, rust_ffi,
+    update,
 };
 
 const SPEC: &str = "spec/nativane.toml";
@@ -38,6 +40,37 @@ const BLOOD_EVERY: &str = "bindings/blood/conformance/every.blood";
 /// of Cargo has only what is in its own directory.
 const SKILL: &str = "skills/nativane/";
 const CLI_SKILL: &str = "crates/nativane-cli/skill/";
+
+/// Our own extensions: the description of each, the directory of its files, and that of
+/// its module for Go, which the tests of the binding only see if it is within that.
+const EXTENSIONS: &[(&str, &str, &str)] = &[
+    (
+        "bindings/extension-test/extension.toml",
+        "bindings/extension-test",
+        "bindings/go/internal/extensiontest",
+    ),
+    (
+        "extensions/sample/extension.toml",
+        "extensions/sample",
+        "extensions/sample/go",
+    ),
+    (
+        "extensions/canvas/extension.toml",
+        "extensions/canvas",
+        "extensions/canvas/go",
+    ),
+    // Descriptions that are only compiled.
+    (
+        "bindings/extension-shapes/bare/extension.toml",
+        "bindings/extension-shapes/bare",
+        "bindings/go/internal/shapes/bare",
+    ),
+    (
+        "bindings/extension-shapes/awkward/extension.toml",
+        "bindings/extension-shapes/awkward",
+        "bindings/go/internal/shapes/gauge2",
+    ),
+];
 
 /// The API spec.
 pub fn spec(root: &Path) -> Result<Spec, String> {
@@ -76,6 +109,7 @@ pub fn run(root: &Path, check: bool) -> Result<Vec<String>, Box<dyn Error>> {
     ];
     let read = |path: &str| fs::read_to_string(root.join(path));
     let skill = reference::generate(&spec, &read)?;
+    let pages = reference::generate_pages(&spec, &read)?;
     let file = |path| read(path).map_err(|e| format!("{path}: {e}"));
     let readme = notes::readme(&file(README)?, &file(notes::STATE)?)
         .map_err(|e| format!("{README}: {e}"))?;
@@ -83,6 +117,7 @@ pub fn run(root: &Path, check: bool) -> Result<Vec<String>, Box<dyn Error>> {
     let outputs: Vec<(String, String)> = outputs
         .into_iter()
         .chain(skill)
+        .chain(pages)
         .chain([(README, readme)])
         .map(|(path, content)| (path.to_owned(), content))
         .collect();
@@ -110,23 +145,31 @@ pub fn run(root: &Path, check: bool) -> Result<Vec<String>, Box<dyn Error>> {
         .collect();
     outputs.extend(copies);
 
-    let mut stale = Vec::new();
-    for (path, content) in outputs {
-        let file = root.join(&path);
-        match fs::read_to_string(&file) {
-            Ok(current) if current == content => continue,
-            Ok(_) => {}
-            Err(e) if e.kind() == ErrorKind::NotFound => {}
-            Err(e) => return Err(format!("{path}: {e}").into()),
-        }
-        if !check {
-            let directory = file.parent().unwrap_or(root);
-            fs::create_dir_all(directory).map_err(|e| format!("{path}: {e}"))?;
-            fs::write(&file, content).map_err(|e| format!("{path}: {e}"))?;
-        }
-        stale.push(path);
+    for one in EXTENSIONS {
+        outputs.extend(extension(root, one)?);
     }
-    Ok(stale)
+    Ok(update(root, outputs, check)?)
+}
+
+/// The files of our own extension, each with its path.
+fn extension(
+    root: &Path,
+    &(description, directory, go): &(&str, &str, &str),
+) -> Result<Vec<(String, String)>, Box<dyn Error>> {
+    let text = fs::read_to_string(root.join(description));
+    let text = text.map_err(|e| format!("{description}: {e}"))?;
+    let files = Extension::parse(&text)
+        .map_err(|e| format!("{description}: {e}"))?
+        .files()
+        .map_err(|e| format!("{description}: {e}"))?;
+    let place = |path: String| match path.strip_prefix("go/") {
+        Some(file) => format!("{go}/{file}"),
+        None => format!("{directory}/{path}"),
+    };
+    Ok(files
+        .into_iter()
+        .map(|(path, content)| (place(path), content))
+        .collect())
 }
 
 /// The guides with their code, each with its path. Their links may lead to
@@ -162,6 +205,14 @@ fn guides(
         guides::check_links(&path, &content, &read, &exists)?;
         filled.push((path, content));
     }
+    // These pages are no guides, but their links are looked at too.
+    let is_page = |path: &str| reference::PAGES.iter().any(|(_, page)| *page == path);
+    for (page, content) in generated.iter().filter(|(path, _)| is_page(path)) {
+        let exists = |target: &str| {
+            generated.iter().any(|(name, _)| name == target) || root.join(target).exists()
+        };
+        guides::check_links(page, content, &read, &exists)?;
+    }
     let path = format!("{}/{}", guides::GUIDES, guides::CONTENTS);
     match read(&path) {
         Ok(text) => {
@@ -182,7 +233,7 @@ fn guides(
 mod tests {
     use super::*;
 
-    const ALL: [&str; 39] = [
+    const ALL: [&str; 41] = [
         CORE,
         RUST,
         FFI,
@@ -208,6 +259,8 @@ mod tests {
         "skills/nativane/reference/cpp.md",
         "skills/nativane/reference/python.md",
         "skills/nativane/reference/go.md",
+        "docs/extensions.md",
+        "extensions/canvas/skills/nativane-canvas/making.md",
         README,
         "skills/nativane/reference/own-control-rust.md",
         "skills/nativane/reference/own-control-cpp.md",
@@ -224,6 +277,20 @@ mod tests {
         "crates/nativane-cli/skill/reference/own-control-go.md",
     ];
 
+    /// Those, and the files of our extensions.
+    fn all() -> Vec<String> {
+        let repository = Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
+        let of = |one: &(&str, &str, &str)| {
+            let files = extension(&repository, one).unwrap();
+            files.into_iter().map(|(path, _)| path)
+        };
+        let extensions = EXTENSIONS.iter().flat_map(of);
+        ALL.iter()
+            .map(|&path| path.into())
+            .chain(extensions)
+            .collect()
+    }
+
     fn workspace() -> tempfile::TempDir {
         let root = tempfile::tempdir().unwrap();
         fs::create_dir_all(root.path().join("spec")).unwrap();
@@ -236,7 +303,27 @@ mod tests {
             fs::create_dir_all(to.parent().unwrap()).unwrap();
             fs::copy(repository.join(file), to).unwrap();
         };
+        // What a text in this directory links to, but for the skill, which is generated.
+        let linked = |directory: &str, text: &str| {
+            for link in guides::links(text) {
+                let link = link.split('#').next().unwrap_or_default();
+                let target = repository.join(directory).join(link);
+                let to = root.path().join(directory).join(link);
+                if link.contains("../skills") || link.is_empty() {
+                    continue;
+                }
+                if target.is_dir() {
+                    fs::create_dir_all(to).unwrap();
+                } else {
+                    fs::create_dir_all(to.parent().unwrap()).unwrap();
+                    fs::copy(target, to).unwrap();
+                }
+            }
+        };
         copy(SPEC);
+        EXTENSIONS
+            .iter()
+            .for_each(|(description, _, _)| copy(description));
         for (template, _) in reference::FILES {
             copy(template);
             let text = fs::read_to_string(repository.join(template)).unwrap();
@@ -250,26 +337,24 @@ mod tests {
         for name in guides::ORDER {
             let guide = format!("{}/{name}.md", guides::GUIDES);
             copy(&guide);
-            // The programs, and the other files that the guide takes in.
-            for file in fs::read_dir(repository.join(guides::GUIDES).join(name)).unwrap() {
+            // The programs, and the other files that the guide takes in. One whose
+            // code is all from elsewhere has no directory.
+            for file in fs::read_dir(repository.join(guides::GUIDES).join(name))
+                .into_iter()
+                .flatten()
+            {
                 let file = file.unwrap().file_name().into_string().unwrap();
                 copy(&format!("{}/{name}/{file}", guides::GUIDES));
             }
             let text = fs::read_to_string(repository.join(&guide)).unwrap();
-            for link in guides::links(&text) {
-                let link = link.split('#').next().unwrap_or_default();
-                let target = repository.join(guides::GUIDES).join(link);
-                let to = root.path().join(guides::GUIDES).join(link);
-                if link.starts_with("../../skills") || link.is_empty() {
-                    continue;
-                }
-                if target.is_dir() {
-                    fs::create_dir_all(to).unwrap();
-                } else {
-                    fs::create_dir_all(to.parent().unwrap()).unwrap();
-                    fs::copy(target, to).unwrap();
-                }
-            }
+            guides::sources(&text).for_each(copy);
+            linked(guides::GUIDES, &text);
+        }
+        for (template, page) in reference::PAGES {
+            copy(template);
+            let text = fs::read_to_string(repository.join(template)).unwrap();
+            reference::sources(&text).for_each(copy);
+            linked(Path::new(page).parent().unwrap().to_str().unwrap(), &text);
         }
         let (begin, end) = notes::README_MARKS;
         fs::write(root.path().join(README), format!("{begin}\n{end}\n")).unwrap();
@@ -281,18 +366,18 @@ mod tests {
         let root = workspace();
         let file = root.path().join(CORE);
 
-        assert_eq!(run(root.path(), true).unwrap(), ALL);
+        assert_eq!(run(root.path(), true).unwrap(), all());
         assert!(!file.exists());
 
         fs::write(&file, "old").unwrap();
-        assert_eq!(run(root.path(), true).unwrap(), ALL);
+        assert_eq!(run(root.path(), true).unwrap(), all());
         assert_eq!(fs::read_to_string(&file).unwrap(), "old");
     }
 
     #[test]
     fn gen_writes_files_that_then_pass_the_check() {
         let root = workspace();
-        assert_eq!(run(root.path(), false).unwrap(), ALL);
+        assert_eq!(run(root.path(), false).unwrap(), all());
         assert!(run(root.path(), true).unwrap().is_empty());
         assert!(run(root.path(), false).unwrap().is_empty());
     }

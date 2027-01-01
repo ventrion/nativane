@@ -3,6 +3,12 @@
 #include <stdlib.h>
 #include <string.h>
 
+#ifdef _WIN32
+#include <windows.h>
+#else
+#include <dlfcn.h>
+#endif
+
 /* Exported by callback.go. */
 extern void nativaneGoRelease(uintptr_t callback);
 extern void nativaneGoRun(uintptr_t callback);
@@ -13,12 +19,24 @@ extern void nativaneGoStringsEvent(uintptr_t callback, char **texts, size_t *len
 extern void nativaneGoCells(uintptr_t callback, size_t first, size_t count, size_t columns,
         nva_value out);
 extern void nativaneGoRow(uintptr_t callback, size_t index, nva_signal record, nva_node parent);
+extern void nativaneGoParts(uintptr_t callback, nva_value out);
 extern void nativaneGoKeys(uintptr_t callback, size_t first, size_t count, nva_value out);
 extern void nativaneGoFind(uintptr_t callback, char **keys, size_t *lengths, size_t count,
         int64_t *places);
 extern void nativaneGoValue(uintptr_t callback, nva_value out);
 extern nva_bool nativaneGoRecompute(uintptr_t callback);
 extern void nativaneGoError(uintptr_t callback, nva_status status, char *message);
+extern void nativaneGoForeign(uintptr_t handle);
+extern void nativaneGoForeignI32(uintptr_t handle, int32_t value);
+extern void nativaneGoForeignF64(uintptr_t handle, double value);
+extern void nativaneGoForeignString(uintptr_t handle, char *value, size_t size);
+extern void nativaneGoForeignPart(uintptr_t handle, char *name, size_t name_size, char *text,
+        size_t text_size, double x, double y, double width, double height);
+
+uintptr_t nativane_go_thread(void) {
+    static _Thread_local char of_thread;
+    return (uintptr_t)&of_thread;
+}
 
 /* Whether the library has told of an error that the call which is under way
    returns. It does so on the thread of the application only. */
@@ -116,6 +134,13 @@ static void on_cells(void *callback, size_t first, size_t count, size_t columns,
     --callbacks;
 }
 
+static void on_parts(void *callback, nva_value out)
+{
+    ++callbacks;
+    nativaneGoParts((uintptr_t)callback, out);
+    --callbacks;
+}
+
 static void on_row(void *callback, size_t index, nva_signal record, nva_node parent)
 {
     ++callbacks;
@@ -197,6 +222,60 @@ int32_t nativane_go_is_main_thread(void)
 nativane_go_result nativane_go_app_new(const char *id, size_t size)
 {
     return made(nva_app_new(NVA_ABI_VERSION, id, size));
+}
+
+nativane_go_result nativane_go_app_new_within(const char *id, size_t size)
+{
+    return made(nva_app_new_within(NVA_ABI_VERSION, id, size));
+}
+
+nativane_go_result nativane_go_app_start(nva_app app)
+{
+    return finish(nva_app_start(app));
+}
+
+nativane_go_result nativane_go_app_quit_now(nva_app app)
+{
+    return finish(nva_app_quit_now(app));
+}
+
+#ifdef __APPLE__
+
+extern void *objc_autoreleasePoolPush(void);
+extern void objc_autoreleasePoolPop(void *pool);
+
+void *nativane_go_pool_push(void)
+{
+    return objc_autoreleasePoolPush();
+}
+
+void nativane_go_pool_pop(void *pool)
+{
+    objc_autoreleasePoolPop(pool);
+}
+
+#else
+
+void *nativane_go_pool_push(void)
+{
+    return NULL;
+}
+
+void nativane_go_pool_pop(void *pool)
+{
+    (void)pool;
+}
+
+#endif
+
+nativane_go_result nativane_go_widget(nativane_go_widget_fn function, nva_node window,
+        void **widget)
+{
+    void *const pool = nativane_go_pool_push();
+    *widget = function(window);
+    nativane_go_result result = finish(*widget == NULL ? nva_last_error() : NVA_OK);
+    nativane_go_pool_pop(pool);
+    return result;
 }
 
 nativane_go_result nativane_go_app_on_error(nva_app app, uintptr_t callback)
@@ -303,6 +382,12 @@ nativane_go_result nativane_go_set_string(nativane_go_string_fn function, nva_no
     return finish(function(node, value, size));
 }
 
+nativane_go_result nativane_go_set_node(nativane_go_node_value_fn function, nva_node node,
+        nva_node other)
+{
+    return finish(function(node, other));
+}
+
 nativane_go_result nativane_go_set_bytes(nativane_go_bytes_fn function, nva_node node,
         const void *data, size_t size)
 {
@@ -392,6 +477,19 @@ nativane_go_result nativane_go_update_record(nva_node table, size_t index)
     return finish(nva_node_update_record(table, index));
 }
 
+/* ---- Parts of a widget ---------------------------------------------------- */
+
+nativane_go_result nativane_go_set_parts(nva_node host, uintptr_t callback)
+{
+    return finish(nva_native_host_set_parts(host, on_parts, (void *)callback, release));
+}
+
+nativane_go_result nativane_go_add_part(nva_value out, const char *name, size_t name_size,
+        const char *text, size_t text_size, double x, double y, double width, double height)
+{
+    return finish(nva_value_add_part(out, name, name_size, text, text_size, x, y, width, height));
+}
+
 /* ---- Signals -------------------------------------------------------------- */
 
 nativane_go_result nativane_go_source_changed(nva_signal source)
@@ -464,4 +562,67 @@ nativane_go_result nativane_go_pass_strings(nva_value out, const char *texts, co
     const nativane_go_result result = finish(nva_value_set_strings(out, list, lengths, count));
     free(list);
     return result;
+}
+
+nativane_go_result nativane_go_effect_release(nva_effect effect)
+{
+    return finish(nva_effect_release(effect));
+}
+
+/* ---- Extensions ----------------------------------------------------------- */
+
+void nativane_go_foreign(void *user_data)
+{
+    nativaneGoForeign((uintptr_t)user_data);
+}
+
+void nativane_go_foreign_i32(void *user_data, int32_t value)
+{
+    nativaneGoForeignI32((uintptr_t)user_data, value);
+}
+
+void nativane_go_foreign_f64(void *user_data, double value)
+{
+    nativaneGoForeignF64((uintptr_t)user_data, value);
+}
+
+void nativane_go_foreign_string(void *user_data, const char *text, size_t size)
+{
+    nativaneGoForeignString((uintptr_t)user_data, (char *)text, size);
+}
+
+void nativane_go_foreign_part(void *user_data, const char *name, size_t name_size,
+        const char *text, size_t text_size, double x, double y, double width, double height)
+{
+    nativaneGoForeignPart((uintptr_t)user_data, (char *)name, name_size, (char *)text,
+            text_size, x, y, width, height);
+}
+
+void *nativane_go_user_data(uintptr_t handle)
+{
+    return (void *)handle;
+}
+
+#if !defined(_WIN32) && !defined(__APPLE__)
+// Weak, as a library without GTK does not have it. A program with the static library
+// does not export its functions, so dlsym finds nothing there, but the linker resolves
+// this: the function is in the same object of the library as others that are used.
+extern nva_status nva_gtk_native_host_set_content(nva_node, void *) __attribute__((weak));
+#endif
+
+void *nativane_go_set_content(void)
+{
+#ifdef _WIN32
+    const HMODULE library = GetModuleHandleA("nativane_ffi.dll");
+    if (library == NULL)
+        return NULL;
+    return (void *)(uintptr_t)GetProcAddress(library, "nva_win32_native_host_set_content");
+#elif defined(__APPLE__)
+    return dlsym(RTLD_DEFAULT, "nva_appkit_native_host_set_content");
+#else
+    if (nva_gtk_native_host_set_content != NULL)
+        return (void *)(uintptr_t)nva_gtk_native_host_set_content;
+    void *const program = dlopen(NULL, RTLD_LAZY);
+    return program == NULL ? NULL : dlsym(program, "nva_gtk_native_host_set_content");
+#endif
 }

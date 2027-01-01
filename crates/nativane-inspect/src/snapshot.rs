@@ -9,13 +9,13 @@ use std::collections::{BTreeMap, HashMap};
 use std::ops::Range;
 
 use nativane_core::{
-    Application, ImageFileError, NodeId, Observed, PropertyId, Rect, Value, WidgetKind,
+    Application, ImageFileError, NodeId, Observed, PropertyId, Rect, Value, ValueType, WidgetKind,
 };
 
 use crate::issues;
 use crate::protocol::{
-    Error, ErrorData, FoundIssue, Frame, Issue, Issues, Node, Pixels, PropertyValue, Row, Rows,
-    codes,
+    Error, ErrorData, FoundIssue, Frame, Issue, Issues, Node, Part, Pixels, PropertyValue, Row,
+    Rows, codes,
 };
 
 pub(crate) struct Snapshot {
@@ -36,11 +36,15 @@ pub(crate) struct Entry {
     pub owner: Option<usize>,
     /// The type of the widget in a NativeHost, as the platform names it.
     pub content: Option<String>,
+    /// What the application tells of the widget in a NativeHost.
+    pub parts: nativane_core::Parts,
     pub children: Vec<usize>,
     context_menu: Option<usize>,
     /// `None` for what is in no context menu.
     pub place_in_context_menu: Option<InContextMenu>,
     pub id: String,
+    /// What a Label names it, if it has no `accessible_label`.
+    pub name: Option<String>,
     /// See [`Snapshot::path`].
     path: String,
     pub visible: bool,
@@ -58,6 +62,9 @@ pub(crate) struct Entry {
     /// Those in view, for a Table or a List.
     rows: Option<Rows>,
 }
+
+/// The most parts of one node in an answer.
+const MAX_PARTS: usize = 1000;
 
 /// What a node gets from above.
 struct Above {
@@ -126,11 +133,49 @@ impl Snapshot {
             }
             snapshot.roots.extend(root);
         }
+        snapshot.refer(app);
         snapshot
     }
 
-    /// Adds what the platform shows now, and the issues.
-    pub fn look(&mut self, app: &Application) {
+    /// Adds the properties whose value is a node, each as the path of that. One that is in
+    /// no window has none.
+    fn refer(&mut self, app: &Application) {
+        for index in 0..self.entries.len() {
+            let Entry { node, kind, .. } = self.entries[index];
+            for property in kind.properties() {
+                if property.value_type() == ValueType::Node
+                    && let Ok(Value::Node(Some(other))) = app.property(node, *property)
+                    && let Some(other) = self.position(other)
+                {
+                    let path = PropertyValue::String(self.path(other));
+                    let properties = &mut self.entries[index].properties;
+                    properties.insert(property.name().into(), path);
+                }
+            }
+        }
+    }
+
+    /// A node and all that is reported with it.
+    pub fn subtree(&self, index: usize) -> Vec<usize> {
+        let mut found = vec![index];
+        let mut next = 0;
+        while let Some(entry) = found.get(next).map(|index| &self.entries[*index]) {
+            found.extend(&entry.children);
+            found.extend(entry.context_menu);
+            next += 1;
+        }
+        found
+    }
+
+    /// Adds what the platform shows now, and the issues. The application is asked for
+    /// the parts of the hosts among `reported`, the nodes that the answer tells of.
+    pub fn look(&mut self, app: &Application, reported: &[usize]) {
+        for &index in reported {
+            let entry = &mut self.entries[index];
+            if entry.kind == WidgetKind::NativeHost {
+                entry.parts = app.parts(entry.node).ok().flatten().unwrap_or_default();
+            }
+        }
         for entry in &mut self.entries {
             entry.content = app.content_type(entry.node).ok().flatten();
             entry.observed = app.observe(entry.node).ok().flatten();
@@ -239,11 +284,13 @@ impl Snapshot {
             node,
             kind,
             content: None,
+            parts: Default::default(),
             owner: None,
             children: Vec::new(),
             context_menu: None,
             place_in_context_menu: above.place_in_context_menu,
             id,
+            name: name(app, node),
             path: above.path.clone(),
             visible,
             enabled,
@@ -354,11 +401,27 @@ impl Snapshot {
     fn report_below(&self, index: usize) -> Node {
         let entry = &self.entries[index];
         let observed = entry.observed.as_ref();
+        let all = &entry.parts.parts;
+        let parts = all.iter().take(MAX_PARTS).map(|part| Part {
+            name: part.name.clone(),
+            text: part.text.clone(),
+            frame: frame(part.frame),
+            window_frame: observed.map(|observed| {
+                frame(Rect {
+                    x: observed.window_frame.x + part.frame.x,
+                    y: observed.window_frame.y + part.frame.y,
+                    ..part.frame
+                })
+            }),
+        });
         Node {
             id: entry.id.clone(),
+            name: entry.name.clone(),
             path: self.path(index),
             kind: entry.kind.name().into(),
             content: entry.content.clone(),
+            parts: parts.collect(),
+            more_parts: all.len().saturating_sub(MAX_PARTS),
             owner: entry.owner.map(|owner| self.path(owner)),
             visible: entry.visible,
             enabled: entry.enabled,
@@ -480,13 +543,22 @@ fn properties(
     own.filter_map(|property| {
         let value = app.property(node, *property).ok()?;
         let is_told = value != property.default_value() || is_edited(*property);
+        let is_told = is_told && property.value_type() != ValueType::Node;
         is_told.then(|| (property.name().into(), value.into()))
     })
     .collect()
 }
 
+/// What a Label names a node.
+fn name(app: &Application, node: NodeId) -> Option<String> {
+    let is_own = !text(app, node, PropertyId::AccessibleLabel).is_empty();
+    let name = app.name(node).ok().filter(|_| !is_own)?;
+    (!name.is_empty()).then_some(name)
+}
+
 impl From<Value> for PropertyValue {
-    /// As a message shows the value.
+    /// As a message shows the value. That of a node is its path, which only
+    /// [`Snapshot::refer`] knows.
     fn from(value: Value) -> Self {
         match value {
             Value::Bool(value) => PropertyValue::Bool(value),
@@ -501,6 +573,7 @@ impl From<Value> for PropertyValue {
             ),
             Value::Strings(texts) => PropertyValue::Strings(texts.to_vec()),
             Value::Bytes(file) => PropertyValue::Bytes { bytes: file.len() },
+            Value::Node(_) => PropertyValue::String(String::new()),
             Value::Enum(value) => PropertyValue::String(value.name().into()),
         }
     }

@@ -148,6 +148,8 @@ pub const SHOTS: &[Shot] = &[
         "wrapped",
         "A longer text that wraps onto several lines.",
     ),
+    shot("Label", "heading", "A heading over a line of text."),
+    shot("Label", "title", "A title over a line of text."),
     shot("Button", "normal", "A button labelled Save."),
     shot(
         "Button",

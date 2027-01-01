@@ -6,8 +6,8 @@ use std::cell::RefCell;
 use std::collections::HashMap;
 
 use nativane_core::{
-    BackendError, MeasureRequest, PropertyId, Scale as Steps, ScrollAxis, Size, Strings, Value,
-    WidgetKind, progress_shown,
+    BackendError, MeasureRequest, PropertyId, Scale as Steps, ScrollAxis, Size, Strings, TextStyle,
+    Value, WidgetKind, progress_shown,
 };
 use windows::Win32::Foundation::HWND;
 
@@ -20,6 +20,8 @@ pub(crate) struct Look {
     pub text: String,
     pub placeholder: String,
     pub wraps: bool,
+    /// Of a Label.
+    pub style: TextStyle,
     /// Of a Button.
     pub is_primary: bool,
     /// Of a Separator: its container puts it upright.
@@ -227,6 +229,8 @@ pub(crate) struct FontSet {
     pub font: Font,
     /// That of the question in a Message.
     pub title: Font,
+    /// Those of a Label that is a heading and of one that is a title.
+    headings: [Font; 2],
     pub line_height: i32,
     /// What Windows has said of short texts, as many controls have the same one, and the
     /// core asks for each more than once.
@@ -239,7 +243,7 @@ enum Asked {
     Button,
     Checkbox,
     /// The size of a text that is broken at this width, if there is one.
-    Label(Option<i32>),
+    Label(TextStyle, Option<i32>),
 }
 
 impl FontSet {
@@ -248,9 +252,19 @@ impl FontSet {
         FontSet {
             key,
             title: Font::new(&key.larger()),
+            headings: [key, key.larger()].map(|key| Font::new(&key.semibold())),
             line_height: sys::line_height(&font),
             font,
             sizes: RefCell::default(),
+        }
+    }
+
+    /// That of a control which looks like this.
+    pub fn of(&self, look: &Look) -> &Font {
+        match look.style {
+            TextStyle::Body => &self.font,
+            TextStyle::Heading => &self.headings[0],
+            TextStyle::Title => &self.headings[1],
         }
     }
 
@@ -389,6 +403,15 @@ fn name(look: &Look) -> &str {
     }
 }
 
+/// Which heading a Label is.
+fn heading_level(style: TextStyle) -> Option<u8> {
+    match style {
+        TextStyle::Body => None,
+        TextStyle::Heading => Some(2),
+        TextStyle::Title => Some(1),
+    }
+}
+
 /// Whether the control has to be told of the line breaks in its text.
 fn has_lines(kind: WidgetKind, look: &Look) -> bool {
     matches!(kind, WidgetKind::Button | WidgetKind::Checkbox) && look.text.contains(['\n', '\r'])
@@ -399,7 +422,7 @@ pub(crate) struct Common<'a> {
     pub styles: &'a Styles,
     pub theme: &'a Theme,
     pub names: &'a Names,
-    pub font: &'a Font,
+    pub fonts: &'a FontSet,
     pub dpi: u32,
 }
 
@@ -451,7 +474,7 @@ pub(crate) fn create(
     if common.theme.is_dark || kind == WidgetKind::Table {
         dress(handle, kind, common.theme);
     }
-    rescale(kind, handle, common.font, common.dpi);
+    rescale(kind, handle, common.fonts.of(look), common.dpi);
     if kind == WidgetKind::Label && !look.is_enabled {
         sys::draw_when_disabled(handle);
     }
@@ -491,6 +514,11 @@ pub(crate) fn create(
         Some(Value::Bool(true)) => sys::set_checked(handle, true),
         _ => {}
     }
+    if look.style != TextStyle::Body {
+        common
+            .names
+            .set_heading_level(handle, heading_level(look.style));
+    }
     if !name(look).is_empty() || !look.description.is_empty() {
         common.names.set(handle, name(look), &look.description);
     }
@@ -529,7 +557,7 @@ pub(crate) fn show_radios(group: HWND, look: &Look, common: &Common) -> Result<(
         if common.theme.is_dark {
             sys::add_styles(button, false, true);
         }
-        common.font.give_to(button);
+        common.fonts.font.give_to(button);
         // Whether it shows the focus follows its window.
         sys::copy_cues(button, group);
         buttons.push(button);
@@ -654,12 +682,19 @@ pub(crate) fn update(kind: WidgetKind, handle: HWND, old: &Look, new: &Look, nam
             sys::draw_when_disabled(handle);
         }
         sys::enable(handle, new.is_enabled);
+        if kind == WidgetKind::NativeHost {
+            // Windows tells nobody in it, so one that draws itself could not fade.
+            sys::repaint_all(handle);
+        }
     }
     if old.is_primary != new.is_primary {
         sys::mark_as_default(handle, new.is_primary || sys::focus() == handle);
     }
     if kind == WidgetKind::Label && old.wraps != new.wraps {
         sys::style_label(handle, new.wraps);
+    }
+    if old.style != new.style {
+        names.set_heading_level(handle, heading_level(new.style));
     }
     if kind == WidgetKind::Separator && old.is_upright != new.is_upright {
         sys::repaint(handle);
@@ -672,12 +707,13 @@ pub(crate) fn update(kind: WidgetKind, handle: HWND, old: &Look, new: &Look, nam
 /// The size of the text of a Label in physical pixels, broken at a width or not
 /// at all.
 fn label_size(look: &Look, fonts: &FontSet, width: Option<i32>) -> (i32, i32) {
-    let measure = || sys::text_size(&fonts.font, &look.text, width);
-    let (width, height) = fonts.size(Asked::Label(width), &look.text, measure);
+    let font = fonts.of(look);
+    let measure = || sys::text_size(font, &look.text, width);
+    let (width, height) = fonts.size(Asked::Label(look.style, width), &look.text, measure);
     // Windows does not count the line after a last line break, nor the one of an
     // empty text.
     let is_open = look.text.is_empty() || look.text.ends_with(['\n', '\r']);
-    let more = if is_open { fonts.line_height } else { 0 };
+    let more = if is_open { sys::line_height(font) } else { 0 };
     (width, height + more)
 }
 
@@ -837,7 +873,7 @@ mod tests {
         let mut measured = 0;
         for text in ["short".to_owned(), "long ".repeat(1_000)] {
             for _ in 0..3 {
-                fonts.size(Asked::Label(Some(100)), &text, || {
+                fonts.size(Asked::Label(TextStyle::Body, Some(100)), &text, || {
                     measured += 1;
                     (0, 0)
                 });

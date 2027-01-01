@@ -22,6 +22,19 @@ pub enum UsageError {
     /// The property does not allow the value.
     #[error(transparent)]
     InvalidValue(#[from] InvalidValue),
+    /// The property takes nodes of other kinds, see [`PropertyId::takes`].
+    #[error("property \"{}\" takes no {}", property.name(), kind.name())]
+    WrongNode {
+        /// The property.
+        property: PropertyId,
+        /// The kind of the node given.
+        kind: WidgetKind,
+    },
+    /// A node has one name.
+    #[error(
+        "another Label names this {} already: destroy that Label, or have it name another node", .0.name()
+    )]
+    AlreadyNamed(WidgetKind),
     /// The kind does not emit the event.
     #[error("{} has no event \"{}\"", kind.with_article(), event.name())]
     NoSuchEvent {
@@ -106,6 +119,9 @@ pub enum UsageError {
     /// A NativeHost cannot hold this platform widget, for the reason given.
     #[error("the widget cannot be hosted: {0}")]
     InvalidContent(&'static str),
+    /// Only a Window that no turn has shown yet can be embedded.
+    #[error("the node cannot be embedded: {0}")]
+    NotEmbeddable(&'static str),
     /// The backend does not have the capability the call needs: a second
     /// Window without `multiple_windows`, or a platform widget without
     /// `native_host`.
@@ -170,6 +186,12 @@ pub enum UsageError {
          the change in one `update`"
     )]
     ReplacedWhileUpdated(String),
+    /// The records have an order of their own, which nothing else gives them.
+    #[error(
+        "these records are kept sorted: put gives a record its place, and a click on a \
+         column sorts them"
+    )]
+    KeptSorted,
     /// A record that is changed keeps its key.
     #[error("the key of a record cannot change from {from:?} to {to:?}, put another record in")]
     ChangedKey {
@@ -182,6 +204,16 @@ pub enum UsageError {
     /// derived signal is recomputed, or records are asked for their texts or sorted.
     #[error("nothing can be changed while a signal, a text of a row or an order is computed")]
     Recomputing,
+    /// The function of a signal reads another state or signal than its inputs, of which
+    /// the signal would not learn when it changes.
+    #[error("this {0} is read but is no input: name it with `combine`")]
+    UnnamedInput(&'static str),
+    /// The function of a signal reads records that are no input of it.
+    #[error(
+        "these records are read but are no input: name what `selected` or `map` makes of \
+         them with `combine`"
+    )]
+    UnnamedRecords,
     /// Signals and nodes of different applications cannot be combined.
     #[error("the signals or nodes belong to different applications")]
     OtherApplication,
@@ -191,6 +223,9 @@ pub enum UsageError {
     /// A handle has room for 2^22 slots, and all of them are taken.
     #[error("there are too many effects")]
     TooManyEffects,
+    /// What an extension, a library that makes a widget for a NativeHost, says of a call.
+    #[error("{0}")]
+    Extension(String),
     /// Something that does not keep the application alive was used after it.
     #[error("the application no longer exists")]
     ApplicationGone,

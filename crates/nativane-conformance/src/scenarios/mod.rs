@@ -17,6 +17,7 @@ mod items;
 mod list;
 mod menus;
 mod messages;
+mod names;
 mod native_host;
 mod progress_bar;
 mod quit;
@@ -102,6 +103,7 @@ pub static SCENARIOS: &[Scenario] = &[
     native_host::EMPTY_HOST,
     native_host::HOSTED_WIDGET,
     native_host::FOCUSED_HOST,
+    native_host::TOLD_HOST,
     row::ROW,
     rows::ROWS,
     screenshot::SCREENSHOT,
@@ -118,6 +120,8 @@ pub static SCENARIOS: &[Scenario] = &[
     scrolling::KINDS,
     scrolling::NESTED,
     text::LABEL_TEXT,
+    text::HEADINGS,
+    names::NAMES,
     text_input::TEXT_INPUT,
     text_area::TEXT_AREA,
     turns::DESTRUCTION,

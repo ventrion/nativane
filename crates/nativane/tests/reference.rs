@@ -10,9 +10,9 @@
 use nativane::headless::Headless;
 use nativane::untyped::{Action, Answer, Application, NodeId, PropertyId, Rect, Value};
 use nativane::{
-    Align, AlignSelf, App, Button, Checkbox, Child, Column, Grid, Image, Justify, Label, List,
-    MenuItem, MenuRole, ProgressBar, RadioGroup, Row, RunError, Select, Separator, Slider,
-    SortOrder, State, Table, Tabs, TextAlign, TextArea, TextInput, Toggle, Ui, Window,
+    Align, AlignSelf, App, Button, Checkbox, Child, Column, Grid, Image, Justify, List, MenuItem,
+    MenuRole, ProgressBar, RadioGroup, Row, RunError, Select, Separator, Slider, SortOrder, State,
+    Table, Tabs, TextAlign, TextArea, TextInput, TextStyle, Toggle, Ui, Window,
 };
 
 /// Builds an interface without a wrong call, and shows it.
@@ -60,14 +60,16 @@ fn settings_window(ui: Ui) -> Window {
 
 fn column(ui: Ui) -> Column {
     // snippet: Column
+    let name = ui.text_input();
     let column = ui
         .column()
         .padding(16)
         .gap(8)
         .align(Align::Stretch)
         .justify(Justify::Center)
-        .child(ui.label().text("Name"))
-        .child(ui.text_input().accessible_label("Name"))
+        // The text of the Label is the name of the field, also for screen readers.
+        .child(ui.label().text("Name").names(name))
+        .child(name)
         // One node can leave the `align` of its container.
         .child(ui.button().text("Save").align_self(AlignSelf::End));
     // end: Column
@@ -91,16 +93,17 @@ fn grid(ui: Ui) -> Grid {
     let news = ui.state(false);
     // Cells are filled row by row. The column of the fields has `grow` and takes
     // the rest of the width, that of the labels is as wide as the widest.
+    let (name, city) = (ui.text_input(), ui.text_input());
     let form = ui
         .grid()
         .columns(2)
         .gap(8)
         .padding(16)
         .align(Align::Center)
-        .child(ui.label().text("Name"))
-        .child(ui.text_input().accessible_label("Name").grow(1))
-        .child(ui.label().text("City"))
-        .child(ui.text_input().accessible_label("City").grow(1))
+        .child(ui.label().text("Name").names(name))
+        .child(name.grow(1))
+        .child(ui.label().text("City").names(city))
+        .child(city.grow(1))
         // Takes both columns of a row of its own, and makes neither wider.
         .child(
             ui.checkbox()
@@ -165,15 +168,17 @@ fn tab(ui: Ui) -> Tabs {
     mail
 }
 
-fn label(ui: Ui) -> Label {
+fn label(ui: Ui) -> Column {
     // snippet: Label
+    // The heading of a page, for the eyes and for screen readers.
+    let title = ui.label().text("Downloads").style(TextStyle::Title);
     let files = ui.state(3);
     let status = ui
         .label()
         .id("status")
         .text(files.map(|files| format!("{files} files")));
     // end: Label
-    status
+    ui.column().child(title).child(status)
 }
 
 fn button(ui: Ui) -> Button {
@@ -581,9 +586,9 @@ fn sorted_table(ui: Ui) -> Table {
 #[test]
 fn a_table_of_files() {
     let open = |keys: Vec<String>| assert_eq!(keys, ["src/main.rs"]);
-    let (table, app, headless) = start(|ui| {
+    let ((table, status), app, headless) = start(|ui| {
         #[rustfmt::skip]
-        let table = {
+        let (table, status) = {
             // snippet: records
             let files = ui.records(read_folder(), |file: &File| file.path.clone());
             let chosen = ui.state(Vec::new());
@@ -597,12 +602,17 @@ fn a_table_of_files() {
                 .on_change(move |keys| chosen.set(keys))
                 .on_submit(move || open(chosen.get()));
 
+            // It follows the selection and the records.
+            let size = files.selected(&chosen)
+                .map(|found| found.iter().map(|file| file.size).sum::<u64>());
+            let status = ui.label().text(size.map(|size| format!("{size} kB selected")));
+
             files.update("src/main.rs", |file| file.size = 12);
             // end: records
-            table
+            (table, status)
         };
-        ui.window().child(ui.column().child(table));
-        table.node_id().unwrap()
+        ui.window().child(ui.column().child(table).child(status));
+        (table.node_id().unwrap(), status.node_id().unwrap())
     });
     let texts = || -> Vec<String> {
         headless.run().unwrap();
@@ -614,6 +624,8 @@ fn a_table_of_files() {
     let name = app.children(table).unwrap()[0];
     app.perform(name, &Action::Click).unwrap();
     assert_eq!(texts(), ["lib.rs, 4 kB", "main.rs, 12 kB"]);
+    let shown = app.property(status, PropertyId::Text).unwrap();
+    assert_eq!(shown, Value::String("12 kB selected".into()));
     app.perform(table, &Action::Submit).unwrap();
     headless.run().unwrap();
 }

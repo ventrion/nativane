@@ -4,10 +4,10 @@ All packages have one version, and are published together by [release.yml](../.g
 
 | What | Where | How the workflow may do it |
 |---|---|---|
-| The crates `nativane`, `nativane-core`, `-headless`, `-inspect`, `-gtk`, `-web`, `-win32`, `-appkit` and `-cli` | crates.io | the secret `CARGO_REGISTRY_TOKEN` of the environment `release`, or trusted publishing where there is none |
-| The wheels, with the library in them | PyPI, `nativane` | trusted publishing: repository `ventrion/nativane`, workflow `release.yml`, environment `release` |
+| The crates `nativane`, `nativane-core`, `-headless`, `-inspect`, `-gtk`, `-web`, `-win32`, `-appkit` and `-cli`, and of the extensions `nativane-canvas` | crates.io | trusted publishing, which these crates demand; for the first version of a new one the secret `CARGO_NEW_CRATES_TOKEN` of the environment `release` |
+| The wheels, with the library in them | PyPI, `nativane` and `nativane-canvas` | trusted publishing: repository `ventrion/nativane`, workflow `release.yml`, environment `release` |
 | The library with its headers, for C, C++ and Go | the release on GitHub | the token of the workflow |
-| The Go module | the tag `bindings/go/v0.1.0`, which the workflow makes | the token of the workflow |
+| The Go modules | the tags `bindings/go/v0.2.0` and `extensions/canvas/go/v0.2.0`, which the workflow makes | the token of the workflow |
 | `nativane mcp` | the MCP Registry, `io.github.ventrion/nativane`, from [server.json](../crates/nativane-cli/server.json) | the identity of the workflow |
 | The formula of the command | `ventrion/homebrew-nativane` | by hand, after the release |
 
@@ -21,9 +21,24 @@ All packages have one version, and are published together by [release.yml](../.g
 
 A run can be repeated after a failure (`gh run rerun --failed`): what is published already is left out. A published version cannot be replaced. If one is broken, yank it on crates.io and PyPI, and publish the next.
 
+## Extensions
+
+`scripts/release/extension.sh build` makes the packages of an extension, and `test` tries them ([docs/extensions.md](extensions.md#9-make-the-packages)). `release.yml` runs both for every directory of `extensions/` on each platform, with the label `run-release` or by hand, and keeps them as artifacts `extensions-<platform>`. It also does both with `acme-gauge`, which `scripts/extension-outside.sh` begins next to the checkout, as only there an extension is built as others build theirs. The sample is tried too and is never published.
+
+What is released is named in four places: `EXTENSIONS` in `release.yml`, by the directory, the list in `scripts/release/crates.sh`, no `publish = false` in the `Cargo.toml` of the extension, and `site/src/data/packages.json`. The check of the crates fails if the second and the third differ.
+
+### The first release of an extension
+
+An extension that is new to the registries, say `browser` as `nativane-browser`, needs this before the tag. **Without the token nothing goes to crates.io at all**, as the script looks for that first; without the publisher only its wheels fail, and the run can be repeated.
+
+- **The owner, crates.io:** a new crate can trust no workflow yet. Make a token with the scope `publish-new` alone, for the crate `nativane-browser` alone, that ends after a few days, and store it with `gh secret set CARGO_NEW_CRATES_TOKEN --repo ventrion/nativane --env release`. The other crates are not published with it. After the release, add the trusted publisher in the settings of the crate (repository `ventrion/nativane`, workflow `release.yml`, environment `release`), demand it, and delete the token and the secret.
+- **The owner, PyPI:** add a *pending* trusted publisher for the project `nativane-browser`, with the same repository, workflow and environment. The first upload then makes the project, and there is no token. It belongs to the account or the organization in which the publisher was added.
+- **Its directory:** a `LICENSE`, a `README.md` for crates.io and another in `python/` for PyPI, and in `Cargo.toml` an `include`, as `extensions/canvas` has them: else the pages are empty, and the crate has `python/`, `go/` and `skills/` in it.
+- **GitHub and Go** need nothing new: the archives go to the same release, and the module is found by its tag.
+
 ## What is decided
 
-- **0.x is an alpha.** The number stays plain, as `0.1.0-alpha.1` is another text on PyPI than on crates.io, and is not installed unless one asks for it. The READMEs, the classifier on PyPI and the mark "pre-release" on GitHub say it. The crates want each other in exactly their own version, as only `nativane` has an API for others.
+- **0.x is an alpha.** The number stays plain, as `0.1.0-alpha.1` is another text on PyPI than on crates.io, and is not installed unless one asks for it. The READMEs, the classifier on PyPI and the mark "pre-release" on GitHub say it. The crates want each other in exactly their own version, as only `nativane` has an API for others, and as all are published together, the canvas too.
 - **The library is built on Ubuntu 24.04**, the oldest system with GTK 4.14, so it needs glibc 2.39. The tag of the wheel says that; GTK itself is not in the wheel, as an application has to use the one of the desktop.
 - **`nativane-ffi` is not on crates.io.** It is a library for C, and who wants that takes the archive.
 - **Not yet:** vcpkg wants six months of public development or a release that old, so not before the end of June 2027. Conan has no recipe yet. The collection of Homebrew itself wants 225 stars for a project of one's own, so the tap is ours.

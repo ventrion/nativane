@@ -73,6 +73,8 @@ type recordItems[T any] struct {
 	shown []*shownRecords[T]
 	// The calls of Update that are under way, the innermost last.
 	updating []*update
+	// The order in which they are kept, or nil.
+	kept *sortedBy[T]
 }
 
 // update is a call of [Records.Update] whose function runs.
@@ -89,6 +91,16 @@ func (i *recordItems[T]) find(key string) (place int, isThere bool) {
 		place = i.places[key]
 	}
 	return place, isThere
+}
+
+// placeOf is find without a change of the places after the end, as other goroutines may read
+// then too.
+func (i *recordItems[T]) placeOf(key string, hasEnded bool) (place int, isThere bool) {
+	if !hasEnded {
+		return i.find(key)
+	}
+	place = slices.Index(i.keys, key)
+	return place, place >= 0
 }
 
 func (i *recordItems[T]) settle() {
@@ -189,13 +201,16 @@ func MapRecords[T, R any](records *Records[T], function func(records []T) R) Sig
 // Get returns the record with this key, and whether there is one. On another goroutine
 // than that of the application this is an error, and there is none. Once [App.Run] has
 // returned, every goroutine may call it.
+//
+// In a function that computes a signal it is an error, as that would not follow the record:
+// [Records.Selected] gives a signal of it. So is [Records.All], for which there is
+// [MapRecords].
 func (r *Records[T]) Get(key string) (record T, isThere bool) {
 	if !r.isMade("Get") || r.id == 0 {
 		return record, false
 	}
 	if r.app.hasEnded.Load() {
-		// Without a change of the places, as other goroutines may read too.
-		if place := slices.Index(r.items.keys, key); place >= 0 {
+		if place, isThere := r.items.placeOf(key, true); isThere {
 			return r.items.all[place], true
 		}
 		return record, false
@@ -203,6 +218,7 @@ func (r *Records[T]) Get(key string) (record T, isThere bool) {
 	if !r.app.check(C.nativane_go_refresh(r.id), "Records", "Get") {
 		return record, false
 	}
+	r.app.reads(r.id, func() string { return noInput })
 	if place, isThere := r.items.find(key); isThere {
 		return r.items.all[place], true
 	}
@@ -216,10 +232,58 @@ func (r *Records[T]) All() []T {
 	if !r.isMade("All") || r.id == 0 {
 		return nil
 	}
-	if !r.app.hasEnded.Load() && !r.app.check(C.nativane_go_refresh(r.id), "Records", "All") {
-		return nil
+	if !r.app.hasEnded.Load() {
+		if !r.app.check(C.nativane_go_refresh(r.id), "Records", "All") {
+			return nil
+		}
+		r.app.reads(r.id, func() string { return noInput })
 	}
 	return slices.Clone(r.items.all)
+}
+
+const noInput = "these records are read but are no input: name what Selected or MapRecords " +
+	"makes of them with nativane.Combine"
+
+// Selected returns a signal of the records with these keys, such as those that are selected
+// in a [Table]. They are in the order of the records, and a key that no record has, as that
+// of one that was removed, is left out. The signal follows both, and copies only these
+// records:
+//
+//	title := nativane.Map(tasks.Selected(chosen), func(found []Task) string {
+//		if len(found) == 0 {
+//			return "Nothing is selected"
+//		}
+//		return found[0].Title
+//	})
+//
+// Records are not compared, so it counts as changed with every change of a record, unless
+// none is selected.
+func (r *Records[T]) Selected(keys Signal[[]string]) Signal[[]T] {
+	from := call{"Records", "Selected", here()}
+	if r == nil || r.app == nil {
+		return without[[]T](nil, &from, noRecords)
+	}
+	chosen := coreOf(keys)
+	if chosen == nil {
+		return without[[]T](r.app, &from, nilSignal)
+	}
+	app, items, wanted := r.app, r.items, chosen.cell
+	return deriveComparing(app, from, [2]C.nva_signal{r.id, chosen.id}, func(out *cell[[]T]) {
+		if !wanted.isThere {
+			return
+		}
+		var places []int
+		for _, key := range wanted.value {
+			if place, isThere := items.placeOf(key, app.hasEnded.Load()); isThere {
+				places = append(places, place)
+			}
+		}
+		slices.Sort(places)
+		for _, place := range slices.Compact(places) {
+			out.value = append(out.value, items.all[place])
+		}
+		out.isThere = true
+	}, func(old, next []T) bool { return len(old) == 0 && len(next) == 0 })
 }
 
 // Put puts a record in the place of the one with the same key, or after all others if
@@ -237,25 +301,33 @@ func (r *Records[T]) Put(record T) {
 		r.complain("Put", wrong)
 		return
 	}
+	to := len(r.items.all)
+	if isThere {
+		to = r.targetOf(place, record)
+	} else if kept := r.items.kept; kept != nil {
+		r.app.compute(func() { to = kept.placeOfNew(r.items.all, record) })
+	}
 	if !r.announce("Put") {
 		return
 	}
 	if isThere {
-		r.items.all[place] = record
-		r.items.hasReplaced(key)
-		r.tell("Put", place)
+		r.replace("Put", place, to, record)
 	} else {
-		r.items.insert(len(r.items.all), record, key)
+		r.items.insert(to, record, key)
 		r.tell("Put", everywhere)
 	}
 }
 
 // Insert puts another record in, so that it is at index afterwards, counted from 0.
 //
-// It is an error, which changes nothing, if there is one with the same key, or if index
-// is past the end.
+// It is an error, which changes nothing, if there is one with the same key, if index
+// is past the end, or if the records are kept sorted.
 func (r *Records[T]) Insert(index int, record T) {
 	if !r.isChangeable("Insert") {
+		return
+	}
+	if r.items.kept != nil {
+		r.complain("Insert", keptSorted)
 		return
 	}
 	key, wrong := r.keyOf(record)
@@ -315,10 +387,10 @@ func (r *Records[T]) Update(key string, change func(record *T)) bool {
 	if isReplaced {
 		r.complain("Update", fmt.Sprintf("the record %q was replaced while Update changed a copy "+
 			"of it: make all of the change in one Update", key))
-	} else if r.announce("Update") {
-		r.items.all[place] = record
-		r.items.hasReplaced(key)
-		r.tell("Update", place)
+		return true
+	}
+	if to := r.targetOf(place, record); r.announce("Update") {
+		r.replace("Update", place, to, record)
 	}
 	return true
 }
@@ -357,9 +429,14 @@ func (r *Records[T]) Remove(key string) bool {
 //
 //	files.SortFunc(func(a, b File) int { return cmp.Compare(a.Name, b.Name) })
 //
-// Records that come later are not sorted in.
+// Records that come later are not sorted in: [Records.KeepSorted] does that. For records
+// that it keeps sorted this is an error.
 func (r *Records[T]) SortFunc(compare func(a, b T) int) {
 	if !r.isChangeable("SortFunc") {
+		return
+	}
+	if r.items.kept != nil {
+		r.complain("SortFunc", keptSorted)
 		return
 	}
 	if compare == nil {
@@ -392,8 +469,21 @@ func (r *Records[T]) Set(records []T) {
 	keys, places, wrong := r.keysOf(records)
 	if wrong != "" {
 		r.complain("Set", wrong)
-	} else if r.announce("Set") {
-		r.replaceAll(slices.Clone(records), keys, places)
+		return
+	}
+	all := slices.Clone(records)
+	if kept := r.items.kept; kept != nil {
+		var order []int
+		r.app.compute(func() { order = kept.placesOf(all) })
+		sorted, sortedKeys := make([]T, len(all)), make([]string, len(all))
+		for to, place := range order {
+			sorted[to], sortedKeys[to] = all[place], keys[place]
+			places[keys[place]] = to
+		}
+		all, keys = sorted, sortedKeys
+	}
+	if r.announce("Set") {
+		r.replaceAll(all, keys, places)
 		for _, one := range r.items.updating {
 			one.isReplaced = true
 		}

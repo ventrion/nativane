@@ -39,6 +39,8 @@ _TYPES: Final[dict[str, Any]] = {
     "TextList": ctypes.POINTER(ctypes.c_char_p),
     "Lengths": ctypes.POINTER(ctypes.c_size_t),
     "Places": ctypes.POINTER(ctypes.c_int64),
+    "Number": ctypes.POINTER(ctypes.c_int32),
+    "Length": ctypes.POINTER(ctypes.c_double),
     "Signals": ctypes.POINTER(ctypes.c_uint64),
     "GtkWidget": ctypes.c_void_p,
     "Window": ctypes.c_void_p,
@@ -51,7 +53,15 @@ _TYPES: Final[dict[str, Any]] = {
 # others keep the interpreter lock, for they return within microseconds: a thread
 # that computes would otherwise take the lock at every property that is set, and
 # give it back only after the switch interval of 5 ms.
-_SLOW: Final = frozenset({"nva_app_new", "nva_app_run", "nva_app_destroy"})
+_SLOW: Final = frozenset(
+    {
+        "nva_app_new",
+        "nva_app_run",
+        "nva_app_start",
+        "nva_app_quit_now",
+        "nva_app_destroy",
+    }
+)
 
 
 def _signature(text: str, types: dict[str, Any]) -> tuple[Any, list[Any]]:

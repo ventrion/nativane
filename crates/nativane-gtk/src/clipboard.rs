@@ -62,8 +62,7 @@ pub fn paste(request: PasteRequest) {
 
 /// Has Copy and Cut of a TextArea, by the keys and the menus, and what is only selected in
 /// it, which the middle button pastes, offer the text as [`copy`] does: GTK hangs with a
-/// long one, see [`Text`]. Dragged text is still given by GTK. A TextInput needs none of
-/// this, as GTK lets it hold 64 KiB.
+/// long one, see [`Text`]. Dragged text is still given by GTK.
 pub fn copy_from_area(view: &gtk4::TextView) {
     view.connect_copy_clipboard(|view| {
         view.stop_signal_emission_by_name("copy-clipboard");
@@ -90,6 +89,38 @@ fn copy_selection(view: &gtk4::TextView) {
 fn selected(buffer: &gtk4::TextBuffer) -> Option<glib::GString> {
     let (start, end) = buffer.selection_bounds()?;
     Some(buffer.text(&start, &end, false))
+}
+
+/// Has Copy and Cut of a TextInput offer the text as [`copy`] does. What is only selected
+/// in it, and what is dragged out of it, is still given by GTK, which gives no way to do
+/// that for it.
+pub fn copy_from_entry(entry: &gtk4::Entry) {
+    let Some(text) = entry.delegate().and_downcast::<gtk4::Text>() else {
+        return;
+    };
+    let copy = |text: &gtk4::Text| {
+        if let Some((start, end)) = text.selection_bounds() {
+            let selected = Text::new(&text.chars(start, end));
+            let _ = text.clipboard().set_content(Some(&selected));
+        }
+    };
+    text.connect_local("copy-clipboard", false, move |values| {
+        let text = values.first()?.get::<gtk4::Text>().ok()?;
+        text.stop_signal_emission_by_name("copy-clipboard");
+        copy(&text);
+        None
+    });
+    text.connect_local("cut-clipboard", false, move |values| {
+        let text = values.first()?.get::<gtk4::Text>().ok()?;
+        text.stop_signal_emission_by_name("cut-clipboard");
+        copy(&text);
+        // What GTK does for Backspace over a selection can be undone, unlike
+        // `delete_selection`.
+        if text.selection_bounds().is_some() {
+            text.emit_by_name::<()>("backspace", &[]);
+        }
+        None
+    });
 }
 
 /// Does what the buffer of a view does for the primary clipboard, with a content of ours.

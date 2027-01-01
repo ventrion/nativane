@@ -38,9 +38,15 @@ _CONSTANT = frozenset({bool, int, float, complex, str, bytes, type(None)})
 class Cell:
     """The value of a signal. It has none if it could not be computed."""
 
-    __slots__ = ("value",)
+    __slots__ = ("value", "version")
 
     value: Any
+    # Counts the values that have replaced the first one, also one that is the same
+    # object with other contents.
+    version: int
+
+    def __init__(self) -> None:
+        self.version = 0
 
     @property
     def has_value(self) -> bool:
@@ -72,7 +78,13 @@ class Signal(Generic[T_co]):
 
     A function given to ``map`` or ``combine`` computes a value from those it is
     given, and changes nothing. It runs at once, and again when one of them has
-    changed. An exception that it raises the first time leaves ``map``; later the
+    changed, and only then. So it is an error if it reads another state, signal or
+    records with ``get``: the signal would keep an old value. Name each with
+    ``combine``::
+
+        share = amount.combine(people, each).combine(tip, with_tip)
+
+    An exception that it raises the first time leaves ``map``; later the
     signal keeps its value, and the error goes to the handler of ``App.on_error``.
 
     On another thread than that of the application, ``map`` and ``combine`` are
@@ -135,15 +147,20 @@ class Signal(Generic[T_co]):
     def get(self) -> T_co:
         """The current value, also right after a state it depends on was set.
 
-        On another thread than that of the application it is an error, and what
-        comes back may be out of date: post a function that reads the value. Raises
-        the ``Error`` if the signal has no value, as it could not be computed.
+        In a function that computes another signal it is an error, unless this one
+        is an input of that. On another thread than that of the application it is one
+        too, and what comes back may be out of date: post a function that reads the
+        value. Raises the ``Error`` if the signal has no value, as it could not be
+        computed.
         """
         ui = self._ui
         if self._id and ui._is_elsewhere:
             ui._report(Call(type(self).__name__, "get").error(WRONG_THREAD))
-        elif self._refresh() not in (OK, ERROR_ENDED):
-            ui._refused(Call(type(self).__name__, "get"))
+        else:
+            if ui._functions:
+                ui._reads(self._id, _no_input("signal"))
+            if self._refresh() not in (OK, ERROR_ENDED):
+                ui._refused(Call(type(self).__name__, "get"))
         ui._leave_if_asked()
         if not self._cell.has_value:
             message = "there is no value, as the signal could not be computed"
@@ -197,8 +214,11 @@ class State(Signal[T]):
         """The current value."""
         # The same as that of any signal, but there is no reason to ask the
         # library.
-        if self._ui._is_elsewhere:
+        ui = self._ui
+        if ui._is_elsewhere:
             return super().get()
+        if ui._functions:
+            ui._reads(self._id, _no_input("state"))
         value: T = self._cell.value
         return value
 
@@ -256,8 +276,13 @@ class State(Signal[T]):
         # value may be stored after it.
         if library.nva_source_changed(self._id) == OK:
             self._cell.value = value
+            self._cell.version += 1
         else:
             self._ui._refused(Call("State", method))
+
+
+def _no_input(what: str) -> str:
+    return f"this {what} is read but is no input: name it with `combine`"
 
 
 def release_signal(ui: UiBase, signal: int) -> None:
@@ -279,15 +304,35 @@ class _Release:
         library.nva_signal_release(self._signal)
 
 
-class _Recomputation:
+class Recomputation:
     """Computes the value of a derived signal."""
 
-    __slots__ = ("_given", "_inputs", "_ui", "failure", "has_run", "output")
+    __slots__ = (
+        "_cells",
+        "_is_same",
+        "_ui",
+        "failure",
+        "given",
+        "has_run",
+        "inputs",
+        "is_told",
+        "output",
+    )
 
-    def __init__(self, ui: UiBase, given: Given, inputs: list[Cell]) -> None:
+    def __init__(
+        self,
+        ui: UiBase,
+        given: Given,
+        inputs: tuple[Signal[Any], ...],
+        is_same: Callable[[Any, Any], bool],
+    ) -> None:
         self._ui = ui
-        self._given = given
-        self._inputs = inputs
+        self.given = given
+        self._cells = [signal._cell for signal in inputs]
+        self.inputs = [signal._id for signal in inputs]
+        self._is_same = is_same
+        self.is_told = False
+        """Whether the function has read something that is no input."""
         self.output = Cell()
         self.has_run = False
         """Whether it has come to an end once, with or without a value."""
@@ -296,24 +341,33 @@ class _Recomputation:
 
     def run(self) -> int:
         """Returns whether the value has changed."""
+        functions = self._ui._functions
+        depth = len(functions)
         self._ui._enter_recomputation()
         try:
-            if not all(cell.has_value for cell in self._inputs):
+            if not all(cell.has_value for cell in self._cells):
                 return 0
-            value = self._given.run(*[cell.value for cell in self._inputs])
-            if self.has_run and is_same(self.output.value, value):
+            # After the end nothing changes, so nothing gets out of date, and any
+            # thread may compute.
+            if self._ui._ended is None:
+                functions.append(self)
+            value = self.given.run(*[cell.value for cell in self._cells])
+            del functions[depth:]
+            if self.has_run and self._is_same(self.output.value, value):
                 return 0
             self.output.value = value
+            self.output.version += 1
             return 1
         except BaseException as error:
             if self.has_run:
-                self._ui._failed(self._given.call, error)
+                self._ui._failed(self.given.call, error)
             else:
                 # For the caller of `map`, who is waiting for this.
                 self.failure = error
             return 0
         finally:
             self.has_run = True
+            del functions[depth:]
             self._ui._leave_recomputation()
 
 
@@ -323,13 +377,14 @@ def derive(
     method: str,
     function: Callable[..., U],
     *inputs: Signal[Any],
+    is_same: Callable[[Any, Any], bool] = is_same,
 ) -> Signal[U]:
     call = Call(receiver, method)
     # The error of an input that could not be made was reported already. Such a
     # signal never changes.
     ids = [signal._id for signal in inputs if signal._id]
     is_reported = len(ids) < len(inputs)
-    computation = _Recomputation(ui, Given(call, function), [s._cell for s in inputs])
+    computation = Recomputation(ui, Given(call, function), inputs, is_same)
     none: Signal[U] = Signal(ui, 0, computation.output)
     if any(signal._ui._is_elsewhere for signal in inputs):
         # The values may be changing, and no function of the application runs here.

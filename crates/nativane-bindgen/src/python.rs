@@ -15,7 +15,7 @@ pub(crate) const HEADER: &str = "\
 ";
 
 /// The width of a line, as formatters of Python have it.
-const WIDTH: usize = 88;
+pub(crate) const WIDTH: usize = 88;
 
 /// The kinds that show records: each as texts, or each as a row of nodes.
 const TABLE: &str = "Table";
@@ -33,7 +33,12 @@ const TYPES: &[&str] = &[
     "Focusable",
     "HasContextMenu",
     "Openable",
+    "Followable",
     "HostContent",
+    "HostProperties",
+    "Self",
+    "Part",
+    "Rect",
     "Insets",
     "Texts",
     "Data",
@@ -83,6 +88,7 @@ const HANDLE_METHODS: &[&str] = &[
     "open",
     "records",
     "remove_content",
+    "parts",
     "remove_context_menu",
     "scroll_into_view",
     "scroll_to",
@@ -90,7 +96,7 @@ const HANDLE_METHODS: &[&str] = &[
 
 /// The keywords in lower case. Those that are one only in some places can be the
 /// name of a method.
-const KEYWORDS: &[&str] = &[
+pub(crate) const KEYWORDS: &[&str] = &[
     "and", "as", "assert", "async", "await", "break", "class", "continue", "def", "del", "elif",
     "else", "except", "finally", "for", "from", "global", "if", "import", "in", "is", "lambda",
     "nonlocal", "not", "or", "pass", "raise", "return", "try", "while", "with", "yield",
@@ -150,9 +156,9 @@ pub fn generate_abi(spec: &Spec) -> String {
     }
     out.push_str("}\n\nFUNCTIONS: Final[dict[str, str]] = {\n");
     let mut sections = c_abi::sections(spec);
-    sections.push(c_abi::gtk_section());
-    sections.push(c_abi::win32_section());
-    sections.push(c_abi::appkit_section());
+    sections.extend(c_abi::gtk_sections());
+    sections.extend(c_abi::win32_sections());
+    sections.extend(c_abi::appkit_sections());
     for function in sections.iter().flat_map(|section| &section.functions) {
         let parameters = function.parameters.iter().map(|parameter| &parameter.ty);
         let returns = signature_type(&function.returns);
@@ -197,6 +203,8 @@ fn signature_type(ty: &CType) -> &'static str {
         CType::Data => "Data",
         CType::Lengths => "Lengths",
         CType::Places => "Places",
+        CType::Number => "Number",
+        CType::Length => "Length",
         CType::GtkWidget => "GtkWidget",
         CType::Window => "Window",
         CType::NsView => "NSView",
@@ -217,12 +225,13 @@ pub fn generate_widgets(spec: &Spec) -> String {
         "{HEADER}\"\"\"The enums and the widget kinds of the API spec.\"\"\"\n\n\
          from __future__ import annotations\n\n\
          import enum\n\
-         from collections.abc import Callable\n\n\
+         from collections.abc import Callable\n\
+         from typing import Self\n\n\
          from ._callbacks import {}\n\
          from ._host import HostContent\n\
          from ._library import library\n\
-         from ._node import (\n    Child,\n    Closable,\n    Destroyable,\n    Focusable,\n    HasContextMenu,\n    Openable,\n    TakesChild,\n    \
-         TakesChildren,\n    create,\n    set_handler,\n    set_property,\n)\n\
+         from ._node import (\n    Child,\n    Closable,\n    Destroyable,\n    Focusable,\n    Followable,\n    HasContextMenu,\n    Openable,\n    TakesChild,\n    \
+         TakesChildren,\n    create,\n    set_handler,\n    set_node,\n    set_property,\n)\n\
          from ._records import ShowsRecords, ShowsRows\n\
          from ._signal import Signal\n\
          from ._ui import UiBase\n\
@@ -246,6 +255,9 @@ pub fn generate_widgets(spec: &Spec) -> String {
         let _ = writeln!(out, "{} = enum_type({})", converter(&e.name), e.name);
     }
     for kind in &spec.kinds {
+        if Some(kind.name.as_str()) == spec.host().map(|host| host.name.as_str()) {
+            host_properties(&mut out, spec, kind);
+        }
         widget(&mut out, spec, kind, &functions);
     }
     ui(&mut out, spec);
@@ -277,6 +289,24 @@ fn enumeration(out: &mut String, e: &Enum) {
     }
 }
 
+/// The base of the handle of a NativeHost and of those of extensions, with what every
+/// host has whatever is in it.
+fn host_properties(out: &mut String, spec: &Spec, host: &Kind) {
+    out.push_str("\n\nclass HostProperties(Followable):\n");
+    docstring(
+        out,
+        4,
+        &[
+            "What the handle of a ``NativeHost`` and that of an extension have, whatever \
+           widget is in it.",
+        ],
+    );
+    out.push_str("\n    __slots__ = ()\n");
+    for property in spec.properties_of_every_host() {
+        setter(out, host, property, "Self");
+    }
+}
+
 /// The name of the property type of an enum.
 fn converter(name: &str) -> String {
     format!("_{}", snake(name).to_uppercase())
@@ -291,8 +321,10 @@ fn widget(out: &mut String, spec: &Spec, kind: &Kind, functions: &[&Function<'_>
         Children::Any => bases.push("TakesChildren"),
     }
     // The functions written by hand for each platform are in a section of that name.
-    if c_abi::gtk_section().title == *name {
+    let is_host = c_abi::gtk_sections()[0].title == *name;
+    if is_host {
         bases.push("HostContent");
+        bases.push("HostProperties");
     }
     if kind.name == TABLE {
         bases.push("ShowsRecords");
@@ -330,8 +362,11 @@ fn widget(out: &mut String, spec: &Spec, kind: &Kind, functions: &[&Function<'_>
     out.push_str("\n    __module__ = \"nativane\"\n    __slots__ = ()\n");
 
     // `Spec::parse` only accepts names of properties and events that exist.
+    let of_every_host: Vec<_> = spec.properties_of_every_host().map(|p| &p.name).collect();
     for property in spec.properties_of(kind) {
-        setter(out, kind, property);
+        if !(is_host && of_every_host.contains(&&property.name)) {
+            setter(out, kind, property, &kind.name);
+        }
     }
     for event in &kind.events {
         let doc = spec.events.iter().find(|e| e.name == event.name);
@@ -357,6 +392,7 @@ pub(crate) fn default_value(property: &Property) -> String {
             format!("[{}]", texts.join(", "))
         }
         Default::Bytes => "b\"\"".to_owned(),
+        Default::Node => "None".to_owned(),
         Default::Enum(value) => match &property.ty {
             Type::Enum(name) => enum_value(name, value),
             _ => value.clone(),
@@ -372,6 +408,9 @@ pub(crate) fn enum_value(of: &str, value: &str) -> String {
 /// The parameter of the method of a property.
 pub(crate) fn setter_parameter(property: &Property) -> String {
     let one = python_type(&property.ty);
+    if property.ty == Type::Node {
+        return format!("other: {one}");
+    }
     format!("{}: {one} | Signal[{one}]", method(&property.name))
 }
 
@@ -386,20 +425,31 @@ pub(crate) fn handler_parameter(event: &KindEvent) -> String {
     format!("handler: Callable[[{argument}], object]")
 }
 
-fn setter(out: &mut String, kind: &Kind, property: &Property) {
+fn setter(out: &mut String, kind: &Kind, property: &Property, returns: &str) {
     let Property { name, doc, ty, .. } = property;
     let default = default_value(property);
-    let min = property.min.map(|min| format!(" Smallest: ``{min}``."));
-    let default = format!("Default: ``{default}``.{}", min.unwrap_or_default());
+    let limits = property.limits(&format!("``{default}``"), "``");
     let method = method(name);
     let _ = write!(
         out,
-        "\n    def {method}(self, {}) -> {}:\n",
+        "\n    def {method}(self, {}) -> {returns}:\n",
         setter_parameter(property),
-        kind.name
     );
-    docstring(out, 8, &[&rst(doc), &default]);
+    let doc = rst(doc);
+    let paragraphs = [doc.as_str(), &limits];
+    let count = if limits.is_empty() { 1 } else { 2 };
+    docstring(out, 8, &paragraphs[..count]);
+    let prefix = format!("library.nva_{}", snake(&kind.name));
     let converter = match ty {
+        Type::Node => {
+            let set = format!("{prefix}_set_{name}");
+            let method = format!("\"{method}\"");
+            return call(
+                out,
+                "set_node",
+                &["self".into(), method, set, "other".into()],
+            );
+        }
         Type::Bool => "BOOL".to_owned(),
         Type::F64 => "F64".to_owned(),
         Type::String => "STRING".to_owned(),
@@ -409,7 +459,6 @@ fn setter(out: &mut String, kind: &Kind, property: &Property) {
         Type::Bytes => "BYTES".to_owned(),
         Type::Enum(name) => converter(name),
     };
-    let prefix = format!("library.nva_{}", snake(&kind.name));
     let arguments = [
         "self".to_owned(),
         format!("\"{method}\""),
@@ -523,21 +572,27 @@ fn python_type(ty: &Type) -> String {
         Type::Insets => "float | Insets",
         Type::Strings => "Texts",
         Type::Bytes => "Data",
+        Type::Node => "Child",
         Type::Enum(name) => name,
     }
     .to_owned()
 }
 
 /// A text of the spec, which marks code as Markdown does, for a docstring.
-fn rst(doc: &str) -> String {
+pub(crate) fn rst(doc: &str) -> String {
     doc.replace('`', "``")
 }
 
 /// A docstring of these paragraphs.
-fn docstring(out: &mut String, indent: usize, paragraphs: &[&str]) {
+pub(crate) fn docstring(out: &mut String, indent: usize, paragraphs: &[&str]) {
     let space = " ".repeat(indent);
     let only = paragraphs.len() == 1;
     for (index, paragraph) in paragraphs.iter().enumerate() {
+        // What would end the docstring, or be read as an escape.
+        let mut paragraph = paragraph.replace('\\', "\\\\");
+        if paragraph.contains("\"\"\"") || paragraph.ends_with('"') {
+            paragraph = paragraph.replace('"', "\\\"");
+        }
         let mut line = space.clone();
         if index == 0 {
             line.push_str("\"\"\"");

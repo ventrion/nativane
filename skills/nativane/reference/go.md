@@ -3,7 +3,7 @@
 
 The API of Nativane for applications in Go, on Linux with GTK4, and on Windows and macOS with their own controls. [SKILL.md](../SKILL.md) has what holds for every language: the layout rules, and how to look at and operate a running application. `nativane skill install` puts this skill into your project; `cargo install --locked nativane-cli` installs the command.
 
-Contents: [Depend on it](#depend-on-it), [A whole application](#a-whole-application), [How it works](#how-it-works), [States and signals](#states-and-signals), [Rows that come and go](#rows-that-come-and-go), [Many records](#many-records), [Other goroutines](#other-goroutines), [Errors](#errors), [Quitting](#quitting), [Widgets of the platform](#widgets-of-the-platform), [Node kinds](#node-kinds), [Shared properties](#shared-properties), [Other methods](#other-methods), [Enums](#enums).
+Contents: [Depend on it](#depend-on-it), [A whole application](#a-whole-application), [How it works](#how-it-works), [States and signals](#states-and-signals), [Rows that come and go](#rows-that-come-and-go), [Many records](#many-records), [Other goroutines](#other-goroutines), [Errors](#errors), [Quitting](#quitting), [Widgets of the platform](#widgets-of-the-platform), [In an application that you have](#in-an-application-that-you-have), [Node kinds](#node-kinds), [Shared properties](#shared-properties), [Other methods](#other-methods), [Enums](#enums).
 
 ## Depend on it
 
@@ -12,35 +12,35 @@ The module stands on a shared library, which each release has in an archive. It 
 On Linux, for an ARM processor with `aarch64` in place of `x86_64`:
 
 ```sh
-curl -L https://github.com/ventrion/nativane/releases/download/v0.1.0/nativane-0.1.0-linux-x86_64.tar.gz | tar xz
+curl -L https://github.com/ventrion/nativane/releases/download/v0.2.0/nativane-0.2.0-linux-x86_64.tar.gz | tar xz
 ```
 
 On macOS, for both processors:
 
 ```sh
-curl -L https://github.com/ventrion/nativane/releases/download/v0.1.0/nativane-0.1.0-macos-universal.tar.gz | tar xz
+curl -L https://github.com/ventrion/nativane/releases/download/v0.2.0/nativane-0.2.0-macos-universal.tar.gz | tar xz
 ```
 
 On Windows, in PowerShell:
 
 ```powershell
-curl.exe -LO https://github.com/ventrion/nativane/releases/download/v0.1.0/nativane-0.1.0-windows-x86_64.zip
-Expand-Archive nativane-0.1.0-windows-x86_64.zip .
+curl.exe -LO https://github.com/ventrion/nativane/releases/download/v0.2.0/nativane-0.2.0-windows-x86_64.zip
+Expand-Archive nativane-0.2.0-windows-x86_64.zip .
 ```
 
 Then the module of the same version, and say where the library is, here for Linux:
 
 ```sh
-go get github.com/ventrion/nativane/bindings/go@v0.1.0
-lib=$PWD/nativane-0.1.0-linux-x86_64/lib
+go get github.com/ventrion/nativane/bindings/go@v0.2.0
+lib=$PWD/nativane-0.2.0-linux-x86_64/lib
 export CGO_LDFLAGS="'-L$lib' '-Wl,-rpath,$lib'"
 ```
 
 On macOS only the name of the directory differs. On Windows, where the program finds the library through `PATH`:
 
 ```powershell
-go get github.com/ventrion/nativane/bindings/go@v0.1.0
-$lib = "$PWD\nativane-0.1.0-windows-x86_64\bin"
+go get github.com/ventrion/nativane/bindings/go@v0.2.0
+$lib = "$PWD\nativane-0.2.0-windows-x86_64\bin"
 $env:CGO_LDFLAGS = "`"-L$lib`""
 $env:PATH = "$lib;$env:PATH"
 ```
@@ -220,7 +220,7 @@ func row(
 
 ## States and signals
 
-`nativane.NewState(ui, value)` makes a `*nativane.State[T]`, which `Set` and `Update` change and `Get` reads. The function of `Update` returns the new value. `nativane.Map` and `nativane.Combine` derive a `nativane.Signal[T]`, which is read only. A derived signal is computed again only when one of its inputs changes: what else its function reads, such as another state with `Get`, is not followed, so name it as an input. A `*State[T]` is a `Signal[T]` too: give it to any `Bind...` method, `Map` or `Combine`. Every `Signal` has `Get`. A property that is given a signal with `Bind...` follows it; a property that is given a value stops following.
+`nativane.NewState(ui, value)` makes a `*nativane.State[T]`, which `Set` and `Update` change and `Get` reads. The function of `Update` returns the new value. `nativane.Map` and `nativane.Combine` derive a `nativane.Signal[T]`, which is read only. A derived signal is computed again only when one of its inputs changes. So it is an error if its function reads another state, signal or records with `Get`: name each with `Combine`, as in `nativane.Combine(nativane.Combine(a, b, f), c, g)`. A `*State[T]` is a `Signal[T]` too: give it to any `Bind...` method, `Map` or `Combine`. Every `Signal` has `Get`. A property that is given a signal with `Bind...` follows it; a property that is given a value stops following.
 
 State goes one way. A control that the user changes, such as a text input, check box, select or slider, and that follows a state needs `OnChange` to set it, or what the user enters is undone. The values of a node cannot be read back from it: what the program needs later is in a state.
 
@@ -297,6 +297,15 @@ nativane.TableRecords(table, files, func(f File) []string {
 	return []string{f.Name, fmt.Sprint(f.Size, " kB")}
 })
 
+// It follows the selection and the records.
+status := ui.Label().BindText(nativane.Map(files.Selected(chosen), func(found []File) string {
+	size := 0
+	for _, f := range found {
+		size += f.Size
+	}
+	return fmt.Sprint(size, " kB selected")
+}))
+
 files.Update("src/main.rs", func(f *File) { f.Size = 14 })
 ```
 
@@ -308,11 +317,15 @@ files.Update("src/main.rs", func(f *File) { f.Size = 14 })
 | `Update(key, func(record *T) { ... })` | Changes one in place, and returns whether there was one. The key stays the same. |
 | `Remove(key)` | Takes it out, and returns whether there was one. |
 | `SortFunc(func(a, b T) int { ... })` | Sorts them. Records that come later are not sorted in. |
+| `KeepSorted(column, func(a, b T) int { ... })` | A click on the header of the column sorts them by this order, and they stay sorted, see below. |
 | `Set(records)` | Replaces all by the elements of a slice, which it copies. |
 | `All()` | A copy of all of them, a `[]T` in their order, as to save them. |
 | `nativane.MapRecords(files, func(records []T) R { ... })` | A signal of all of them, for example for their number. The function neither changes nor keeps the slice. |
+| `Selected(keys)` | A signal of the records with the keys of another signal, a `[]T` in their order. What is gone is not in it. |
 
 Two records with the same key, or an empty key, are an error, which changes nothing, and so is an `Update` of a record that was replaced while its function ran. `Get`, `Update` and `Remove` of a key that is gone do nothing. If the function for the texts panics, or returns another number of them, the rows stay empty and the handler of `App.OnError` learns of it. `Insert` and `Remove` move every record after theirs, so take many out with one `Set` of those that stay.
+
+**Kept sorted.** Call `KeepSorted` once for each column. The first one named sorts at the start; a click on another sorts by that, a second click on the same one reverses, and the arrow shows it. Equal records keep their order, also reversed, the selection stays with its records, and the column's own click handler runs after the sort. A new, changed or replaced record goes to its place, so `SortFunc` and `Insert` are errors from then on. Do not sort by hand.
 
 A [List](#list) shows the same records as rows of nodes:
 
@@ -425,7 +438,7 @@ quit := ui.Button().Text("Quit").OnClick(ui.Quit)
 
 ## Widgets of the platform
 
-What no kind of node offers, such as a drawing or a video, is a widget of the platform in a `NativeHost`. Before you write a control that draws itself, read [A control of your own](own-control-go.md): it has the code for each platform, with keys, focus, a name for screen readers, dark colours and animation. [Show 3D](https://github.com/ventrion/nativane/blob/main/docs/guides/3d.md) has the graphics card draw, with OpenGL, Direct3D or Metal.
+For a chart, a rating or a diagram with parts that the user chooses, take [the canvas](https://nativane.dev/docs/canvas/), the extension `nativane-canvas`. What else no kind of node offers, such as a video, is a widget of the platform in a `NativeHost`. Before you write a control that draws itself, read [A control of your own](own-control-go.md): it has the code for each platform, with keys, focus, a name for screen readers, dark colours and animation. [Show 3D](https://github.com/ventrion/nativane/blob/main/docs/guides/3d.md) has the graphics card draw, with OpenGL, Direct3D or Metal.
 
 On Linux it is one of GTK, with the package `github.com/ventrion/nativane/bindings/go/gtk`. `gtk.Content(host, widget)` takes the address of a `GtkWidget`, so it works with any binding of GTK4 for Go and with cgo. The example is under [NativeHost](#nativehost).
 
@@ -478,6 +491,89 @@ func Calendar(ui nativane.UI) nativane.NativeHost {
 ```
 
 Any `NSView` that is in no other view will do. Its natural size is what AppKit knows of it, and otherwise the size that it has when it comes, so a view that only draws is made with a frame, or the node gets a width and a height.
+
+## In an application that you have
+
+A program with windows and a loop of its own takes one page or panel from Nativane: `Start` in place of `Run` builds the interface and returns, and the `Widget` function of the platform's package gives what shows a Window, to put where any widget of the platform goes. With GTK4 it is the address of a `GtkWidget`, here with cgo:
+
+```go
+// addAppearance adds the page that Nativane shows.
+func addAppearance(pages *C.GtkStack) (*nativane.Running, error) {
+	return nativane.NewApp("dev.nativane.Embedded").Start(func(ui nativane.UI) error {
+		name, title := C.CString("appearance"), C.CString("Appearance")
+		defer C.free(unsafe.Pointer(name))
+		defer C.free(unsafe.Pointer(title))
+		widget := (*C.GtkWidget)(gtk.Widget(appearance(ui)))
+		C.gtk_stack_add_titled(pages, widget, name, title)
+		return nil
+	})
+}
+```
+
+`Start` returns a `*Running`, with `Quit`, which ends the page; `defer` it where the program ends its loop itself. Nothing ends the page when the `Running` is forgotten: it also ends with the window around it, and `OnClosed` runs in both cases. Errors of the interface are returned by `Start`, as by `Run`.
+
+Call `Start` on the thread of the program's loop, usually the main goroutine after `runtime.LockOSThread` in an `init`. Another goroutine is refused before anything is touched: `Widget` gives nil there, and `Quit` asks the loop to end the page. `Widget` is nil, or 0 on Windows, whenever there is no widget, and `OnError` says why. You get no reference of your own: Nativane keeps the widget until it is put into a container, and then that does. The widget asks for the size of its content, and has the background and the fonts of its place; Tab goes in and out. Dialogs open over the window around it. Menus of the Window are not shown, but context menus are.
+
+On Windows it is an `HWND`, from the package `win32`, here with `syscall`. The program gives it its place, and asks `win32.SizesOf` what the content needs, as Windows asks no window for its size:
+
+```go
+// addAppearance adds the page that Nativane shows.
+func (p *preferences) addAppearance() (*nativane.Running, error) {
+	return nativane.NewApp("dev.nativane.Embedded").Start(func(ui nativane.UI) error {
+		p.page = win32.Widget(appearance(ui))
+		setParent.Call(p.page, p.window)
+		return nil
+	})
+}
+
+// arrange gives the list its place, and the pages theirs: in WM_SIZE, and in a WM_NOTIFY
+// with win32.SizeChanged, when the page needs another size than before.
+func (p *preferences) arrange() {
+	var area struct{ left, top, right, bottom int32 }
+	getClientRect.Call(p.window, uintptr(unsafe.Pointer(&area)))
+	dpi, _, _ := getDpiForWindow.Call(p.window)
+	side := 160 * int32(dpi) / 96
+	moveWindow.Call(p.list, 0, 0, uintptr(side), uintptr(area.bottom), 1)
+	// What does not fit is cut off, so the page is never lower than it has to be.
+	width := area.right - side
+	height := max(area.bottom, int32(win32.SizesOf(p.page, int(width)).LeastHeight))
+	for _, one := range []uintptr{p.general, p.page} {
+		moveWindow.Call(one, uintptr(side), 0, uintptr(width), uintptr(height), 1)
+	}
+}
+```
+
+The page closes with the window around it, or with `DestroyWindow`. Tab goes in and out if the loop calls `IsDialogMessage` for the window around. Start the application with the awareness of the scale that the window around was made with, or `SetParent` fails.
+
+On macOS it is the address of an `NSView`, from the package `appkit`, for constraints or a frame:
+
+```go
+// addAppearance adds the page that Nativane shows, to the right of the list.
+func addAppearance() (*nativane.Running, error) {
+	return nativane.NewApp("dev.nativane.Embedded").Start(func(ui nativane.UI) error {
+		C.add_page(appkit.Widget(appearance(ui)))
+		return nil
+	})
+}
+```
+
+`add_page` is a function in Objective-C, in the preamble of cgo (`#cgo CFLAGS: -x objective-c -fobjc-arc`). `arrange` constrains the page to the four edges of its place:
+
+```go
+// Puts the page to the right of the list, with the other pages.
+static void add_page(void *page)
+{
+    @autoreleasepool {
+        NSView *const view = (__bridge NSView *)page;
+        NSView *const content = preferences.window.contentView;
+        [content addSubview:view];
+        arrange(content, content.subviews[0], view);
+        [preferences.pages addObject:view];
+    }
+}
+```
+
+With constraints the page is as high as its width needs, and the window gets no smaller than the page needs. A view in a tab of an `NSTabView` that was never selected has no superview yet, so the page does not end with the window around it. The page also closes when `NSApplication` terminates; a program that ends its loop with `stop` calls `Quit` before.
 
 ## Node kinds
 
@@ -724,14 +820,16 @@ Shared properties: [common](#shared-common), [control](#shared-control), [item](
 [Other methods](#other-methods): `Child(node)`, `Children(first, second)`, `Insert(index, node)`, `Clear()`, `ScrollIntoView()`, `ContextMenu(menu)`, `RemoveContextMenu()`, `Detach()`, `Destroy()`.
 
 ```go
+name := ui.TextInput()
 column := ui.Column().
 	Padding(16).
 	Gap(8).
 	Align(nativane.AlignStretch).
 	Justify(nativane.JustifyCenter).
 	Children(
-		ui.Label().Text("Name"),
-		ui.TextInput().AccessibleLabel("Name"),
+		// The text of the Label is the name of the field, also for screen readers.
+		ui.Label().Text("Name").Names(name),
+		name,
 		// One node can leave the Align of its container.
 		ui.Button().Text("Save").AlignSelf(nativane.AlignSelfEnd),
 	)
@@ -786,11 +884,12 @@ Shared properties: [common](#shared-common), [control](#shared-control), [item](
 news := nativane.NewState(ui, false)
 // Cells are filled row by row. The column of the fields has Grow and takes
 // the rest of the width, that of the labels is as wide as the widest.
+name, city := ui.TextInput(), ui.TextInput()
 form := ui.Grid().Columns(2).Gap(8).Padding(16).Align(nativane.AlignCenter).Children(
-	ui.Label().Text("Name"),
-	ui.TextInput().AccessibleLabel("Name").Grow(1),
-	ui.Label().Text("City"),
-	ui.TextInput().AccessibleLabel("City").Grow(1),
+	ui.Label().Text("Name").Names(name),
+	name.Grow(1),
+	ui.Label().Text("City").Names(city),
+	city.Grow(1),
 	// Takes both columns of a row of its own, and makes neither wider.
 	ui.Checkbox().Text("Send me news").BindChecked(news).OnChange(func(checked bool) {
 		news.Set(checked)
@@ -893,18 +992,24 @@ A piece of read-only text.
 
 Leave its height to the layout: what does not fit is cut off, and the inspection reports `text_clipped`. An empty Label is one line high and has no width. `wrap` is true by default.
 
+`style` makes it a heading, which screen readers find as one: `title` for that of a page, `heading` for that of a section. `names` takes the control beside it, or a container, whose name for screen readers is then the text of the Label, unless it has an `accessible_label`. A second Label for the same control is an error.
+
 `ui.Label()` makes one, a `nativane.Label`. It has no children.
 
 | Property | Default | What it is |
 |---|---|---|
 | `Text(value string)`<br>`BindText(value Signal[string])` | `""` | Text the node shows. |
 | `Wrap(value bool)`<br>`BindWrap(value Signal[bool])` | `true` | Whether the text breaks into several lines when it does not fit. A TextArea without it scrolls sideways. |
+| `Style(value TextStyle)`<br>`BindStyle(value Signal[TextStyle])` | `TextStyleBody` | Whether the text is a heading, for the eyes and for screen readers. |
+| `Names(other Child)` | none | The node that the text of the Label names for assistive technology, as if it were its `accessible_label`, which wins if there is one. |
 
 Shared properties: [common](#shared-common), [control](#shared-control), [item](#shared-item).
 
 [Other methods](#other-methods): `ScrollIntoView()`, `ContextMenu(menu)`, `RemoveContextMenu()`, `Detach()`, `Destroy()`.
 
 ```go
+// The heading of a page, for the eyes and for screen readers.
+title := ui.Label().Text("Downloads").Style(nativane.TextStyleTitle)
 files := nativane.NewState(ui, 3)
 text := nativane.Map(files, func(count int) string { return fmt.Sprint(count, " files") })
 status := ui.Label().ID("status").BindText(text)
@@ -945,7 +1050,7 @@ save := ui.Button().
 
 A single-line text field.
 
-`OnChange` gets the text that the user has made, and `OnSubmit` runs for Enter. A TextInput without a handler for `OnSubmit` leaves Enter to the primary button. It has no `text` of its own, so give it an `accessible_label`: a `placeholder` is not a name.
+`OnChange` gets the text that the user has made, and `OnSubmit` runs for Enter. A TextInput without a handler for `OnSubmit` leaves Enter to the primary button. It has no `text` of its own, so have the Label beside it name it with `names`, or give it an `accessible_label`: a `placeholder` is not a name.
 
 `ui.TextInput()` makes one, a `nativane.TextInput`. It has no children.
 
@@ -1106,7 +1211,7 @@ slider := ui.Slider().
 
 A bar that shows how far some work is.
 
-The part `value` / `maximum` of its bar is filled. With `indeterminate` it shows that something goes on, in the way of the platform, and ignores `value`. It takes no focus. It is 160 pixels wide where nothing else says so, and needs an `accessible_label`.
+The part `value` / `maximum` of its bar is filled. With `indeterminate` it shows that something goes on, in the way of the platform, and ignores `value`. It takes no focus. It is 160 pixels wide where nothing else says so, and needs a name: from a Label that `names` it, or its `accessible_label`.
 
 `ui.ProgressBar()` makes one, a `nativane.ProgressBar`. It has no children.
 
@@ -1189,7 +1294,7 @@ format := ui.Select().
 
 Shows several options one below the other, each with a radio button, of which the user chooses one.
 
-Take it for one of a few options, all in sight. What a Select says of `value`, of the options and of what the application sets holds for it too. `OnChange` comes once for each choice of the user. It has no `text` of its own, so give it an `accessible_label`.
+Take it for one of a few options, all in sight. What a Select says of `value`, of the options and of what the application sets holds for it too. `OnChange` comes once for each choice of the user. It has no `text` of its own, so have the Label beside it name it with `names`, or give it an `accessible_label`.
 
 `ui.RadioGroup()` makes one, a `nativane.RadioGroup`. It has no children.
 
@@ -1275,7 +1380,7 @@ table.ContextMenu(ui.Menu().Child(remove))
 
 A column of a Table, with its header.
 
-`text` is its header. The Table does not sort: the application does, in `OnClick` of the TableColumn, and `sort` shows the arrow. A column is 120 pixels wide where `width` says nothing else, and what is left of the width of the Table is shared by `grow`. The user may drag its width, and the application does not learn of that.
+`text` is its header. The Table does not sort: name the column to the records with `keep_sorted`, and a click on it sorts them and keeps them so. Else the application sorts, in `OnClick` of the TableColumn, and `sort` shows the arrow. A column is 120 pixels wide where `width` says nothing else, and what is left of the width of the Table is shared by `grow`. The user may drag its width, and the application does not learn of that.
 
 `ui.TableColumn()` makes one, a `nativane.TableColumn`. It has no children.
 
@@ -1285,7 +1390,7 @@ A column of a Table, with its header.
 | `Width(value Length)`<br>`BindWidth(value Signal[Length])` | `Auto` | Width in logical pixels; for a Window or Dialog, the initial content width. |
 | `Grow(value float64)`<br>`BindGrow(value Signal[float64])` | `0` | Share of the container's free space the node takes. In a Grid, it fills its cell, and its column takes the rest of the width. Smallest: `0`. |
 | `TextAlign(value TextAlign)`<br>`BindTextAlign(value Signal[TextAlign])` | `TextAlignStart` | Where the texts of the column and its header are. |
-| `Sort(value SortOrder)`<br>`BindSort(value Signal[SortOrder])` | `SortOrderNone` | The arrow in the header. The rows are as the records are: the application sorts these. |
+| `Sort(value SortOrder)`<br>`BindSort(value Signal[SortOrder])` | `SortOrderNone` | The arrow in the header. The rows are as the records are, which the application sorts, unless the records are kept sorted: then they set this. |
 
 Shared properties: [common](#shared-common).
 
@@ -1434,13 +1539,23 @@ nativane.ListRecords(list, tasks, func(task nativane.Signal[Task]) nativane.Chil
 
 Hosts one platform widget supplied by the application.
 
-What no kind of node offers, such as a drawing, a video or a browser view, is a widget of the platform in a NativeHost. It is a leaf in the layout. Give it `grow`, or a `width` and a `height`, where the widget has no size of its own. The widget gets the wheel first.
+What no kind of node offers, such as a drawing, a video or a browser view, is a widget of the platform in a NativeHost. It is a leaf in the layout. Give it `grow`, or a `width` and a `height`, where the widget has no size of its own. The widget gets the wheel first. An agent sees only its type and frame, unless `kind_name`, `value` and `parts` tell more. It sets a value and clicks on a part only through `OnSetValue` and `OnClickPart`, which do what the user does there.
 
 `ui.NativeHost()` makes one, a `nativane.NativeHost`. It has no children.
 
+| Property | Default | What it is |
+|---|---|---|
+| `Value(value string)`<br>`BindValue(value Signal[string])` | `""` | What the widget shows, as a text for an agent, such as "3" for a rating. The user does not see it. |
+| `KindName(value string)`<br>`BindKindName(value Signal[string])` | `""` | What kind of control the widget is, for an agent, such as "Rating". Shown in place of NativeHost. |
+
 Shared properties: [common](#shared-common), [control](#shared-control), [item](#shared-item).
 
-[Other methods](#other-methods): `Focus()`, `ScrollIntoView()`, `ContextMenu(menu)`, `RemoveContextMenu()`, `Detach()`, `Destroy()`, `gtk.Content(host, widget)`, `gtk.RemoveContent(host)`, `nativane.Follow(host, signal, function)`.
+| Event | The handler | When |
+|---|---|---|
+| `OnSetValue(handler)` | `func(value string)` | An agent asks for a value: do what the user does to choose it. Never sent for what the user does. The handler gets `value`: The value that the widget is to have. |
+| `OnClickPart(handler)` | `func(part string)` | An agent clicks on one of the `parts`: do what a click of the user there does. Never sent for one of the user. The handler gets `part`: The name of the part. |
+
+[Other methods](#other-methods): `Focus()`, `ScrollIntoView()`, `ContextMenu(menu)`, `RemoveContextMenu()`, `Detach()`, `Destroy()`, `gtk.Content(host, widget)`, `gtk.RemoveContent(host)`, `nativane.Follow(host, signal, function)`, `Parts(function)`.
 
 ```go
 // showWidget puts a widget of GTK into the interface, with the package
@@ -1516,6 +1631,7 @@ How a node takes part in its container's layout. Every kind except `Window` and 
 | `gtk.Content(host, widget)` | NativeHost | Shows a widget of the platform in it, in place of the one it has. |
 | `gtk.RemoveContent(host)` | NativeHost | Takes the widget out of it, so that it can be used elsewhere. |
 | `nativane.Follow(host, signal, function)` | NativeHost | Has the widget in it follow a state or signal: the function gets the value and shows it in the widget. It runs once the interface is built, and again after each handler that has changed the signal, until the node is destroyed. It may do what a handler may. A second call adds a function. |
+| `Parts(function)` | NativeHost | Has a function tell an agent the parts of the widget, such as the bars of a chart, each with a name, a text and a frame in the host. It is asked whenever an agent looks, reads states and sets none. |
 
 ## Enums
 
@@ -1608,3 +1724,13 @@ How the picture of an Image lies in a frame of other proportions.
 | `nativane.ImageFitContain` | All of it, as large as fits, in the middle. |
 | `nativane.ImageFitCover` | It fills the frame, and what sticks out of the middle is cut off. |
 | `nativane.ImageFitFill` | Stretched to the frame, out of its proportions. |
+
+### TextStyle
+
+What the text of a Label is: how it looks, and what screen readers say of it.
+
+| Value | What it means |
+|---|---|
+| `nativane.TextStyleBody` | A text like any other. |
+| `nativane.TextStyleHeading` | The heading of a section, of level 2. |
+| `nativane.TextStyleTitle` | The title of a page, a heading of level 1. |

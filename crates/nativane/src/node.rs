@@ -6,14 +6,15 @@ use nativane_core::{Application, Event, EventKind, NodeId, PropertyId, UsageErro
 
 use crate::error::Call;
 use crate::property::{FromValue, Property, Source};
-use crate::ui::Ui;
+use crate::ui::{Ui, column_clicks};
 
 /// A node of a known kind. Errors go to the [`Ui`].
 #[doc(hidden)]
 #[derive(Clone, Copy)]
 pub struct Node {
     ui: Ui,
-    kind: WidgetKind,
+    /// The type of the handle, for errors.
+    name: &'static str,
     /// `None` if it could not be made. That was reported, so whatever is done
     /// with it is not.
     id: Option<NodeId>,
@@ -38,7 +39,12 @@ impl Eq for Node {}
 
 impl Node {
     pub(crate) fn new(ui: Ui, kind: WidgetKind, id: Option<NodeId>) -> Node {
-        Node { ui, kind, id }
+        Node::named(ui, kind.name(), id)
+    }
+
+    /// One whose handle is of a type of its own, that of an extension.
+    pub(crate) fn named(ui: Ui, name: &'static str, id: Option<NodeId>) -> Node {
+        Node { ui, name, id }
     }
 
     pub(crate) fn id(&self) -> Option<NodeId> {
@@ -56,7 +62,7 @@ impl Node {
         method: &'static str,
         change: impl FnOnce(&Application, NodeId, Call) -> Result<(), UsageError>,
     ) {
-        let call = self.ui.call(self.kind.name(), method);
+        let call = self.ui.call(self.name, method);
         let Some(id) = self.id else {
             return;
         };
@@ -93,6 +99,20 @@ impl Node {
         });
     }
 
+    /// Sets a property whose value is another node.
+    #[track_caller]
+    pub(crate) fn refer(&self, property: PropertyId, other: &Node) {
+        let of_this = other.ui == self.ui;
+        // One that could not be made was reported.
+        let Some(other) = other.id else {
+            return;
+        };
+        self.change(property.name(), |app, id, _| match of_this {
+            true => app.set(id, property, other),
+            false => Err(UsageError::OtherApplication),
+        });
+    }
+
     /// Sets the handler of an event without a value.
     #[track_caller]
     pub(crate) fn on(
@@ -101,6 +121,14 @@ impl Node {
         method: &'static str,
         mut handler: impl FnMut() + 'static,
     ) {
+        // The click on a header may sort records as well, which the column keeps.
+        if self.name == WidgetKind::TableColumn.name() && event == EventKind::Click {
+            let ui = self.ui;
+            self.change(method, |app, id, _| {
+                column_clicks(ui).hear(app, id, handler)
+            });
+            return;
+        }
         self.handle(event, method, move |_| handler());
     }
 

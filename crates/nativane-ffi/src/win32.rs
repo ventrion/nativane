@@ -1,4 +1,5 @@
-//! Windows of the program in a NativeHost: the functions of `nativane_win32.h`.
+//! Windows of the program in a NativeHost, and those of embedded Windows: the functions of
+//! `nativane_win32.h`.
 //!
 //! An `HWND` is a number that Windows looks up, so one that is wrong is an error and
 //! nothing unsafe.
@@ -73,4 +74,33 @@ pub(crate) fn native_host_remove_content(node: u64) -> Outcome<()> {
         nativane_win32::detach(&app.core, node)?;
         Ok(())
     })
+}
+
+pub(crate) fn window_widget(node: u64) -> Outcome<Window> {
+    let (app, node) = application::of_node(node)?;
+    Ok(nativane_win32::widget(&app.core, node)?)
+}
+
+pub(crate) fn sizes(
+    widget: Window,
+    width: i32,
+    least_width: Option<&mut i32>,
+    least_height: Option<&mut i32>,
+    natural_width: Option<&mut i32>,
+    natural_height: Option<&mut i32>,
+) -> Outcome<()> {
+    let sizes = nativane_win32::sizes(widget, (width >= 0).then_some(width));
+    let ((least, height), (natural, natural_high)) = (sizes.least, sizes.natural);
+    let places = [
+        (least_width, least),
+        (least_height, height),
+        (natural_width, natural),
+        (natural_height, natural_high),
+    ];
+    for (place, size) in places {
+        if let Some(place) = place {
+            *place = size;
+        }
+    }
+    Ok(())
 }

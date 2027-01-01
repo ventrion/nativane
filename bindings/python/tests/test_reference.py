@@ -27,7 +27,6 @@ from nativane import (
     Image,
     InterfaceError,
     Justify,
-    Label,
     List,
     MenuItem,
     MenuRole,
@@ -45,6 +44,7 @@ from nativane import (
     TextAlign,
     TextArea,
     TextInput,
+    TextStyle,
     Toggle,
     Ui,
     Window,
@@ -79,14 +79,16 @@ def settings_window(ui: Ui) -> Window:
 
 def column(ui: Ui) -> Column:
     # snippet: Column
+    name = ui.text_input()
     column = (
         ui.column()
         .padding(16)
         .gap(8)
         .align(Align.STRETCH)
         .justify(Justify.CENTER)
-        .child(ui.label().text("Name"))
-        .child(ui.text_input().accessible_label("Name"))
+        # The text of the Label is the name of the field, also for screen readers.
+        .child(ui.label().text("Name").names(name))
+        .child(name)
         # One node can leave the `align` of its container.
         .child(ui.button().text("Save").align_self(AlignSelf.END))
     )
@@ -112,16 +114,17 @@ def grid(ui: Ui) -> Grid:
     news = ui.state(False)
     # Cells are filled row by row. The column of the fields has `grow` and takes
     # the rest of the width, that of the labels is as wide as the widest.
+    name, city = ui.text_input(), ui.text_input()
     form = (
         ui.grid()
         .columns(2)
         .gap(8)
         .padding(16)
         .align(Align.CENTER)
-        .child(ui.label().text("Name"))
-        .child(ui.text_input().accessible_label("Name").grow(1))
-        .child(ui.label().text("City"))
-        .child(ui.text_input().accessible_label("City").grow(1))
+        .child(ui.label().text("Name").names(name))
+        .child(name.grow(1))
+        .child(ui.label().text("City").names(city))
+        .child(city.grow(1))
         # Takes both columns of a row of its own, and makes neither wider.
         .child(
             ui.checkbox()
@@ -186,12 +189,14 @@ def tab(ui: Ui) -> Tabs:
     return mail
 
 
-def label(ui: Ui) -> Label:
+def label(ui: Ui) -> Column:
     # snippet: Label
+    # The heading of a page, for the eyes and for screen readers.
+    title = ui.label().text("Downloads").style(TextStyle.TITLE)
     files = ui.state(3)
     status = ui.label().id("status").text(files.map(lambda files: f"{files} files"))
     # end: Label
-    return status
+    return ui.column().child(title).child(status)
 
 
 def button(ui: Ui) -> Button:
@@ -738,10 +743,14 @@ class Reference(unittest.TestCase):
                 .on_submit(lambda: open_all(chosen.get()))
             )
 
+            # It follows the selection and the records.
+            size = files.selected(chosen).map(lambda found: sum(f.size for f in found))
+            status = ui.label().text(size.map(lambda size: f"{size} kB selected"))
+
             files.update("src/main.rs", lambda file: replace(file, size=14))
             # end: records
             # fmt: on
-            ui.window().child(ui.column().child(table))
+            ui.window().child(ui.column().child(table).child(status))
             yield
             yield
             main, lib = "src/main.rs=main.rs|14 kB", "src/lib.rs=lib.rs|4 kB"
@@ -758,6 +767,7 @@ class Reference(unittest.TestCase):
                 lambda: support.rows(table).endswith(f"{lib}, *{main}")
             )
             self.assertTrue(support.rows(table).endswith(f"{lib}, *{main}"))
+            self.assertIn("14 kB selected", support.described(status))
             opened.clear()
             support.perform(table, "submit")
             yield

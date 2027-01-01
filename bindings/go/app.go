@@ -9,6 +9,7 @@ import "C"
 
 import (
 	"errors"
+	"fmt"
 	"os"
 	"runtime"
 	"runtime/cgo"
@@ -92,7 +93,7 @@ func (a *App) Run(build func(ui UI) error) error {
 			"callback, such as a handler or a posted function")
 	}
 	runtime.LockOSThread()
-	app, err := newApplication(a)
+	app, err := newApplication(a, false)
 	if err != nil {
 		runtime.UnlockOSThread()
 		return err
@@ -142,6 +143,10 @@ type application struct {
 	// How many callbacks are running with which the library computes something: rows,
 	// texts and keys of records, and signals. It refuses changes itself then.
 	computed int
+	// The functions that compute a signal and are running, the innermost last.
+	functions []*signalFunction
+	// The lines whose signals have read what is no input of them. Each is told of once.
+	toldAt map[string]bool
 	// The last panic. The library tells of it when the callback has returned, and may
 	// still compute then, if the callback did.
 	failed           *Error
@@ -150,18 +155,33 @@ type application struct {
 	held []*Error
 
 	unused unusedSignals
+	// The TableColumns that hear a click or sort.
+	columns map[C.nva_node]*columnClick
+
+	// Whether it is a part of a program that has the loop, made by App.Start.
+	isWithin bool
+	// The handle of such a one, from its beginning to its end, else 0: what the
+	// goroutine knows it by while one of its callbacks runs.
+	current C.uintptr_t
 }
 
 // nowhere is the application of what could not be made without one. That was
 // reported, so whatever is done with it is not.
 var nowhere = &application{}
 
-func newApplication(from *App) (*application, error) {
-	result := C.nativane_go_app_new(stringData(from.id), C.size_t(len(from.id)))
+// newApplication makes one with a loop of its own, or a part of a program that has one.
+func newApplication(from *App, isWithin bool) (*application, error) {
+	var result C.nativane_go_result
+	if isWithin {
+		result = C.nativane_go_app_new_within(stringData(from.id), C.size_t(len(from.id)))
+	} else {
+		result = C.nativane_go_app_new(stringData(from.id), C.size_t(len(from.id)))
+	}
 	if result.status < 0 {
 		return nil, startError(result)
 	}
-	app := &application{id: C.nva_app(result.handle), onError: from.onError, isBuilding: true}
+	app := &application{id: C.nva_app(result.handle), onError: from.onError, isBuilding: true,
+		isWithin: isWithin}
 	result = C.nativane_go_app_on_error(app.id, newHandle(app))
 	if result.status < 0 {
 		return nil, startError(result)
@@ -213,7 +233,11 @@ func (app *application) run() error {
 		}
 		app.held = nil
 	}()
-	result := C.nativane_go_app_run(app.id)
+	return runError(C.nativane_go_app_run(app.id))
+}
+
+// runError is what Run and Start return for the result of the library.
+func runError(result C.nativane_go_result) error {
 	switch {
 	case result.status >= 0:
 		return nil
@@ -297,6 +321,78 @@ func (app *application) compute(function func()) {
 	function()
 }
 
+// attempt runs a function of the application that the library of an extension has called,
+// or nobody: it only computes, and its panic is an error of the application. Whether
+// there was none.
+func (app *application) attempt(c *callback, function func()) bool {
+	// The loop of an application of Start is not that of a call of this package.
+	if app.current != 0 {
+		defer C.nativane_go_set_current(C.nativane_go_set_current(app.current))
+	}
+	before := app.running
+	app.running = c
+	defer func() { app.running = before }()
+	isDone := true
+	app.compute(func() {
+		// Told here, so that the error waits until nothing is computed any more.
+		if failed := c.try(function); failed != nil {
+			isDone = false
+			app.report(failed)
+		}
+	})
+	return isDone
+}
+
+// signalFunction is a function of the application that computes a signal, and what that
+// signal follows.
+type signalFunction struct {
+	call   call
+	inputs [2]C.nva_signal
+	// Whether it has read something else.
+	isTold bool
+}
+
+// following runs a function that computes a signal.
+func (app *application) following(by *signalFunction, function func()) {
+	// Nothing changes after the end, when every goroutine may do this, so nothing gets
+	// out of date. The same holds without an application.
+	if app == nowhere || app.hasEnded.Load() {
+		function()
+		return
+	}
+	depth := len(app.functions)
+	app.functions = append(app.functions, by)
+	// Also after a panic.
+	defer func() { app.functions = app.functions[:depth] }()
+	function()
+}
+
+// reads is called when the application reads a signal, or records with this one, on its
+// goroutine and before its end. It reports that if the function of another signal does it,
+// which would not learn of a change.
+func (app *application) reads(id C.nva_signal, wrong func() string) {
+	if len(app.functions) == 0 {
+		return
+	}
+	by := app.functions[len(app.functions)-1]
+	if by.isTold || id == by.inputs[0] || id == by.inputs[1] {
+		return
+	}
+	by.isTold = true
+	err := by.call.error(wrong())
+	if err.Line != 0 {
+		line := fmt.Sprint(err.File, ":", err.Line)
+		if app.toldAt[line] {
+			return
+		}
+		if app.toldAt == nil {
+			app.toldAt = map[string]bool{}
+		}
+		app.toldAt[line] = true
+	}
+	app.report(err)
+}
+
 // isComputing says whether a change is refused for that reason, which is reported then, in
 // the words of the library.
 func (app *application) isComputing(of, method string) bool {
@@ -328,7 +424,11 @@ func (app *application) reportResult(result C.nativane_go_result, from *call) {
 		return
 	}
 	if result.status == C.NVA_ERROR_THREAD {
-		text = "this belongs to the goroutine that has called App.Run: bring the work there with UI.Post"
+		start := "App.Run"
+		if app.isWithin {
+			start = "App.Start"
+		}
+		text = "this belongs to the goroutine that has called " + start + ": bring the work there with UI.Post"
 	}
 	err := from.error(text)
 	if result.is_told != 0 {
@@ -366,6 +466,8 @@ type callback struct {
 	call
 	app *application
 	run any
+	// Called when the library releases it, or nil.
+	forget func()
 }
 
 func newHandle(value any) C.uintptr_t { return C.uintptr_t(cgo.NewHandle(value)) }
@@ -402,6 +504,10 @@ func (c *call) exited() {
 // guard runs a function inside a callback of the library, which no panic may
 // leave.
 func (c *callback) guard(function func()) {
+	// The loop of an application of Start is not that of a call of this package.
+	if c.app.current != 0 {
+		defer C.nativane_go_set_current(C.nativane_go_set_current(c.app.current))
+	}
 	before := c.app.running
 	c.app.running = c
 	failed := c.try(function)

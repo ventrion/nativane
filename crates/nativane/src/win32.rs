@@ -18,10 +18,12 @@
 //! # Ok::<(), nativane::RunError>(())
 //! ```
 
-pub use nativane_win32::{control, windows};
+pub use nativane_win32::{SIZE_CHANGED, Sizes, control, sizes, windows};
 use windows::Win32::Foundation::HWND;
 
-use crate::{Child, NativeHost};
+use nativane_core::{Application, NodeId, UsageError};
+
+use crate::{Child, NativeHost, Owner, Window};
 
 /// What a [`NativeHost`] can do on this platform.
 ///
@@ -69,5 +71,43 @@ impl HostContent for NativeHost {
         self.node().change("remove_content", |app, id, _| {
             nativane_win32::detach(app, id).map(drop)
         });
+    }
+}
+
+impl crate::extension::Widget for HWND {
+    fn attach(&self, app: &Application, host: NodeId) -> Result<(), UsageError> {
+        nativane_win32::attach(app, host, *self)
+    }
+}
+
+/// What a [`Window`] can do in a program that has windows of its own, see
+/// [`App::start`](crate::App::start).
+pub trait EmbeddedWindow {
+    /// The window that shows the content of this one, in place of a window that Nativane
+    /// makes. The program puts it into one of its own with `SetParent`, and gives it its
+    /// place in `WM_SIZE`. Every call returns the same one.
+    ///
+    /// [`sizes`] says what size the content needs, and a `WM_NOTIFY` with the code
+    /// [`SIZE_CHANGED`] that this has changed. Tab goes into it and out again if the loop
+    /// of the program calls `IsDialogMessage` for the window around it.
+    ///
+    /// When the window around it is destroyed, this one closes, with
+    /// [`on_closed`](Window::on_closed). When this one goes first, that of the program stays,
+    /// empty, until it is destroyed. [`nativane_win32::widget`] has the details.
+    ///
+    /// It is an error to ask for it once the window is shown in one of its own; what comes
+    /// back then is no window.
+    #[track_caller]
+    fn widget(&self) -> HWND;
+}
+
+impl EmbeddedWindow for Window {
+    fn widget(&self) -> HWND {
+        let mut widget = None;
+        self.window().change("widget", |app, id, _| {
+            widget = Some(nativane_win32::widget(app, id)?);
+            Ok(())
+        });
+        widget.unwrap_or_default()
     }
 }

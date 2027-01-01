@@ -1,0 +1,270 @@
+[package]
+name = "nativane-canvas"
+description = "A drawing by the application, for Nativane: charts, ratings and diagrams"
+edition.workspace = true
+rust-version.workspace = true
+version.workspace = true
+license.workspace = true
+repository.workspace = true
+homepage.workspace = true
+readme = "README.md"
+keywords = ["gui", "canvas", "chart", "drawing", "native"]
+categories = ["gui", "graphics"]
+# What goes into the crate: not the other languages, or what has been built here, nor the
+# example that measures and is no program with a window of its own.
+include = ["/src", "/examples/chart.rs", "/examples/stars.rs", "/extension.toml", "/LICENSE*",
+    "/README.md"]
+
+[package.metadata.docs.rs]
+targets = [
+    "x86_64-unknown-linux-gnu",
+    "x86_64-pc-windows-msvc",
+    "aarch64-apple-darwin",
+    "wasm32-unknown-unknown",
+]
+
+[lints]
+workspace = true
+
+[lib]
+# For applications in Rust, and for all others.
+crate-type = ["rlib", "cdylib"]
+
+[features]
+default = ["nativane", "widget"]
+# The binding for Rust.
+nativane = ["dep:nativane"]
+# The functions for the other languages.
+c-abi = []
+# The controls of the platform. Without it there is a stand-in for tests without a screen.
+widget = [
+    "dep:gtk4",
+    "dep:js-sys",
+    "dep:wasm-bindgen",
+    "dep:web-sys",
+    "dep:objc2",
+    "dep:objc2-app-kit",
+    "dep:objc2-core-graphics",
+    "dep:objc2-foundation",
+    "dep:objc2-quartz-core",
+    "dep:windows",
+    "dep:windows-core",
+    "dep:windows-numerics",
+    "nativane?/gtk",
+    "nativane?/web",
+    "nativane?/win32",
+    "nativane?/appkit",
+]
+
+[dependencies]
+nativane = { workspace = true, optional = true }
+
+# In the version that Nativane has, so that both have the same type of widget.
+[target.'cfg(target_os = "linux")'.dependencies]
+gtk4 = { version = "0.11", features = ["v4_14"], optional = true }
+
+[target.'cfg(windows)'.dependencies]
+windows = { version = "0.101", features = [
+    "Win32_Graphics_Direct2D",
+    "Win32_Graphics_Direct2D_Common",
+    "Win32_Graphics_DirectWrite",
+    "Win32_Graphics_Dxgi_Common",
+    "Win32_Graphics_Gdi",
+    "Win32_System_Com",
+    "Win32_System_LibraryLoader",
+    "Win32_System_Ole",
+    "Win32_System_Registry",
+    "Win32_System_Variant",
+    "Win32_UI_Accessibility",
+    "Win32_UI_HiDpi",
+    "Win32_UI_Input_KeyboardAndMouse",
+    "Win32_UI_WindowsAndMessaging",
+], optional = true }
+# What the macro `implement` of it writes names this one, and its points and matrices are in the
+# other.
+windows-core = { version = "0.101", optional = true }
+windows-numerics = { version = "0.101", optional = true }
+
+# The browser, in the versions that `nativane-web` has, so that both have the same type of
+# element.
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+js-sys = { version = "0.3.108", optional = true }
+wasm-bindgen = { version = "0.2.131", optional = true }
+
+[target.'cfg(target_arch = "wasm32")'.dependencies.web-sys]
+version = "0.3.108"
+optional = true
+features = [
+    "CanvasRenderingContext2d",
+    "CssStyleDeclaration",
+    "Document",
+    "DomRect",
+    "DomRectList",
+    "DomRectReadOnly",
+    "Element",
+    "Event",
+    "EventTarget",
+    "FocusOptions",
+    "FontFaceSet",
+    "HtmlCanvasElement",
+    "HtmlElement",
+    "HtmlSlotElement",
+    "KeyboardEvent",
+    "MediaQueryList",
+    "MutationObserver",
+    "MutationObserverInit",
+    "Node",
+    "Performance",
+    "PointerEvent",
+    "ResizeObserver",
+    "ResizeObserverEntry",
+    "ShadowRoot",
+    "ShadowRootInit",
+    "ShadowRootMode",
+    "TextMetrics",
+    "TransitionEvent",
+    "Window",
+]
+
+[target.'cfg(target_os = "macos")'.dependencies]
+objc2 = { version = "0.6.5", optional = true }
+objc2-app-kit = { version = "0.3.2", default-features = false, features = [
+    "std",
+    "NSAccessibility",
+    "NSAccessibilityConstants",
+    "NSAccessibilityElement",
+    "NSAppearance",
+    "NSApplication",
+    "NSAttributedString",
+    "NSBezierPath",
+    "NSColor",
+    "NSColorSpace",
+    "NSEvent",
+    "NSFont",
+    "NSGraphics",
+    "NSGraphicsContext",
+    "NSParagraphStyle",
+    "NSResponder",
+    "NSStringDrawing",
+    "NSText",
+    "NSView",
+    "NSWindow",
+    "NSWorkspace",
+    "objc2-core-foundation",
+    "objc2-core-graphics",
+    "objc2-quartz-core",
+], optional = true }
+objc2-core-graphics = { version = "0.3.2", default-features = false, features = [
+    "std",
+    "CGContext",
+], optional = true }
+objc2-foundation = { version = "0.3.2", default-features = false, features = [
+    "std",
+    "NSArray",
+    "NSAttributedString",
+    "NSDictionary",
+    "NSGeometry",
+    "NSObject",
+    "NSRunLoop",
+    "NSString",
+    "NSTimer",
+    "NSValue",
+], optional = true }
+# The clock of the screen.
+objc2-quartz-core = { version = "0.3.2", default-features = false, features = [
+    "std",
+    "CADisplayLink",
+], optional = true }
+
+[dev-dependencies]
+nativane = { workspace = true, features = ["headless", "inspect"] }
+
+[target.'cfg(any(unix, windows))'.dev-dependencies]
+nativane-inspect = { workspace = true, default-features = true }
+tempfile.workspace = true
+
+# A user with a mouse, a keyboard and a screen reader.
+[target.'cfg(target_os = "linux")'.dev-dependencies]
+x11rb = { version = "0.13", features = ["xtest"] }
+
+[target.'cfg(windows)'.dev-dependencies]
+windows = { version = "0.101", features = [
+    "Win32_Graphics_Gdi",
+    "Win32_Storage_Xps",
+    "Win32_System_Com",
+    "Win32_System_Ole",
+    "Win32_System_Registry",
+    "Win32_System_Threading",
+    "Win32_System_Variant",
+    "Win32_UI_Accessibility",
+    "Win32_UI_HiDpi",
+    "Win32_UI_Input_KeyboardAndMouse",
+    "Win32_UI_WindowsAndMessaging",
+] }
+windows-core = "0.101"
+
+# AppKit works on the main thread only, so the tests have a harness of their own.
+[target.'cfg(target_os = "macos")'.dev-dependencies]
+block2 = "0.6.2"
+libtest-mimic = "0.8.2"
+objc2-app-kit = { version = "0.3.2", default-features = false, features = [
+    "NSBitmapImageRep",
+    "NSImageRep",
+    "NSPanel",
+    "block2",
+] }
+objc2-foundation = { version = "0.3.2", default-features = false, features = [
+    "NSData",
+    "NSDate",
+] }
+
+[[example]]
+name = "chart"
+required-features = ["nativane"]
+
+[[example]]
+name = "stars"
+required-features = ["nativane"]
+
+[[example]]
+name = "times"
+required-features = ["nativane"]
+
+# The page for the browser tests, `canvas.spec.js` of `nativane-web`.
+[[example]]
+name = "canvas_fixture"
+path = "tests/web/fixture.rs"
+required-features = ["nativane"]
+
+[[test]]
+name = "programs"
+required-features = ["nativane"]
+
+[[test]]
+name = "pen"
+required-features = ["nativane"]
+
+[[test]]
+name = "glide"
+required-features = ["nativane"]
+
+[[test]]
+name = "shown"
+required-features = ["nativane"]
+
+[[test]]
+name = "shown_win32"
+required-features = ["nativane"]
+
+[[test]]
+name = "win32_settings"
+required-features = ["nativane"]
+
+[[test]]
+name = "appkit"
+harness = false
+required-features = ["nativane"]
+
+[[test]]
+name = "panics"
+required-features = ["nativane"]

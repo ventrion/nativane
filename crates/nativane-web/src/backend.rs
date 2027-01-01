@@ -8,7 +8,7 @@ use nativane_core::{
     Action, ActionError, Align, Around, Backend, BackendError, BackendInfo, Capability,
     CaptureError, CopyRequest, EnumValue, FilesShown, Image, ImageFileError, InputSink, Insets,
     LayoutMode, MeasureRequest, NodeId, Observed, Op, PasteRequest, PropertyId, Rect, Scale,
-    ScrollAxis, Size, Value, View, WidgetKind, grid, positions_to_show, progress_shown,
+    ScrollAxis, Size, TextStyle, Value, View, WidgetKind, grid, positions_to_show, progress_shown,
 };
 use wasm_bindgen::{JsCast, JsValue};
 use web_sys::{
@@ -140,6 +140,8 @@ pub(crate) struct Node {
     pub(crate) control: HtmlElement,
     /// The title in a Dialog.
     heading: Option<HtmlElement>,
+    /// The Label that names it.
+    named_by: Option<NodeId>,
     /// What else is in a Message.
     pub(crate) message: Option<Message>,
     /// The text next to the `input` of a Checkbox or a Toggle, or in the header
@@ -694,6 +696,7 @@ impl Page {
             image,
             text,
             heading,
+            named_by: None,
             message,
             description: None,
             parent: None,
@@ -832,6 +835,11 @@ impl Page {
                     tabs.show(page);
                 }
             }
+            Op::SetNamedBy {
+                node,
+                label,
+                gives_name,
+            } => name_by(nodes, node, label, gives_name)?,
             // A browser has no menus.
             Op::SetContextMenu { .. } => {}
             Op::SetClickable { node, is_clickable } => {
@@ -1040,6 +1048,10 @@ impl Page {
                     message.set_button(property, node.string(property));
                 }
             }
+            PropertyId::Style => {
+                set_heading(node)?;
+                set_name(node)?;
+            }
             PropertyId::Placeholder => {
                 set_attribute(&node.control, "placeholder", node.string(property))?;
             }
@@ -1105,11 +1117,13 @@ impl Page {
                 }
             }
             // The core sends the places of the selected rows, or the rows of a List, instead.
+            // For the inspection alone, and never sent.
+            PropertyId::HostedValue | PropertyId::KindName => {}
             PropertyId::Selection | PropertyId::RowHeight => {}
             // Of a TableColumn, which has taken it.
             PropertyId::TextAlign | PropertyId::Sort | PropertyId::Shortcut | PropertyId::Role => {}
-            // The core finds the page.
-            PropertyId::Key => {}
+            // The core finds the page, and says which node a Label names.
+            PropertyId::Key | PropertyId::Names => {}
             // Of dialogs that a page does not have.
             PropertyId::Extensions | PropertyId::Folder | PropertyId::FileName => {}
             PropertyId::Align => {
@@ -1922,6 +1936,77 @@ fn set_text(node: &Node) {
     }
 }
 
+/// The level of a Label that is a heading.
+fn heading_level(node: &Node) -> Option<u8> {
+    match node.properties.get(&PropertyId::Style) {
+        Some(Value::Enum(EnumValue::TextStyle(TextStyle::Title))) => Some(1),
+        Some(Value::Enum(EnumValue::TextStyle(TextStyle::Heading))) => Some(2),
+        _ => None,
+    }
+}
+
+/// Gives a Label the look of an `h1` or `h2`. Its role comes with its name.
+fn set_heading(node: &Node) -> Result<(), BackendError> {
+    let level = heading_level(node);
+    let classes = node.element.class_list();
+    for (class, of) in [("nv-h1", 1), ("nv-h2", 2)] {
+        classes
+            .toggle_with_force(class, level == Some(of))
+            .map_err(failed)?;
+    }
+    let level = level.map(|level| level.to_string()).unwrap_or_default();
+    set_attribute(&node.element, "aria-level", &level)
+}
+
+/// Whether a click on a `label` for this control goes to it, as it does in a page. A Button
+/// would be pressed, which nobody expects of a text beside it.
+fn takes_clicks_of_label(kind: WidgetKind) -> bool {
+    matches!(
+        kind,
+        WidgetKind::TextInput
+            | WidgetKind::TextArea
+            | WidgetKind::Checkbox
+            | WidgetKind::Toggle
+            | WidgetKind::Slider
+            | WidgetKind::Select
+    )
+}
+
+/// Has the element of a Label name a control, or takes that back. The text itself comes as
+/// the `accessible_label`. It counts where the Label is in no document, as `aria-labelledby`
+/// wins only with an element that is there. A Label that does not give the name still passes
+/// its clicks on.
+fn name_by(
+    nodes: &mut HashMap<NodeId, Node>,
+    id: NodeId,
+    label: Option<NodeId>,
+    gives_name: bool,
+) -> Result<(), BackendError> {
+    let node = nodes.get_mut(&id).ok_or_else(|| unknown(id))?;
+    let old = std::mem::replace(&mut node.named_by, label);
+    let (kind, control) = (node.kind, node.control.clone());
+    let Some(label) = label else {
+        let old = old.and_then(|old| nodes.get(&old));
+        old.map_or(Ok(()), |old| set_attribute(&old.element, "for", ""))?;
+        return set_attribute(&control, "aria-labelledby", "");
+    };
+    // Unique within the shadow root, which is their scope.
+    let name = format!("nv-label-{}", label.to_u64());
+    let label = nodes.get(&label).ok_or_else(|| unknown(label))?;
+    label.element.set_id(&name);
+    set_attribute(
+        &control,
+        "aria-labelledby",
+        if gives_name { &name } else { "" },
+    )?;
+    if takes_clicks_of_label(kind) {
+        let id = format!("nv-control-{}", id.to_u64());
+        control.set_id(&id);
+        set_attribute(&label.element, "for", &id)?;
+    }
+    Ok(())
+}
+
 /// The accessible name, and a role that may have one where the element has
 /// none of its own.
 fn set_name(node: &Node) -> Result<(), BackendError> {
@@ -1956,7 +2041,9 @@ fn set_name(node: &Node) -> Result<(), BackendError> {
             | WidgetKind::NativeHost
     ) {
         let described = !node.string(PropertyId::AccessibleDescription).is_empty();
-        let role = if name.is_empty() && !described {
+        let role = if heading_level(node).is_some() {
+            "heading"
+        } else if name.is_empty() && !described {
             ""
         } else {
             "group"

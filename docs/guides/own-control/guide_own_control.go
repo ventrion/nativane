@@ -5,6 +5,7 @@ package main
 import (
 	"fmt"
 	"log"
+	"strconv"
 
 	nativane "github.com/ventrion/nativane/bindings/go"
 )
@@ -33,28 +34,38 @@ func build(ui nativane.UI) error {
 	stars := NewStars("Rating", rating.Set)
 	// end: rating
 
-	// snippet: menu
-	// What the user can do with the mouse and the keys, an agent does with these.
-	menu := ui.Menu()
-	for value := range 6 {
-		menu.Child(ui.MenuItem().
-			ID(fmt.Sprint("rate-", value)).
-			Text(inWords(value)).
-			OnClick(func() { rating.Set(value) }))
-	}
-	// end: menu
-
 	// snippet: host
 	isLocked := nativane.NewState(ui, false)
 	host := ui.NativeHost().
 		ID("stars").
-		BindEnabled(nativane.Map(isLocked, func(isLocked bool) bool { return !isLocked })).
-		ContextMenu(menu)
+		BindEnabled(nativane.Map(isLocked, func(isLocked bool) bool { return !isLocked }))
 	content(host, stars)
 	// Every change gets to the control through these, wherever it comes from.
 	nativane.Follow(host, rating, stars.Show)
 	nativane.Follow(host, isLocked, func(isLocked bool) { stars.Enable(!isLocked) })
 	// end: host
+
+	// snippet: agent
+	// What the user can do with the mouse and the keys, an agent does with these.
+	choose := func(text string) {
+		if value, err := strconv.Atoi(text); err == nil && value >= 0 && value <= 5 {
+			rating.Set(value)
+		}
+	}
+	parts := func() []nativane.Part {
+		all := make([]nativane.Part, 5)
+		for i := range all {
+			frame := nativane.Rect{X: float64(i) * 28, Width: 24, Height: 24}
+			all[i] = nativane.Part{Name: strconv.Itoa(i + 1), Text: inWords(i + 1), Frame: frame}
+		}
+		return all
+	}
+	host.KindName("Rating").
+		BindValue(nativane.Map(rating, strconv.Itoa)).
+		OnSetValue(choose).
+		Parts(parts).
+		OnClickPart(choose)
+	// end: agent
 
 	lock := ui.Checkbox().ID("locked").Text("Keep this rating").
 		BindChecked(isLocked).

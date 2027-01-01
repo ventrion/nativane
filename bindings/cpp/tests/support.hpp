@@ -21,6 +21,7 @@ extern "C" {
 // Does what a user does, such as "click". See crates/nativane-ffi/tests/c/support.h.
 nva_status nva_test_perform(nva_node node, const char* action);
 const char* nva_test_property(nva_node node, const char* name);
+const char* nva_test_parts(nva_node host);
 const char* nva_test_rows(nva_node table);
 nva_node nva_test_child(nva_node node, size_t index);
 }

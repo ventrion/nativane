@@ -5,8 +5,8 @@
 //! one for each value of an enum.
 
 use nativane::{
-    Align, AlignSelf, ImageFit, Insets, Justify, Length, MenuRole, ScrollAxis, SortOrder,
-    TextAlign, Ui,
+    Align, AlignSelf, ImageFit, Insets, Justify, Length, MenuRole, Part, Rect, ScrollAxis,
+    SortOrder, TextAlign, TextStyle, Ui,
 };
 use nativane_conformance::Log;
 
@@ -63,6 +63,8 @@ pub(crate) fn every(ui: Ui) {
         .child(ui.menu().id("menu_visible").visible(false))
         .child(ui.menu().id("menu_enabled").enabled(false))
         .child(all);
+    let referred = ui.column().id("referred");
+    all.child(referred);
     all.child(
         ui.column()
             .id("column")
@@ -185,7 +187,9 @@ pub(crate) fn every(ui: Ui) {
             .align_self(AlignSelf::Start)
             .column_span(23)
             .text("text of Label é🙂")
-            .wrap(false),
+            .wrap(false)
+            .style(TextStyle::Heading)
+            .names(referred),
     );
     all.child(
         ui.button()
@@ -298,10 +302,10 @@ pub(crate) fn every(ui: Ui) {
             .shrink(14)
             .align_self(AlignSelf::Start)
             .column_span(23)
-            .value(32)
-            .minimum(33)
-            .maximum(34)
-            .step(35)
+            .value(36)
+            .minimum(37)
+            .maximum(38)
+            .step(39)
             .on_change(move |value| log.event_with("slider", "change", value)),
     );
     all.child(
@@ -319,8 +323,8 @@ pub(crate) fn every(ui: Ui) {
             .shrink(14)
             .align_self(AlignSelf::Start)
             .column_span(23)
-            .value(32)
-            .maximum(34)
+            .value(36)
+            .maximum(38)
             .indeterminate(true),
     );
     all.child(
@@ -502,7 +506,7 @@ pub(crate) fn every(ui: Ui) {
             .shrink(14)
             .align_self(AlignSelf::Start)
             .column_span(23)
-            .row_height(140)
+            .row_height(144)
             .records(
                 ui.records(["a", "b"].map(String::from), |key: &String| key.clone()),
                 move |key| ui.label().text(key),
@@ -522,7 +526,23 @@ pub(crate) fn every(ui: Ui) {
             .grow(13)
             .shrink(14)
             .align_self(AlignSelf::Start)
-            .column_span(23),
+            .column_span(23)
+            .value("value of NativeHost é🙂")
+            .kind_name("kind_name of NativeHost é🙂")
+            .on_set_value(move |value| log.event_with("native_host", "set_value", value))
+            .on_click_part(move |value| log.event_with("native_host", "click_part", value))
+            .parts(|| {
+                vec![Part {
+                    name: "part é🙂".into(),
+                    text: "text".into(),
+                    frame: Rect {
+                        x: 1.0,
+                        y: 2.0,
+                        width: 3.0,
+                        height: 4.0,
+                    },
+                }]
+            }),
     );
     ui.window().id("window_visible").visible(false);
     ui.window()
@@ -629,6 +649,14 @@ pub(crate) fn every(ui: Ui) {
             .id("axis_horizontal")
             .axis(ScrollAxis::Horizontal),
     );
+    all.child(
+        ui.label()
+            .id("style_body")
+            .style(TextStyle::Heading)
+            .style(TextStyle::Body),
+    );
+    all.child(ui.label().id("style_heading").style(TextStyle::Heading));
+    all.child(ui.label().id("style_title").style(TextStyle::Title));
     all.child(
         ui.image()
             .id("fit_contain")
