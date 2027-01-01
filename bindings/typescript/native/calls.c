@@ -5,6 +5,10 @@
 
    Nothing that JavaScript passes can end the process: a wrong number of arguments
    or a wrong type throws a TypeError, before the library is called. */
+#ifdef __linux__
+/* For `dladdr`. */
+#define _GNU_SOURCE
+#endif
 #define NAPI_VERSION 9
 #include <node_api.h>
 
@@ -12,6 +16,12 @@
 #include <stdbool.h>
 #include <stdlib.h>
 #include <string.h>
+
+#ifdef _WIN32
+#include <windows.h>
+#else
+#include <dlfcn.h>
+#endif
 
 #include "calls.h"
 #include "loop.h"
@@ -975,6 +985,106 @@ static napi_value callbacks(napi_env env, napi_callback_info info)
     return from_number(env, (double)environment_of(env)->living);
 }
 
+/* ---- Widgets of the platform ----
+
+   Only the library with the backend of the platform has these functions, and not the one
+   without a screen. So they are looked up when they are called, and the same addon goes
+   with each library. */
+
+#if defined(_WIN32)
+#define OF_PLATFORM(name) "nva_win32_" name
+#elif defined(__APPLE__)
+#define OF_PLATFORM(name) "nva_appkit_" name
+#else
+#define OF_PLATFORM(name) "nva_gtk_" name
+#endif
+
+typedef void (*any_function)(void);
+
+/* A function of the library by its name, or NULL. */
+static any_function look_up(const char *name)
+{
+    any_function found = NULL;
+#ifdef _WIN32
+    /* As the import library of the addon names it. */
+    HMODULE library = GetModuleHandleW(L"nativane_ffi.dll");
+    if (library != NULL)
+        found = (any_function)GetProcAddress(library, name);
+#else
+    /* The library is where any other function of it is. */
+    any_function known = (any_function)nva_app_new;
+    void *address = NULL, *library = NULL;
+    Dl_info place;
+    memcpy(&address, &known, sizeof address);
+    if (dladdr(address, &place) != 0 && place.dli_fname != NULL)
+        library = dlopen(place.dli_fname, RTLD_LAZY | RTLD_NOLOAD);
+    if (library != NULL) {
+        address = dlsym(library, name);
+        memcpy(&found, &address, sizeof found);
+        /* The addon keeps it loaded. */
+        dlclose(library);
+    }
+#endif
+    return found;
+}
+
+/* nativeHostSetContent(host, widget): the widget is given by its address. Returns the
+   status, or undefined if the library has no widgets of the platform. */
+static napi_value native_host_set_content(napi_env env, napi_callback_info info)
+{
+    napi_value arguments[2];
+    uint64_t host = 0, widget = 0;
+    if (!take(env, info, 2, arguments, NULL) || !to_handle(env, arguments[0], &host)
+            || !to_handle(env, arguments[1], &widget))
+        return NULL;
+    nva_status (*set)(nva_node, void *) =
+            (nva_status (*)(nva_node, void *))look_up(OF_PLATFORM("native_host_set_content"));
+    return set == NULL ? NULL : from_status(env, set(host, (void *)(uintptr_t)widget));
+}
+
+/* nativeHostRemoveContent(host): the same. */
+static napi_value native_host_remove_content(napi_env env, napi_callback_info info)
+{
+    napi_value argument;
+    uint64_t host = 0;
+    if (!take(env, info, 1, &argument, NULL) || !to_handle(env, argument, &host))
+        return NULL;
+    nva_status (*remove)(nva_node) =
+            (nva_status (*)(nva_node))look_up(OF_PLATFORM("native_host_remove_content"));
+    return remove == NULL ? NULL : from_status(env, remove(host));
+}
+
+/* win32Control(app, className, text, style, width, height): the address of the window, 0
+   after an error, or undefined as above. */
+static napi_value win32_control(napi_env env, napi_callback_info info)
+{
+    napi_value arguments[6], result = NULL;
+    uint64_t app = 0;
+    uint32_t style = 0;
+    double width = 0, height = 0;
+    char *name, *text;
+    size_t name_size = 0, text_size = 0;
+    if (!take(env, info, 6, arguments, NULL) || !to_handle(env, arguments[0], &app)
+            || !to_number(env, arguments[4], &width) || !to_number(env, arguments[5], &height))
+        return NULL;
+    if (napi_get_value_uint32(env, arguments[3], &style) != napi_ok) {
+        refuse(env, "a number is expected");
+        return NULL;
+    }
+    void *(*make)(nva_app, const char *, size_t, const char *, size_t, uint32_t, double, double) =
+            (void *(*)(nva_app, const char *, size_t, const char *, size_t, uint32_t, double,
+                    double))look_up("nva_win32_control");
+    if (make == NULL || !to_text(env, arguments[1], &name, &name_size))
+        return NULL;
+    if (to_text(env, arguments[2], &text, &text_size)) {
+        void *made = make(app, name, name_size, text, text_size, style, width, height);
+        result = from_handle(env, (uint64_t)(uintptr_t)made);
+        free(text);
+    }
+    free(name);
+    return result;
+}
+
 #ifdef NATIVANE_TEST_SUPPORT
 /* For the tests of the binding, against a library with the feature `test-support`:
    crates/nativane-ffi/tests/c/support.h. */
@@ -1157,6 +1267,9 @@ NAPI_MODULE_INIT()
             && add(env, exports, "lastError", last_error, NULL)
             && add(env, exports, "lastFunction", last_function, NULL)
             && add(env, exports, "callbacks", callbacks, NULL)
+            && add(env, exports, "nativeHostSetContent", native_host_set_content, NULL)
+            && add(env, exports, "nativeHostRemoveContent", native_host_remove_content, NULL)
+            && add(env, exports, "win32Control", win32_control, NULL)
             && nativane_add_loop(env, exports);
 #ifdef NATIVANE_TEST_SUPPORT
     is_good = is_good && napi_add_env_cleanup_hook(env, destroy_at_end, of) == napi_ok

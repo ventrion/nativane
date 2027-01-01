@@ -851,11 +851,13 @@ test_typescript() {
     cd "$files"
     # On somebody's Mac nothing is fetched without them: what is there has to do.
     if [[ ! $is_macos || -n ${CI:-} || ! -d node_modules ]]; then
-        npm ci --no-audit --no-fund
+        # No package needs its script, koffi neither: what it would build comes with it.
+        npm ci --no-audit --no-fund --ignore-scripts
     fi
     run 60 npm run check
     # What needs no screen is tested without one.
-    tests=(tests/run.test.ts tests/ends.test.ts tests/platform.test.ts tests/platform-blind.test.ts)
+    tests=(tests/run.test.ts tests/ends.test.ts tests/platform.test.ts tests/platform-blind.test.ts
+        tests/content.test.ts)
     [[ $backend != headless ]] || tests=(tests/*.test.ts)
     NATIVANE_TEST_BACKEND=$backend NATIVANE_ADDON=$addon \
         run 240 ${beside[@]+"${beside[@]}"} node --test "${tests[@]}"
@@ -881,8 +883,6 @@ test_typescript() {
     for i in "${!guides[@]}"; do
         NATIVANE_NODE=$node examples "$out/guides/${guides[i]}" "${guide_tests[i]}"
     done
-    # It has no function for a widget of the platform yet. Without a screen there are none.
-    [[ $backend == headless ]] || left_out=(--skip content)
     suite "$node" "$files/conformance/main.ts"
     # The packages, as npm installs them. What they have for a screen is tried for a release.
     [[ $backend == headless ]] || return 0

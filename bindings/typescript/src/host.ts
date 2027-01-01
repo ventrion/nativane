@@ -24,8 +24,62 @@ export interface Part {
   readonly frame: Rect;
 }
 
+/** The highest address. */
+const MOST = 2n ** 64n - 1n;
+
+/** What an error says where the library has no widgets of the platform. */
+export const NO_HOST = 'the backend does not have the capability "native_host"';
+
 /** What a NativeHost has besides what is generated. */
 export abstract class HostNode extends Node {
+  /**
+   * Shows a widget of the platform in the host, in place of the one it has. It is given by its
+   * address, which whatever makes it can tell: a library in C called through a package such as
+   * [koffi](https://koffi.dev/), or an addon.
+   *
+   * - On Linux it is a `GtkWidget` of GTK 4. The host takes a reference of its own.
+   * - On Windows it is a window, by its `HWND`. `control` of `nativane/win32` makes one, and says
+   *   what else can be one.
+   * - On macOS it is an `NSView`, which the host retains.
+   *
+   * The address has to be right, as nothing can check it: with a wrong one the program crashes.
+   *
+   * The widget belongs to the application, as do its events, its focus and its looks; the host
+   * gives it the frame of the node. The host keeps it until it gets another one, until
+   * `removeContent`, or until the node is destroyed.
+   *
+   * It is an error to give it a widget that has a parent, a window of its own, a popover, or a
+   * widget that the host is in.
+   */
+  content(widget: bigint): this {
+    if (!this.isOpen_) return this;
+    const call = new Call("NativeHost.content");
+    if (typeof widget !== "bigint" || widget < 0n || widget > MOST) {
+      const reason = `takes the address of a widget, a bigint, not ${this.app_.shown(widget)}`;
+      this.app_.report(call.error(reason));
+    } else {
+      this.#told(call, native.nativeHostSetContent(this.handle_, widget));
+    }
+    return this;
+  }
+
+  /**
+   * Takes the widget out of the host, so that it can be used elsewhere. Without effect if there
+   * is none.
+   *
+   * It is no longer the content at once. With GTK it loses its parent with the next iteration of
+   * the main loop, and another host can have it before that.
+   */
+  removeContent(): void {
+    if (!this.isOpen_) return;
+    this.#told(new Call("NativeHost.removeContent"), native.nativeHostRemoveContent(this.handle_));
+  }
+
+  #told(call: Call, status: number | undefined): void {
+    if (status === undefined) this.app_.report(call.error(NO_HOST));
+    else if (status !== 0) this.app_.refused(call);
+  }
+
   /**
    * Has the widget in it follow a state or a signal: the function gets the value and shows it
    * in the widget, whose properties Nativane does not know.

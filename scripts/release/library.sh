@@ -71,7 +71,7 @@ npm_packages() {
 
 # The compiler of TypeScript, in the version of the lock file.
 install_typescript() {
-    (cd bindings/typescript && npm ci --no-audit --no-fund)
+    (cd bindings/typescript && npm ci --no-audit --no-fund --ignore-scripts)
 }
 
 test_archive() {

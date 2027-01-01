@@ -81,7 +81,12 @@ function pack(version: string, from: string, to: string): void {
 
   const main = make(NAME, {
     ...shared,
-    exports: { ".": { types: "./dist/index.d.ts", default: "./dist/index.js" } },
+    exports: Object.fromEntries(
+      Object.entries(shared.exports as Record<string, string>).map(([name, file]) => {
+        const built = file.replace("./src/", "./dist/").replace(/\.ts$/, "");
+        return [name, { types: `${built}.d.ts`, default: `${built}.js` }];
+      }),
+    ),
     // In this version alone: the addon belongs to these files.
     optionalDependencies: Object.fromEntries(Object.keys(PLATFORMS).map((one) => [one, version])),
   }, readFileSync(join(BINDING, "README.md"), "utf8"));

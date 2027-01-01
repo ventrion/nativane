@@ -35,6 +35,21 @@ interface ByHand {
    * and the message of its error.
    */
   loopRun: (app: bigint, ended: (status: number, message: string) => void) => void;
+  /**
+   * Shows the widget with this address in a NativeHost. `undefined` if the library is one without
+   * a screen.
+   */
+  nativeHostSetContent: (host: bigint, widget: bigint) => number | undefined;
+  nativeHostRemoveContent: (host: bigint) => number | undefined;
+  /** Makes a control of Windows, and returns its address, or 0. `undefined` elsewhere. */
+  win32Control: (
+    app: bigint,
+    className: string,
+    text: string,
+    style: number,
+    width: number,
+    height: number,
+  ) => bigint | undefined;
   /** How many functions of JavaScript the library holds. */
   callbacks: () => number;
 }
