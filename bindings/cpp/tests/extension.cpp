@@ -762,7 +762,11 @@ void the_library_learns_of_each_event_once_and_without_a_handler()
                 CHECK_EQUAL(heard(), "change 99;change 99;limit 99;change 99;");
                 // A handler that replaces itself takes none away, nor does one that fails.
                 number.on_change([=](double) {
-                    number.on_change([](double) { throw std::runtime_error("no"); });
+                    number.on_change([](double) {
+#ifdef __cpp_exceptions
+                        throw std::runtime_error("no");
+#endif
+                    });
                 });
                 nativane_extension_test_test_step(1);
                 nativane_extension_test_test_step(-2);
@@ -775,7 +779,11 @@ void the_library_learns_of_each_event_once_and_without_a_handler()
             },
         });
     });
+#ifdef __cpp_exceptions
     CHECK(told->size() == 1);
+#else
+    CHECK(told->empty());
+#endif
 }
 
 void much_that_is_posted_does_not_bring_it_before_the_handler()
