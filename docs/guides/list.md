@@ -1216,4 +1216,4 @@ In the Nativane repository, `cargo run -p nativane --example guide_list` starts 
 ## Where to read on
 
 - The next guide: [A document](document.md).
-- Rows of records in the reference for [Rust](../../skills/nativane/reference/rust.md#many-records), [C++](../../skills/nativane/reference/cpp.md#many-records), [Python](../../skills/nativane/reference/python.md#many-records) and [Go](../../skills/nativane/reference/go.md#many-records).
+- Rows of records in the reference for [Rust](../../skills/nativane/reference/rust.md#many-records), [C++](../../skills/nativane/reference/cpp.md#many-records), [Python](../../skills/nativane/reference/python.md#many-records), [Go](../../skills/nativane/reference/go.md#many-records) and [TypeScript](../../skills/nativane/reference/typescript.md#many-records).

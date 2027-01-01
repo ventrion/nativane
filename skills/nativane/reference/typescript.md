@@ -43,37 +43,19 @@ Node leaves the types out and checks none of them. To check them, install the co
 
 `erasableSyntaxOnly` and `verbatimModuleSyntax` make the compiler refuse what Node cannot run, such as an `enum`, or an import of a type without the word `type`. Imports of your own files name them with `.ts`.
 
-For what is not released yet, use a checkout of the repository, here in `../nativane`, and build the library with Rust 1.92 or later. That needs on Linux the development files of GTK (`libgtk-4-dev` on Debian), on Windows the build tools of Visual Studio, and on macOS the command line tools of Xcode (`xcode-select --install`). The addon, with which Node calls the library, is compiled from C, on Linux and macOS with the headers that an installation of Node from nodejs.org has in `include/node`; `NODE_HEADERS` names another folder with them. `npm install` of a folder makes a link to it, which is what Node needs: it runs no TypeScript from below `node_modules`, and through the link the files of the package are not there.
+For what is not released yet, use a checkout of the repository, here in `../nativane`, and build the library with Rust 1.92 or later. That needs on Linux the development files of GTK (`libgtk-4-dev` on Debian), on Windows the build tools of Visual Studio, and on macOS the command line tools of Xcode (`xcode-select --install`). The addon, with which Node calls the library, is compiled from C with the headers of Node. Where Node has come without them, as from some distributions, they are fetched from nodejs.org. `npm install` of a folder makes a link to it, which is what Node needs: it runs no TypeScript from below `node_modules`, and through the link the files of the package are not there.
 
 ```sh
-(cd ../nativane && cargo build -p nativane-ffi)
-headers=${NODE_HEADERS:-$(node -p 'path.resolve(process.execPath, "../../include/node")')}
-cc -shared -pthread -fPIC -O2 -o nativane.node ../nativane/bindings/typescript/native/*.c \
-    -isystem "$headers" -I ../nativane/crates/nativane-ffi/include \
-    -L ../nativane/target/debug -lnativane_ffi -lm -Wl,-rpath,"$PWD/../nativane/target/debug"
-export NATIVANE_ADDON="$PWD/nativane.node"
+# The library of Nativane, and the addon with which Node calls it.
+(cd ../nativane && cargo build -p nativane-ffi && scripts/typescript-addon.sh target/debug)
+export NATIVANE_ADDON="$PWD/../nativane/target/debug/nativane.node"
+# The application.
 npm init --yes
 npm pkg set type=module
 npm install ../nativane/bindings/typescript
 ```
 
-On macOS:
-
-```sh
-(cd ../nativane && cargo build -p nativane-ffi)
-headers=${NODE_HEADERS:-$(node -p 'path.resolve(process.execPath, "../../include/node")')}
-cc -bundle -undefined dynamic_lookup -fPIC -O2 -o nativane.node \
-    ../nativane/bindings/typescript/native/*.c \
-    -isystem "$headers" -I ../nativane/crates/nativane-ffi/include \
-    -L ../nativane/target/debug -lnativane_ffi -framework CoreFoundation \
-    -Wl,-rpath,"$PWD/../nativane/target/debug"
-export NATIVANE_ADDON="$PWD/nativane.node"
-npm init --yes
-npm pkg set type=module
-npm install ../nativane/bindings/typescript
-```
-
-On Windows, in the Developer PowerShell of Visual Studio for x64 (`Launch-VsDevShell.ps1 -Arch amd64 -HostArch amd64`). The headers and `node.lib` come from nodejs.org:
+This is the same on macOS. On Windows, in the Developer PowerShell of Visual Studio for x64 (`Launch-VsDevShell.ps1 -Arch amd64 -HostArch amd64`). The headers and `node.lib` come from nodejs.org:
 
 ```powershell
 cargo build -p nativane-ffi --manifest-path ..\nativane\Cargo.toml

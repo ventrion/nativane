@@ -6,7 +6,7 @@ At the end you have a window in which a person signs up for a course: a name, an
 
 <!-- picture: guide_form main -->
 
-The program is `guide_form`. It is in [docs/guides/form](form) in Rust, C++, Python, Go and TypeScript. All five do the same and use the same ids. You need a language that you know. You do not need to know Nativane. To add Nativane to a project of your own, read the first section of the reference for [Rust](../../skills/nativane/reference/rust.md#depend-on-it), [C++](../../skills/nativane/reference/cpp.md#build-with-it), [Python](../../skills/nativane/reference/python.md#install-it) or [Go](../../skills/nativane/reference/go.md#depend-on-it).
+The program is `guide_form`. It is in [docs/guides/form](form) in Rust, C++, Python, Go and TypeScript. All five do the same and use the same ids. You need a language that you know. You do not need to know Nativane. To add Nativane to a project of your own, read the first section of the reference for [Rust](../../skills/nativane/reference/rust.md#depend-on-it), [C++](../../skills/nativane/reference/cpp.md#build-with-it), [Python](../../skills/nativane/reference/python.md#install-it), [Go](../../skills/nativane/reference/go.md#depend-on-it) or [TypeScript](../../skills/nativane/reference/typescript.md#install-it).
 
 ## 1. A window with a grid
 
@@ -1273,5 +1273,5 @@ In the Nativane repository, `cargo run -p nativane --example guide_form` starts 
 ## Where to read on
 
 - The next guide: [Many records](records.md).
-- The `Grid` in the reference for [Rust](../../skills/nativane/reference/rust.md#grid), [C++](../../skills/nativane/reference/cpp.md#grid), [Python](../../skills/nativane/reference/python.md#grid) and [Go](../../skills/nativane/reference/go.md#grid).
-- States and signals, for [Rust](../../skills/nativane/reference/rust.md#states-and-signals), [C++](../../skills/nativane/reference/cpp.md#states-and-signals), [Python](../../skills/nativane/reference/python.md#states-and-signals) and [Go](../../skills/nativane/reference/go.md#states-and-signals).
+- The `Grid` in the reference for [Rust](../../skills/nativane/reference/rust.md#grid), [C++](../../skills/nativane/reference/cpp.md#grid), [Python](../../skills/nativane/reference/python.md#grid), [Go](../../skills/nativane/reference/go.md#grid) and [TypeScript](../../skills/nativane/reference/typescript.md#grid).
+- States and signals, for [Rust](../../skills/nativane/reference/rust.md#states-and-signals), [C++](../../skills/nativane/reference/cpp.md#states-and-signals), [Python](../../skills/nativane/reference/python.md#states-and-signals), [Go](../../skills/nativane/reference/go.md#states-and-signals) and [TypeScript](../../skills/nativane/reference/typescript.md#states-and-signals).

@@ -1565,6 +1565,6 @@ In the Nativane repository, `cargo run -p nativane --example guide_document` sta
 ## Where to read on
 
 - The next guide: [Work that takes long](thread.md).
-- The `Menu` and the `Message` in the reference for [Rust](../../skills/nativane/reference/rust.md#menu), [C++](../../skills/nativane/reference/cpp.md#menu), [Python](../../skills/nativane/reference/python.md#menu) and [Go](../../skills/nativane/reference/go.md#menu).
-- The dialogs for files in the reference for [Rust](../../skills/nativane/reference/rust.md#opendialog), [C++](../../skills/nativane/reference/cpp.md#opendialog), [Python](../../skills/nativane/reference/python.md#opendialog) and [Go](../../skills/nativane/reference/go.md#opendialog).
+- The `Menu` and the `Message` in the reference for [Rust](../../skills/nativane/reference/rust.md#menu), [C++](../../skills/nativane/reference/cpp.md#menu), [Python](../../skills/nativane/reference/python.md#menu), [Go](../../skills/nativane/reference/go.md#menu) and [TypeScript](../../skills/nativane/reference/typescript.md#menu).
+- The dialogs for files in the reference for [Rust](../../skills/nativane/reference/rust.md#opendialog), [C++](../../skills/nativane/reference/cpp.md#opendialog), [Python](../../skills/nativane/reference/python.md#opendialog), [Go](../../skills/nativane/reference/go.md#opendialog) and [TypeScript](../../skills/nativane/reference/typescript.md#opendialog).
 - The larger example [contacts.rs](../../crates/nativane/examples/contacts.rs) has a table, tabs and the same way to ask.

@@ -1107,5 +1107,5 @@ In the Nativane repository, `cargo run -p nativane --example guide_records` star
 ## Where to read on
 
 - The next guide: [A list with controls in its rows](list.md).
-- Many records in the reference for [Rust](../../skills/nativane/reference/rust.md#many-records), [C++](../../skills/nativane/reference/cpp.md#many-records), [Python](../../skills/nativane/reference/python.md#many-records) and [Go](../../skills/nativane/reference/go.md#many-records).
-- The `Table` in the reference for [Rust](../../skills/nativane/reference/rust.md#table), [C++](../../skills/nativane/reference/cpp.md#table), [Python](../../skills/nativane/reference/python.md#table) and [Go](../../skills/nativane/reference/go.md#table). A table also takes a context menu, shown there.
+- Many records in the reference for [Rust](../../skills/nativane/reference/rust.md#many-records), [C++](../../skills/nativane/reference/cpp.md#many-records), [Python](../../skills/nativane/reference/python.md#many-records), [Go](../../skills/nativane/reference/go.md#many-records) and [TypeScript](../../skills/nativane/reference/typescript.md#many-records).
+- The `Table` in the reference for [Rust](../../skills/nativane/reference/rust.md#table), [C++](../../skills/nativane/reference/cpp.md#table), [Python](../../skills/nativane/reference/python.md#table), [Go](../../skills/nativane/reference/go.md#table) and [TypeScript](../../skills/nativane/reference/typescript.md#table). A table also takes a context menu, shown there.

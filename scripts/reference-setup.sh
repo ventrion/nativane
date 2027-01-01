@@ -140,57 +140,18 @@ run_go() {
     # end: go-run
 }
 
-# What the steps for TypeScript need, as far as the reader has it already.
-prepare_typescript() {
+build_typescript() {
     cp "$checkout/bindings/typescript/examples/tasks.ts" notes.ts
     export npm_config_offline=true npm_config_audit=false npm_config_fund=false
-    # Some installations of Node come without its headers. Then those of nodejs.org, which
-    # scripts/binding-tests.sh fetches in the same way.
-    [[ -z ${NODE_HEADERS:-} ]] || return 0
-    local beside directory
-    beside=$(node -p 'path.resolve(process.execPath, "../../include/node")')
-    [[ ! -f $beside/uv.h ]] || return 0
-    directory=$target/node-files/$(node -p process.version)
-    if [[ ! -f $directory/uv.h ]]; then
-        rm -rf "$directory" "$directory.new"
-        mkdir -p "$directory.new"
-        node "$root/scripts/node-files.mjs" "$directory.new"
-        (cd "$directory.new" && tar -xzf headers.tar.gz --strip-components=3)
-        mv "$directory.new" "$directory"
-    fi
-    export NODE_HEADERS=$directory
-}
-
-build_typescript() {
-    prepare_typescript
     # snippet: typescript-build
-    (cd ../nativane && cargo build -p nativane-ffi)
-    headers=${NODE_HEADERS:-$(node -p 'path.resolve(process.execPath, "../../include/node")')}
-    cc -shared -pthread -fPIC -O2 -o nativane.node ../nativane/bindings/typescript/native/*.c \
-        -isystem "$headers" -I ../nativane/crates/nativane-ffi/include \
-        -L ../nativane/target/debug -lnativane_ffi -lm -Wl,-rpath,"$PWD/../nativane/target/debug"
-    export NATIVANE_ADDON="$PWD/nativane.node"
+    # The library of Nativane, and the addon with which Node calls it.
+    (cd ../nativane && cargo build -p nativane-ffi && scripts/typescript-addon.sh target/debug)
+    export NATIVANE_ADDON="$PWD/../nativane/target/debug/nativane.node"
+    # The application.
     npm init --yes
     npm pkg set type=module
     npm install ../nativane/bindings/typescript
     # end: typescript-build
-}
-
-build_typescript_macos() {
-    prepare_typescript
-    # snippet: typescript-build-macos
-    (cd ../nativane && cargo build -p nativane-ffi)
-    headers=${NODE_HEADERS:-$(node -p 'path.resolve(process.execPath, "../../include/node")')}
-    cc -bundle -undefined dynamic_lookup -fPIC -O2 -o nativane.node \
-        ../nativane/bindings/typescript/native/*.c \
-        -isystem "$headers" -I ../nativane/crates/nativane-ffi/include \
-        -L ../nativane/target/debug -lnativane_ffi -framework CoreFoundation \
-        -Wl,-rpath,"$PWD/../nativane/target/debug"
-    export NATIVANE_ADDON="$PWD/nativane.node"
-    npm init --yes
-    npm pkg set type=module
-    npm install ../nativane/bindings/typescript
-    # end: typescript-build-macos
 }
 
 run_typescript() {

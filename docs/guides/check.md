@@ -18,7 +18,7 @@ The command `nativane` looks at a running application and operates it as a user 
 
 An application can only be looked at if you ask for it:
 
-- Build it with the inspection. In Rust, turn on the feature `inspect`. In the Nativane repository, `cargo run -p nativane --features inspect --example guide_check_first` does it. For the other languages, the library must have it: see [C++](../../skills/nativane/reference/cpp.md#build-with-it), [Python](../../skills/nativane/reference/python.md#install-it) and [Go](../../skills/nativane/reference/go.md#depend-on-it).
+- Build it with the inspection. In Rust, turn on the feature `inspect`. In the Nativane repository, `cargo run -p nativane --features inspect --example guide_check_first` does it. For the other languages, the library must have it: see [C++](../../skills/nativane/reference/cpp.md#build-with-it), [Python](../../skills/nativane/reference/python.md#install-it), [Go](../../skills/nativane/reference/go.md#depend-on-it) and [TypeScript](../../skills/nativane/reference/typescript.md#install-it).
 - Start it with the variable `NATIVANE_INSPECT=1`.
 
 It needs a display. On a machine without one, run it under `xvfb-run`.
@@ -799,4 +799,4 @@ await run("dev.nativane.GuideCheck", build);
 ## Where to read on
 
 - The skill has all commands, their exit codes and what to do for each issue: [skills/nativane](../../skills/nativane/SKILL.md).
-- The reference for [Rust](../../skills/nativane/reference/rust.md), [C++](../../skills/nativane/reference/cpp.md), [Python](../../skills/nativane/reference/python.md) and [Go](../../skills/nativane/reference/go.md).
+- The reference for [Rust](../../skills/nativane/reference/rust.md), [C++](../../skills/nativane/reference/cpp.md), [Python](../../skills/nativane/reference/python.md), [Go](../../skills/nativane/reference/go.md) and [TypeScript](../../skills/nativane/reference/typescript.md).
