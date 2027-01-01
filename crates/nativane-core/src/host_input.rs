@@ -1,6 +1,7 @@
 //! Keys and the pointer for the widget in a NativeHost, as a user has them: section 7 of
 //! the architecture document.
 
+use std::cell::Cell;
 use std::fmt;
 use std::str::FromStr;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
@@ -10,7 +11,7 @@ use crate::{Action, ActionError, Application, Capability, Key, NodeId, Poster, R
 
 /// What a user does to the widget in a NativeHost with the pointer or the keys. Nothing of it
 /// leaves anything pressed.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, PartialEq)]
 pub enum HostInput {
     /// Move the pointer here, where it stays.
     Hover(Place),
@@ -46,6 +47,23 @@ pub enum HostInput {
     Keys(Vec<KeyPress>),
     /// Type a text. A line break is the Enter key, and a tab the Tab key.
     Text(String),
+}
+
+impl fmt::Debug for HostInput {
+    /// Without what is typed, which may be a secret.
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let name = match self {
+            HostInput::Hover(place) => return f.debug_tuple("Hover").field(place).finish(),
+            HostInput::Press { .. } => "Press",
+            HostInput::Drag { places, .. } => {
+                return f.debug_tuple("Drag").field(places).finish();
+            }
+            HostInput::Wheel { .. } => "Wheel",
+            HostInput::Keys(_) => "Keys",
+            HostInput::Text(_) => "Text",
+        };
+        f.debug_struct(name).finish_non_exhaustive()
+    }
 }
 
 /// A place in the widget of a NativeHost.
@@ -236,6 +254,17 @@ impl KeyPress {
         }
     }
 
+    /// Whether it is Ctrl with a letter of another script. GTK and others look for the
+    /// shortcut of such a key in the other layouts of the keyboard, where it may copy.
+    fn is_shortcut_of_another_layout(self) -> bool {
+        match self.key {
+            HostKey::Character(letter) => {
+                self.with.ctrl && letter.is_alphabetic() && !letter.is_ascii()
+            }
+            _ => false,
+        }
+    }
+
     /// The key that types a character of a text.
     fn typing(character: char) -> KeyPress {
         let key = match character {
@@ -276,8 +305,47 @@ pub enum InputStep {
 pub struct InputRequest {
     steps: Vec<InputStep>,
     with: Modifiers,
+    got: Cell<Got>,
     answer: Answered,
     poster: Poster,
+}
+
+/// What the widget has got so far.
+#[derive(Clone, Copy, Debug, Default)]
+struct Got {
+    /// Anything at all.
+    is_begun: bool,
+    moves: u32,
+    downs: u32,
+    /// Keys, or notches of the wheel.
+    others: u32,
+}
+
+/// How much of the input the widget of a NativeHost had got when the rest was refused.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Given {
+    /// So many keys, notches, clicks or places of a drag. 0 if it was only the movement to the
+    /// place, or a modifier.
+    pub done: u32,
+    /// Of so many.
+    pub of: u32,
+    what: &'static str,
+}
+
+impl fmt::Display for Given {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let Given { done, of, what } = self;
+        let plural = match (of, *what) {
+            (1, _) => "",
+            (_, "notch") => "es",
+            _ => "s",
+        };
+        write!(f, "after {done} of {of} {what}{plural}")?;
+        match (done, *what) {
+            (0, "click" | "notch" | "place") => f.write_str(", with the pointer at the place"),
+            _ => Ok(()),
+        }
+    }
 }
 
 impl InputRequest {
@@ -291,31 +359,86 @@ impl InputRequest {
         self.with
     }
 
-    /// What to [answer](Self::answer) with when the focus is not in the host, and the widget
-    /// has got the first `sent` keys.
-    pub fn focus_is_elsewhere(&self, sent: usize) -> ActionError {
-        ActionError::Failed(match sent {
-            0 => "the focus is not in the NativeHost; the action \"focus\" gives it, or a \
-                  \"press\" if the widget takes it then"
-                .into(),
-            _ => format!(
-                "the focus has left the NativeHost after {sent} of {} keys, and the others were \
-                 not sent",
-                self.steps.len()
-            ),
-        })
+    /// The widget has got this step, or of a wheel one notch. An error that is
+    /// [answered](Self::answer) later says how much it has got.
+    pub fn given(&self, step: InputStep) {
+        let mut got = self.got.get();
+        got.is_begun = true;
+        match step {
+            InputStep::Move { .. } => got.moves += 1,
+            InputStep::Down(_) => got.downs += 1,
+            InputStep::Up(_) => {}
+            InputStep::Wheel(_) | InputStep::Key(_) => got.others += 1,
+        }
+        self.got.set(got);
+    }
+
+    /// The widget has got an event that is no whole step, such as of a modifier.
+    pub fn begun(&self) {
+        let is_begun = true;
+        self.got.set(Got {
+            is_begun,
+            ..self.got.get()
+        });
+    }
+
+    /// What to [answer](Self::answer) with when the focus is not in the host.
+    pub fn focus_is_elsewhere(&self) -> ActionError {
+        let reason = match self.got.get().is_begun {
+            false => {
+                "the focus is not in the NativeHost; the action \"focus\" gives it, or a \
+                 \"press\" if the widget takes it then"
+            }
+            true => "the focus has left the NativeHost, and the other keys were not sent",
+        };
+        ActionError::Failed(reason.into())
     }
 
     /// The widget has got it, or not all of it, and nothing is pressed any more.
     pub fn answer(self, result: Result<(), ActionError>) {
+        self.conclude(result);
+    }
+
+    fn conclude(&self, result: Result<(), ActionError>) {
+        let result = result.map_err(|error| match self.so_far() {
+            Some(given) => ActionError::Partly {
+                given,
+                error: Box::new(error),
+            },
+            None => error,
+        });
         lock(&self.answer).get_or_insert(result);
     }
+
+    fn so_far(&self) -> Option<Given> {
+        let got = self.got.get();
+        let count = |is_it: fn(&InputStep) -> bool| {
+            let count = self.steps.iter().filter(|step| is_it(step)).count();
+            u32::try_from(count).unwrap_or(u32::MAX)
+        };
+        let moves = count(|step| matches!(step, InputStep::Move { .. }));
+        let downs = count(|step| matches!(step, InputStep::Down(_)));
+        let (done, of, what) = match self.steps.last()? {
+            InputStep::Key(_) => (got.others, count(|_| true), "key"),
+            InputStep::Wheel(notches) => (got.others, notches.unsigned_abs(), "notch"),
+            _ if moves > 1 => (got.moves.min(got.downs * moves), moves, "place"),
+            _ => (got.downs, downs, "click"),
+        };
+        got.is_begun.then_some(Given { done, of, what })
+    }
+}
+
+/// The keys for copy, cut and paste, which the widget does not get.
+pub fn clipboard_refused() -> ActionError {
+    let reason = "the keys for copy, cut and paste would read or replace what the person at the \
+                  computer has in the clipboard";
+    ActionError::NotPossible(reason.into())
 }
 
 impl Drop for InputRequest {
     fn drop(&mut self) {
         let given_up = "the application has not given the input to the widget";
-        lock(&self.answer).get_or_insert(Err(ActionError::Failed(given_up.into())));
+        self.conclude(Err(ActionError::Failed(given_up.into())));
         // For the turn, which everybody waits for. Fails if the application has ended.
         let _ = self.poster.post(|_| {});
     }
@@ -374,6 +497,7 @@ impl Application {
         let request = InputRequest {
             steps,
             with,
+            got: Cell::default(),
             answer: Arc::clone(&answer),
             poster: self.poster(),
         };
@@ -447,8 +571,12 @@ impl Application {
     ) -> Result<Vec<InputStep>, ActionError> {
         let keys: Vec<KeyPress> = keys.collect();
         if keys.iter().any(|key| key.is_for_clipboard()) {
-            let reason = "the keys for copy, cut and paste would read or replace what the person \
-                          at the computer has in the clipboard";
+            return Err(clipboard_refused());
+        }
+        if keys.iter().any(|key| key.is_shortcut_of_another_layout()) {
+            let reason = "Ctrl with a letter of another script may be a key for the clipboard, as \
+                          the platform looks for it in the other layouts of the keyboard; give \
+                          the Latin letter of the shortcut, such as Ctrl+A";
             return Err(ActionError::NotPossible(reason.into()));
         }
         if keys.is_empty() {

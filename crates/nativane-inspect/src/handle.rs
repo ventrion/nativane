@@ -865,6 +865,7 @@ pub(crate) fn reason_of(error: &ActionError) -> Refusal {
         ActionError::Unsupported | ActionError::NotPossible(_) => Refusal::Unsupported,
         ActionError::NotReady => Refusal::NotReady,
         ActionError::StaleNode(_) | ActionError::Failed(_) => Refusal::Failed,
+        ActionError::Partly { error, .. } => reason_of(error),
     }
 }
 
@@ -1007,7 +1008,7 @@ pub(crate) fn refused(reason: Refusal, message: String) -> Error {
         message,
         data: Some(ErrorData {
             reason: Some(reason),
-            paths: Vec::new(),
+            ..ErrorData::default()
         }),
     }
 }

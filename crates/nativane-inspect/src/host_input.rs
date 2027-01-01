@@ -64,11 +64,19 @@ fn instead(kind: WidgetKind) -> String {
 
 /// The answer for input that the widget has not got, or not all of it.
 pub(crate) fn refused(app: &Application, target: &str, error: &ActionError) -> Error {
-    let why = match error {
+    let why = |error: &ActionError| match error {
         ActionError::Covered(front) => in_front(app, *front),
         error => error.to_string(),
     };
-    refusal(reason_of(error), format!("{target}: {why}"))
+    let ActionError::Partly { given, error } = error else {
+        return refusal(reason_of(error), format!("{target}: {}", why(error)));
+    };
+    let message = format!("{target}: {given}: {}", why(error));
+    let mut refused = refusal(reason_of(error), message);
+    if let Some(data) = &mut refused.data {
+        data.done = Some(given.done);
+    }
+    refused
 }
 
 const A_PLACE: &str = "it needs a place as its \"value\": \"30,12\", in logical pixels from the top \

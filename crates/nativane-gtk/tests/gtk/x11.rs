@@ -469,17 +469,65 @@ impl User {
     /// Takes the keyboard to another program, as one does that a key starts.
     /// [`User::at`] brings it back.
     pub fn go_elsewhere(&self) {
+        self.open_another([0, 0, 10, 10]);
+    }
+
+    /// Covers a window with one of another program, which has the keyboard then.
+    /// [`User::heard_elsewhere`] tells what it gets.
+    pub fn cover(&self, window: &gtk4::Window) {
+        let geometry = self.x.get_geometry(self.find(window)).unwrap();
+        let geometry = geometry.reply().unwrap();
+        let [width, height] = [geometry.width, geometry.height].map(|size| size as i16);
+        self.open_another([geometry.x, geometry.y, width, height]);
+        wait_until("the other program to be active", || !window.is_active());
+        self.heard_elsewhere();
+    }
+
+    /// How many events of the pointer and the keyboard the windows of the other program have
+    /// got since this was asked last.
+    pub fn heard_elsewhere(&self) -> usize {
+        // The server has sent them all when it answers.
+        self.x.sync().unwrap();
+        let mut heard = 0;
+        while let Some(event) = self.x.poll_for_event().unwrap() {
+            heard += usize::from(matches!(
+                event,
+                Event::KeyPress(_)
+                    | Event::KeyRelease(_)
+                    | Event::ButtonPress(_)
+                    | Event::ButtonRelease(_)
+                    | Event::MotionNotify(_)
+                    | Event::EnterNotify(_)
+                    | Event::LeaveNotify(_)
+                    | Event::FocusOut(_)
+            ));
+        }
+        heard
+    }
+
+    /// A window of another program above all others, at this place and of this size.
+    fn open_another(&self, [x, y, width, height]: [i16; 4]) {
         let other = self.x.generate_id().unwrap();
-        let attributes = CreateWindowAux::new().override_redirect(1);
+        let hears = EventMask::KEY_PRESS
+            | EventMask::KEY_RELEASE
+            | EventMask::BUTTON_PRESS
+            | EventMask::BUTTON_RELEASE
+            | EventMask::POINTER_MOTION
+            | EventMask::ENTER_WINDOW
+            | EventMask::LEAVE_WINDOW
+            | EventMask::FOCUS_CHANGE;
+        let attributes = CreateWindowAux::new()
+            .override_redirect(1)
+            .event_mask(hears);
         self.x
             .create_window(
                 x11rb::COPY_DEPTH_FROM_PARENT,
                 other,
                 self.root,
-                0,
-                0,
-                10,
-                10,
+                x,
+                y,
+                width as u16,
+                height as u16,
                 0,
                 WindowClass::INPUT_OUTPUT,
                 x11rb::COPY_FROM_PARENT,
@@ -492,6 +540,35 @@ impl User {
             .unwrap()
             .check()
             .unwrap();
+    }
+
+    /// Gives a key that has nothing on it these symbols, two for each layout, and takes them
+    /// away again when `during` is over.
+    pub fn with_key(&self, symbols: [u32; 4], during: impl FnOnce()) {
+        let setup = self.x.setup();
+        let (first, last) = (setup.min_keycode, setup.max_keycode);
+        let mapping = self.x.get_keyboard_mapping(first, last - first + 1);
+        let mapping = mapping.unwrap().reply().unwrap();
+        let per = usize::from(mapping.keysyms_per_keycode);
+        let mut keys = (first..=last).zip(mapping.keysyms.chunks(per));
+        let unused = keys.rfind(|(_, symbols)| symbols.iter().all(|s| *s == 0));
+        let code = unused.unwrap().0;
+        let set = |symbols: [u32; 4]| {
+            let changed = self.x.change_keyboard_mapping(1, code, 4, &symbols);
+            changed.unwrap().check().unwrap();
+            let display = gdk::Display::default().unwrap();
+            wait_until("GTK to know the key", || {
+                let keys = display.map_keycode(code.into()).unwrap_or_default();
+                let has = |symbol| keys.iter().any(|(_, key)| key.into_glib() == symbol);
+                match symbols[0] {
+                    0 => keys.iter().all(|(_, key)| key.into_glib() == 0),
+                    _ => has(symbols[0]) && has(symbols[2]),
+                }
+            });
+        };
+        set(symbols);
+        during();
+        set([0; 4]);
     }
 
     /// Presses a key and does not let go. Again, it repeats.

@@ -40,8 +40,8 @@ pub use error::{ApplicationGone, InputError, TurnError, UsageError};
 pub use event::{Event, Files, InputEvent, InputSink};
 pub use generated::*;
 pub use host_input::{
-    HostInput, HostKey, InputRequest, InputStep, Inputting, InvalidKey, KeyPress, Modifiers, Place,
-    PointerButton,
+    Given, HostInput, HostKey, InputRequest, InputStep, Inputting, InvalidKey, KeyPress, Modifiers,
+    Place, PointerButton, clipboard_refused,
 };
 pub use image_file::{
     DecodedFile, FileShown, FilesShown, ImageFile, ImageFileError, Pictures, ShownFile,

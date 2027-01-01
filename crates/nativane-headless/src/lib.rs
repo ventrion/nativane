@@ -648,12 +648,12 @@ impl Headless {
             let reason = "the widget is no longer in the NativeHost";
             return request.answer(Err(ActionError::Failed(reason.into())));
         };
-        for (sent, step) in request.steps().iter().enumerate() {
+        for step in request.steps() {
             let mut with = request.with();
             match step {
                 InputStep::Key(key) => {
                     if self.0.focus.get() != Some(host) {
-                        let error = request.focus_is_elsewhere(sent);
+                        let error = request.focus_is_elsewhere();
                         return request.answer(Err(error));
                     }
                     with = key.with;
@@ -665,6 +665,7 @@ impl Headless {
                 _ => {}
             }
             self.0.inputs.borrow_mut().push((host, *step, with));
+            request.given(*step);
         }
         request.answer(Ok(()));
     }

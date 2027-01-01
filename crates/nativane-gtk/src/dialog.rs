@@ -401,11 +401,16 @@ impl Shared {
 
     /// Whether a Dialog is in front of a root.
     pub fn is_covered(&self, root: NodeId) -> bool {
+        self.front_of(root).is_some()
+    }
+
+    /// The Dialog of this application in front of a root.
+    pub fn front_of(&self, root: NodeId) -> Option<NodeId> {
         let window = self.window_of(root);
         let opened = self.opened.borrow();
         let mut over = opened.iter().rev();
         let front = over.find(|o| o.is_up && self.window_of(o.owner) == window);
-        front.is_some_and(|front| front.node != root)
+        front.map(|front| front.node).filter(|front| *front != root)
     }
 
     /// The Dialog over another embedded Window in the same window around that keeps the

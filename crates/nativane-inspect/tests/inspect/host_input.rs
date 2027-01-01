@@ -146,6 +146,8 @@ fn keys_and_text_need_the_focus_in_the_host() {
     let (ui, _) = level();
     let (reason, message) = refusal(&ui, "level", r#""action":"key","value":"Right""#);
     assert_eq!(reason, Refusal::Failed);
+    // Nothing has arrived, so there is nothing to leave out the next time.
+    assert!(!message.contains("after"), "{message}");
     assert!(message.contains("\"focus\""), "{message}");
     act(&ui, "level", r#""action":"focus""#).unwrap();
     act(
@@ -189,12 +191,10 @@ fn keys_end_where_tab_leads_out_of_the_host() {
         r#""action":"key","value":["Up","Tab","Up","Up"]"#,
     )
     .unwrap_err();
-    assert_eq!(error.data.unwrap().reason, Some(Refusal::Failed));
-    assert!(
-        error.message.contains("after 2 of 4 keys"),
-        "{}",
-        error.message
-    );
+    let data = error.data.unwrap();
+    assert_eq!((data.reason, data.done), (Some(Refusal::Failed), Some(2)));
+    let expected = "level: after 2 of 4 keys: the focus has left";
+    assert!(error.message.starts_with(expected), "{}", error.message);
     assert_eq!(steps(&ui).len(), 2);
 }
 
@@ -222,6 +222,13 @@ fn what_cannot_be_done_is_refused_and_does_nothing() {
         let (reason, message) = refusal(&ui, "level", &format!(r#""action":"key","value":{keys}"#));
         assert_eq!(reason, Refusal::Unsupported);
         assert!(message.contains("clipboard"), "{message}");
+    }
+    // With Cyrillic letters. The second is where a Latin keyboard has the C.
+    for key in ["Ctrl+\u{444}", "Ctrl+\u{441}", "Ctrl+Shift+\u{421}"] {
+        let (reason, message) =
+            refusal(&ui, "level", &format!(r#""action":"key","value":"{key}""#));
+        assert_eq!(reason, Refusal::Unsupported);
+        assert!(message.contains("the Latin letter"), "{message}");
     }
     let (reason, message) = refusal(&ui, "ok", r#""action":"press","value":"1,1""#);
     assert_eq!(reason, Refusal::Unsupported);
@@ -300,6 +307,18 @@ fn the_answer_comes_when_the_widget_has_got_it() {
     };
     assert_eq!(error.data.unwrap().reason, Some(Refusal::Failed));
     assert!(steps(&ui).is_empty());
+}
+
+/// What is typed may be a secret, and programs print what they get.
+#[test]
+fn a_debug_print_has_no_text() {
+    let text = nativane_core::HostInput::Text("secret".into());
+    let keys = nativane_core::HostInput::Keys(vec!["Q".parse().unwrap()]);
+    let printed = format!("{text:?} {keys:?}");
+    assert!(
+        !printed.contains("secret") && !printed.contains('Q'),
+        "{printed}"
+    );
 }
 
 #[test]

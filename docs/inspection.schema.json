@@ -304,6 +304,15 @@
       "description": "Details of an error for a program.",
       "type": "object",
       "properties": {
+        "done": {
+          "description": "With input for a NativeHost that was refused on the way: how many of the keys, notches,\nclicks or places the widget has got before. Who asks again should leave them out. 0 if\nthe pointer has only moved there. Left out if it has got nothing.",
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint32",
+          "minimum": 0
+        },
         "paths": {
           "description": "The nodes the target fits, with code -32002.",
           "type": "array",

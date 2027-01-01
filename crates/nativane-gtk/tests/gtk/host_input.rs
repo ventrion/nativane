@@ -7,7 +7,7 @@ use std::rc::Rc;
 use gtk4::prelude::*;
 use gtk4::{gdk, glib};
 use nativane_core::{
-    ActionError, EventKind, HostInput, Inputting, KeyPress, Modifiers, NodeId, Place,
+    ActionError, Application, EventKind, HostInput, Inputting, KeyPress, Modifiers, NodeId, Place,
     PointerButton, PropertyId, WidgetKind,
 };
 
@@ -112,7 +112,7 @@ fn logging() -> (gtk4::DrawingArea, Log) {
     keys.connect_key_pressed(move |_, key, code, state| {
         write(format!("key {:?} {code} {:#x}", key.name(), state.bits()));
         match key {
-            gdk::Key::Tab => glib::Propagation::Proceed,
+            gdk::Key::Tab | gdk::Key::Escape => glib::Propagation::Proceed,
             _ => glib::Propagation::Stop,
         }
     });
@@ -130,6 +130,20 @@ fn logging() -> (gtk4::DrawingArea, Log) {
 
 fn at(x: f64, y: f64) -> Place {
     Place::At { x, y }
+}
+
+fn double(x: f64, y: f64) -> HostInput {
+    HostInput::Press {
+        place: at(x, y),
+        button: PointerButton::Primary,
+        with: Modifiers::default(),
+        is_double: true,
+    }
+}
+
+fn wheel(x: f64, y: f64, notches: i32) -> HostInput {
+    let place = at(x, y);
+    HostInput::Wheel { place, notches }
 }
 
 fn press(x: f64, y: f64) -> HostInput {
@@ -167,6 +181,34 @@ impl Form {
         let begun = self.begin(input)?;
         wait_until("the input to be over", || begun.result().is_some());
         begun.result().unwrap()
+    }
+
+    /// Why it was refused, as the user of the command reads it.
+    #[track_caller]
+    fn refusal(&self, input: &HostInput) -> String {
+        self.input(input).unwrap_err().to_string()
+    }
+
+    /// Puts another widget into the host.
+    fn attach(&self, widget: &impl IsA<gtk4::Widget>) {
+        nativane_gtk::attach(&self.ui.app, self.host, widget).unwrap();
+        self.ui.settle();
+    }
+
+    /// Counts what the Button after the host hears of keys.
+    fn keys_elsewhere(&self) -> Rc<Cell<usize>> {
+        let heard = Rc::new(Cell::new(0));
+        let listener = gtk4::EventControllerKey::new();
+        let count = Rc::clone(&heard);
+        listener.connect_key_pressed(move |_, _, _, _| {
+            count.set(count.get() + 1);
+            glib::Propagation::Proceed
+        });
+        let count = Rc::clone(&heard);
+        listener.connect_key_released(move |_, _, _, _| count.set(count.get() + 1));
+        let after = self.ui.widget::<gtk4::Widget>(self.after);
+        after.add_controller(listener);
+        heard
     }
 
     fn take_log(&self) -> Vec<String> {
@@ -264,12 +306,9 @@ fn a_widget_hears_the_same_as_from_a_user() {
         assert_eq!(click, pressed);
         let way = drag(&[(10.0, 12.0), (50.0, 20.0), (92.0, 12.0)]);
         assert_eq!(made(&way), without_count(dragged));
-        let mut wheel = made(&HostInput::Wheel {
-            place: at(92.0, 12.0),
-            notches: 1,
-        });
-        wheel.retain(|line| !line.starts_with("motion"));
-        assert_eq!(wheel, turned);
+        let mut notch = made(&wheel(92.0, 12.0, 1));
+        notch.retain(|line| !line.starts_with("motion"));
+        assert_eq!(notch, turned);
         assert_eq!(made(&keys(&["Right", "Shift+End", "a", "A"])), typed);
     });
 }
@@ -299,13 +338,7 @@ fn a_press_has_a_button_modifiers_and_a_second_click_only_if_asked() {
         form.input(&press(3.0, 4.0)).unwrap();
         form.input(&press(3.0, 4.0)).unwrap();
         assert_eq!(presses(&form), ["press 1 1 3,4 0x0", "press 1 1 3,4 0x0"]);
-        let double = HostInput::Press {
-            place: at(3.0, 4.0),
-            button: PointerButton::Primary,
-            with: Modifiers::default(),
-            is_double: true,
-        };
-        form.input(&double).unwrap();
+        form.input(&double(3.0, 4.0)).unwrap();
         assert_eq!(presses(&form), ["press 1 1 3,4 0x0", "press 1 2 3,4 0x0"]);
     });
 }
@@ -379,22 +412,9 @@ fn keys_go_nowhere_once_tab_has_led_out() {
         form.assert_silent();
         form.input(&press(1.0, 1.0)).unwrap();
         form.take_log();
-        let heard = Rc::new(Cell::new(0));
-        let listener = gtk4::EventControllerKey::new();
-        let count = Rc::clone(&heard);
-        listener.connect_key_pressed(move |_, _, _, _| {
-            count.set(count.get() + 1);
-            glib::Propagation::Proceed
-        });
-        let count = Rc::clone(&heard);
-        listener.connect_key_released(move |_, _, _, _| count.set(count.get() + 1));
-        form.ui
-            .widget::<gtk4::Widget>(form.after)
-            .add_controller(listener);
+        let heard = form.keys_elsewhere();
         // Space would click the Button.
-        let Err(ActionError::Failed(why)) = form.input(&keys(&["Up", "Tab", "Space", "Up"])) else {
-            panic!("keys beyond the host");
-        };
+        let why = form.refusal(&keys(&["Up", "Tab", "Space", "Up"]));
         assert!(why.contains("after 2 of 4 keys"), "{why}");
         let observed = form.ui.app.observe(form.after).unwrap();
         assert!(observed.unwrap().focused);
@@ -492,32 +512,366 @@ fn nothing_is_dragged_out_of_the_widget() {
     });
 }
 
-/// Whatever ends a drag, the next real click is a click.
+/// Whatever ends a drag, the next real click is a click, and the answer says where it ended.
 #[test]
-fn nothing_stays_pressed_when_the_host_goes_in_the_middle_of_a_drag() {
+fn nothing_stays_pressed_when_a_drag_cannot_go_on() {
+    type Act = fn(&Application, NodeId, NodeId);
+    let gone: Act = |app, host, _| app.destroy(host).unwrap();
+    let hidden: Act = |app, host, _| app.set(host, PropertyId::Visible, false).unwrap();
+    let disabled: Act = |app, host, _| app.set(host, PropertyId::Enabled, false).unwrap();
+    let covered: Act = |app, _, window| {
+        let dialog = app.create(WidgetKind::Dialog).unwrap();
+        app.open(dialog, window).unwrap();
+    };
+    gtk_test(move || {
+        for (act, expected) in [
+            (gone, "the widget is no longer in the NativeHost"),
+            (hidden, "the node is not shown"),
+            (disabled, "the node is disabled"),
+            (covered, "a Dialog or Message is in front"),
+        ] {
+            let form = form();
+            let (app, host, window) = (form.ui.app.clone(), form.host, form.window);
+            let gesture = gtk4::GestureClick::new();
+            gesture.connect_pressed(move |_, _, _, _| {
+                let post = move |app: &Application| act(app, host, window);
+                app.poster().post(post).unwrap();
+            });
+            form.area.add_controller(gesture);
+            let why = form.refusal(&drag(&[(10.0, 10.0), (50.0, 10.0), (10.0, 75.0)]));
+            let expected = format!("after 1 of 3 places: {expected}");
+            assert!(why.starts_with(&expected), "{expected}: {why}");
+            form.ui.settle();
+            assert_eq!(form.ui.take_events(), []);
+            let log = form.take_log();
+            let moves = log.iter().filter(|line| line.starts_with("drag "));
+            assert_eq!(moves.count(), 0, "{expected}: {log:?}");
+            for root in form.ui.app.roots() {
+                if root != form.window {
+                    form.ui.app.destroy(root).unwrap();
+                }
+            }
+            form.ui.settle();
+            let window = form.ui.gtk_window(form.window);
+            form.user()
+                .click(&window, &form.ui.widget::<gtk4::Widget>(form.after));
+            let mut events = Vec::new();
+            wait_until("the click", || {
+                events.extend(form.ui.take_events());
+                !events.is_empty()
+            });
+            assert_eq!(events, [(form.after, EventKind::Click, None)], "{expected}");
+        }
+    });
+}
+
+/// Whoever asks again has to know what the widget has got already.
+#[test]
+fn what_is_refused_on_the_way_says_how_much_has_arrived() {
     gtk_test(|| {
         let form = form();
-        let (app, host) = (form.ui.app.clone(), form.host);
-        let gesture = gtk4::GestureClick::new();
-        gesture.connect_pressed(move |_, _, _, _| {
-            app.poster()
-                .post(move |app| app.destroy(host).unwrap())
-                .unwrap();
+        // The application disables the host when this has come for the nth time.
+        let ends = Rc::new(Cell::new((gdk::EventType::Scroll, 0)));
+        let watcher = gtk4::EventControllerLegacy::new();
+        let (next, app, host) = (Rc::clone(&ends), form.ui.app.clone(), form.host);
+        watcher.connect_event(move |_, event| {
+            let (kind, left) = next.get();
+            if event.event_type() == kind && left > 0 {
+                next.set((kind, left - 1));
+                if left == 1 {
+                    let disable =
+                        move |app: &Application| app.set(host, PropertyId::Enabled, false).unwrap();
+                    app.poster().post(disable).unwrap();
+                }
+            }
+            glib::Propagation::Proceed
         });
-        form.area.add_controller(gesture);
-        let result = form.input(&drag(&[(10.0, 10.0), (50.0, 10.0), (10.0, 75.0)]));
-        assert!(matches!(result, Err(ActionError::Failed(_))), "{result:?}");
-        form.ui.settle();
-        assert_eq!(form.ui.take_events(), []);
-        let window = form.ui.gtk_window(form.window);
+        form.area.add_controller(watcher);
+        let drag = drag(&[(33.0, 12.0), (34.0, 12.0), (35.0, 12.0)]);
+        use gdk::EventType::{ButtonRelease, MotionNotify, Scroll};
+        for (input, kind, nth, expected) in [
+            (
+                press(30.0, 12.0),
+                MotionNotify,
+                1,
+                "after 0 of 1 click, with the pointer at the place",
+            ),
+            (double(31.0, 12.0), ButtonRelease, 1, "after 1 of 2 clicks"),
+            (wheel(32.0, 12.0, 3), Scroll, 1, "after 1 of 3 notches"),
+            (drag, MotionNotify, 2, "after 2 of 3 places"),
+        ] {
+            form.ui.set(form.host, PropertyId::Enabled, true);
+            form.ui.settle();
+            ends.set((kind, nth));
+            let expected = format!("{expected}: the node is disabled");
+            assert_eq!(form.refusal(&input), expected);
+        }
+        // Nothing has arrived, so nothing is said of it.
+        let refused = form.input(&press(30.0, 12.0));
+        assert_eq!(refused, Err(ActionError::Disabled));
+    });
+}
+
+/// The widget, or the application, gives the focus away when it gets a key.
+#[test]
+fn keys_stop_when_the_focus_goes_elsewhere_in_the_middle() {
+    gtk_test(|| {
+        let form = form();
+        form.input(&press(1.0, 1.0)).unwrap();
+        let after = form.ui.widget::<gtk4::Widget>(form.after);
+        let others = form.keys_elsewhere();
+        let giving = gtk4::EventControllerKey::new();
+        giving.set_propagation_phase(gtk4::PropagationPhase::Capture);
+        giving.connect_key_pressed(move |_, key, _, _| {
+            if key == gdk::Key::Down || key == gdk::Key::Shift_L {
+                after.grab_focus();
+            }
+            glib::Propagation::Proceed
+        });
+        form.area.add_controller(giving);
+        form.take_log();
+        // Space would click the Button.
+        let why = form.refusal(&keys(&["Up", "Down", "Space", "Up"]));
+        assert!(why.starts_with("after 2 of 4 keys: the focus"), "{why}");
+        let log = form.take_log();
+        assert!(log.iter().all(|line| !line.contains("space")), "{log:?}");
+        form.assert_silent();
+        // Nor the release of the key that has led there.
+        assert_eq!(others.get(), 0);
+
+        // Between the modifier and its key, which is the last one, and is stopped on its way.
+        form.input(&press(1.0, 1.0)).unwrap();
+        form.take_log();
+        let why = form.refusal(&keys(&["Shift+End"]));
+        assert!(why.starts_with("after 0 of 1 key: the focus"), "{why}");
+        let log = form.take_log();
+        assert!(log.iter().all(|line| !line.contains("End")), "{log:?}");
+        assert_eq!(others.get(), 0);
+    });
+}
+
+/// A text goes on into a field for a password no more than it begins there.
+#[test]
+fn a_text_stops_before_a_password_field() {
+    gtk_test(|| {
+        let form = form();
+        let fields = gtk4::Box::new(gtk4::Orientation::Horizontal, 0);
+        let (name, password) = (gtk4::Entry::new(), gtk4::PasswordEntry::new());
+        fields.append(&name);
+        fields.append(&password);
+        form.attach(&fields);
+        form.input(&press(20.0, 30.0)).unwrap();
+        let why = form.refusal(&HostInput::Text("anna\tsecret".into()));
+        let expected = "after 5 of 11 keys: the focus is in a field for a password";
+        assert!(why.starts_with(expected), "{why}");
+        assert_eq!(
+            (name.text().as_str(), password.text().as_str()),
+            ("anna", "")
+        );
+    });
+}
+
+/// The context menu of a text field has Paste, and Cut and Copy of what is selected.
+#[test]
+fn keys_do_not_reach_a_popover_of_the_widget_but_escape_closes_it() {
+    gtk_test(|| {
+        let form = form();
+        let entry = gtk4::Entry::new();
+        entry.set_width_chars(10);
+        form.attach(&entry);
+        entry.clipboard().set_text("of the person");
+        form.input(&press(60.0, 30.0)).unwrap();
+        let is_open = || {
+            let text = entry.first_child().and_downcast::<gtk4::Text>().unwrap();
+            let children = std::iter::successors(text.first_child(), |child| child.next_sibling());
+            let mut children = children.filter(|child| child.is::<gtk4::Popover>());
+            children.any(|child| child.is_mapped())
+        };
+        form.input(&keys(&["Shift+F10"])).unwrap();
+        wait_until("the menu", is_open);
+        for refused in [
+            keys(&["Enter"]),
+            keys(&["Down", "Enter"]),
+            keys(&["Shift+Escape"]),
+            HostInput::Text("a".into()),
+        ] {
+            let result = form.input(&refused);
+            assert!(matches!(result, Err(ActionError::Behind(_))), "{result:?}");
+        }
+        assert!(is_open());
+        form.input(&keys(&["Escape"])).unwrap();
+        wait_until("no menu", || !is_open());
+        // It opens in the middle, and the rest stays out.
+        let result = form.input(&keys(&["Shift+F10", "Enter"]));
+        let Err(ActionError::Partly { given, error }) = result else {
+            panic!("{result:?}");
+        };
+        assert_eq!((given.done, given.of), (1, 2));
+        assert!(matches!(*error, ActionError::Behind(_)), "{error:?}");
+        assert_eq!(entry.text(), "");
+        form.input(&keys(&["Escape", "a"])).unwrap();
+        assert_eq!(entry.text(), "a");
+        assert!(!is_open());
+    });
+}
+
+/// GTK finds a shortcut on the key that has its letter in another layout.
+#[test]
+fn a_key_that_copies_in_another_layout_is_refused() {
+    gtk_test(|| {
+        let form = form();
+        let entry = gtk4::Entry::new();
+        entry.set_text("selected");
+        form.attach(&entry);
+        entry.clipboard().set_text("of the person");
+        form.input(&press(60.0, 30.0)).unwrap();
+        form.input(&keys(&["Ctrl+A"])).unwrap();
+        let [section, plus_minus, small, capital] = ['§', '±', 'c', 'C'].map(u32::from);
         form.user()
-            .click(&window, &form.ui.widget::<gtk4::Widget>(form.after));
-        let mut events = Vec::new();
-        wait_until("the click", || {
-            events.extend(form.ui.take_events());
-            !events.is_empty()
+            .with_key([section, plus_minus, small, capital], || {
+                let result = form.input(&keys(&["Ctrl+§"]));
+                let Err(ActionError::NotPossible(why)) = result else {
+                    panic!("{result:?}");
+                };
+                assert!(why.contains("clipboard"), "{why}");
+            });
+        assert!(entry.clipboard().is_local());
+        let read = glib::MainContext::default();
+        let text = read.block_on(entry.clipboard().read_text_future());
+        assert_eq!(text.unwrap().as_deref(), Some("of the person"));
+    });
+}
+
+/// In a Dialog as in a Window, and not in the Window behind it.
+#[test]
+fn a_host_in_a_dialog_gets_it_and_one_behind_does_not() {
+    gtk_test(|| {
+        let form = form();
+        form.input(&press(1.0, 1.0)).unwrap();
+        let (app, window) = (&form.ui.app, form.window);
+        let dialog = app.create(WidgetKind::Dialog).unwrap();
+        form.ui.set(dialog, PropertyId::Title, "Over it");
+        form.ui.listen(dialog, EventKind::CloseRequested);
+        let size = [
+            (PropertyId::Width, px(200.0)),
+            (PropertyId::Height, px(60.0)),
+        ];
+        let host = form.ui.add(dialog, WidgetKind::NativeHost, &size);
+        let (area, log) = logging();
+        nativane_gtk::attach(app, host, &area).unwrap();
+        // It comes up in the middle of the keys for the host behind it.
+        let opens = gtk4::EventControllerKey::new();
+        opens.set_propagation_phase(gtk4::PropagationPhase::Capture);
+        let poster = app.poster();
+        opens.connect_key_pressed(move |_, _, _, _| {
+            let open = move |app: &Application| app.open(dialog, window).unwrap();
+            poster.post(open).unwrap();
+            glib::Propagation::Proceed
         });
-        assert_eq!(events, [(form.after, EventKind::Click, None)]);
+        form.area.add_controller(opens);
+        form.ui.settle();
+        form.take_log();
+        let result = form.input(&keys(&["Up", "Down"]));
+        let Err(ActionError::Partly { given, error }) = result else {
+            panic!("{result:?}");
+        };
+        assert_eq!((given.done, *error), (1, ActionError::Covered(dialog)));
+        let heard = form.take_log();
+        assert!(heard.iter().all(|line| !line.contains("Down")), "{heard:?}");
+        form.ui.settle();
+        for input in [press(1.0, 1.0), keys(&["Up"])] {
+            assert_eq!(form.input(&input), Err(ActionError::Covered(dialog)));
+        }
+        form.assert_silent();
+        log.take();
+        let input = |input: HostInput| {
+            let begun = app.input(host, &input).unwrap();
+            wait_until("the input to be over", || begun.result().is_some());
+            begun.result().unwrap()
+        };
+        assert_eq!(input(press(30.0, 12.0)), Ok(()));
+        assert_eq!(input(drag(&[(10.0, 12.0), (50.0, 12.0)])), Ok(()));
+        assert_eq!(input(keys(&["Right", "Escape"])), Ok(()));
+        let log = log.take();
+        for line in ["press 1 1 30,12 0x0", "dragged 40,0"] {
+            assert!(log.iter().any(|heard| heard == line), "{log:?}");
+        }
+        assert!(log.iter().any(|line| line.contains("Right")), "{log:?}");
+        // The widget does not take Escape, so it goes on to the Dialog.
+        form.ui.settle();
+        let events = form.ui.take_events();
+        assert_eq!(events, [(dialog, EventKind::CloseRequested, None)]);
+        assert_eq!(form.take_log(), Vec::<String>::new());
+    });
+}
+
+/// Another program is in front, and has the keyboard of the person. It hears nothing.
+#[test]
+fn a_window_behind_another_program_gets_it_and_that_program_does_not() {
+    gtk_test(|| {
+        let form = form();
+        let user = form.user();
+        let window = form.ui.gtk_window(form.window);
+        user.point(&window, &form.area);
+        user.cover(&window);
+        form.ui.settle();
+        form.take_log();
+        let before = user.pointer();
+        form.input(&press(30.0, 12.0)).unwrap();
+        form.input(&drag(&[(10.0, 12.0), (50.0, 12.0)])).unwrap();
+        form.input(&wheel(92.0, 12.0, 1)).unwrap();
+        form.input(&keys(&["Right"])).unwrap();
+        let log = form.take_log();
+        for line in [
+            "press 1 1 30,12 ",
+            "dragged 40,0",
+            "wheel 0,1",
+            "key Some(\"Right\")",
+        ] {
+            assert!(
+                log.iter().any(|heard| heard.starts_with(line)),
+                "{line}: {log:?}"
+            );
+        }
+        assert_eq!(user.heard_elsewhere(), 0);
+        assert_eq!(user.pointer(), before);
+        assert!(!window.is_active());
+    });
+}
+
+/// On X11 GTK asks the window manager to move the window with the real pointer.
+#[test]
+fn nothing_moves_the_window() {
+    gtk_test(|| {
+        let form = form();
+        let handle = gtk4::WindowHandle::new();
+        let (area, log) = logging();
+        handle.set_child(Some(&area));
+        form.attach(&handle);
+        for input in [press(10.0, 10.0), drag(&[(10.0, 10.0), (90.0, 10.0)])] {
+            let result = form.input(&input);
+            assert!(
+                matches!(result, Err(ActionError::NotPossible(_))),
+                "{result:?}"
+            );
+            assert_eq!(log.take(), Vec::<String>::new());
+        }
+        form.input(&HostInput::Hover(at(10.0, 10.0))).unwrap();
+        assert!(log.borrow().iter().any(|line| line.starts_with("motion")));
+    });
+}
+
+/// Nobody waits for the answer any more. What has begun goes on to the release.
+#[test]
+fn a_drag_that_nobody_waits_for_is_carried_out() {
+    gtk_test(|| {
+        let form = form();
+        drop(form.begin(&drag(&[(10.0, 10.0), (50.0, 10.0)])).unwrap());
+        let log = Rc::clone(&form.log);
+        wait_until("the release", move || {
+            log.borrow().iter().any(|line| line.starts_with("release"))
+        });
+        assert_eq!(form.input(&HostInput::Hover(at(1.0, 1.0))), Ok(()));
     });
 }
 

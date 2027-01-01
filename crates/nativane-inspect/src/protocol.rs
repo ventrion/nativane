@@ -423,6 +423,11 @@ pub struct ErrorData {
     /// The nodes the target fits, with code -32002.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub paths: Vec<String>,
+    /// With input for a NativeHost that was refused on the way: how many of the keys, notches,
+    /// clicks or places the widget has got before. Who asks again should leave them out. 0 if
+    /// the pointer has only moved there. Left out if it has got nothing.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub done: Option<u32>,
 }
 
 /// Why the application cannot do something.

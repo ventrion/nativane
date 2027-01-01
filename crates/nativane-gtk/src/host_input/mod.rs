@@ -17,7 +17,7 @@ use gtk4::prelude::*;
 use gtk4::{gdk, glib, graphene};
 use nativane_core::{
     ActionError, HostKey, InputRequest, InputStep, Key, KeyPress, Modifiers, NodeId, PointerButton,
-    Rect,
+    Rect, clipboard_refused,
 };
 
 use crate::backend::{self, Shared};
@@ -188,11 +188,22 @@ impl Target {
 
     /// Whether the user can do something to the widget at all now.
     fn check_window(&self) -> Result<(), ActionError> {
-        if !self.is_there() {
+        let host = self.shared.widget(self.node);
+        if host.is_none() || self.content.parent() != host {
             return Err(failed("the widget is no longer in the NativeHost"));
+        }
+        if !self.content.is_mapped() {
+            return Err(ActionError::Hidden);
+        }
+        if host.is_some_and(|host| !host.is_sensitive()) {
+            return Err(ActionError::Disabled);
         }
         if let Some(top) = self.shared.top(self.node) {
             self.shared.check_place(top, false)?;
+            // The core has looked before the first step only.
+            if let Some(front) = self.shared.front_of(top) {
+                return Err(ActionError::Covered(front));
+            }
         }
         let window = self.root.downcast_ref::<gtk4::Window>();
         if window.is_some_and(|window| is_behind_modal(window, None)) {
@@ -206,10 +217,7 @@ impl Target {
     /// keys, or closes it, wherever the pointer is.
     fn check_place(&self, spot: Spot) -> Result<(), ActionError> {
         self.check_window()?;
-        if self.has_popover(&self.root) {
-            let reason = "a popover is open in the window, and has to be closed first";
-            return Err(ActionError::Behind(reason.into()));
-        }
+        self.check_popovers()?;
         let found = self.at(spot.on_surface);
         if found.as_ref().is_some_and(|found| self.has(found)) {
             return Ok(());
@@ -227,12 +235,31 @@ impl Target {
         }
     }
 
-    fn has_popover(&self, widget: &gtk4::Widget) -> bool {
-        let children = std::iter::successors(widget.first_child(), |child| child.next_sibling());
-        children.filter(|child| child.is_mapped()).any(|child| {
-            let popover = child.downcast_ref::<gtk4::Popover>();
-            popover.is_some_and(|popover| popover.is_autohide()) || self.has_popover(&child)
-        })
+    fn check_popovers(&self) -> Result<(), ActionError> {
+        if popovers(&self.root).is_empty() {
+            return Ok(());
+        }
+        let reason = "a popover is open in the window, and has to be closed first; the key Escape \
+                      closes one of the widget in the NativeHost";
+        Err(ActionError::Behind(reason.into()))
+    }
+
+    /// Whether the widget may get a press here, or the beginning of a drag. What it does with
+    /// the real pointer then, the person would notice.
+    fn check_press(&self, spot: Spot, is_drag: bool) -> Result<(), ActionError> {
+        let found = self.at(spot.on_surface);
+        let mut around = std::iter::successors(found, |widget| widget.parent());
+        if around.any(|widget| widget.is::<gtk4::WindowHandle>()) {
+            let reason = "here the widget moves the window or opens its menu (GtkWindowHandle), \
+                          for which the real pointer would be taken";
+            return Err(ActionError::NotPossible(reason.into()));
+        }
+        if is_drag && self.drags_out(spot) {
+            let reason = "a drag would begin to drag something out of the widget, for which GTK \
+                          takes the real pointer";
+            return Err(ActionError::NotPossible(reason.into()));
+        }
+        Ok(())
     }
 
     /// What has the focus of the window, if it is in the host.
@@ -259,6 +286,20 @@ impl Target {
     }
 }
 
+/// The open popovers in a widget to which GTK gives the pointer and the keys of the window.
+fn popovers(widget: &gtk4::Widget) -> Vec<gtk4::Widget> {
+    let children = std::iter::successors(widget.first_child(), |child| child.next_sibling());
+    let mut found = Vec::new();
+    for child in children.filter(gtk4::Widget::is_mapped) {
+        found.append(&mut popovers(&child));
+        let popover = child.downcast_ref::<gtk4::Popover>();
+        if popover.is_some_and(|popover| popover.is_autohide()) {
+            found.push(child);
+        }
+    }
+    found
+}
+
 /// An event that is on its way through the queue of GDK.
 struct Awaited {
     kind: gdk::EventType,
@@ -270,7 +311,7 @@ struct Awaited {
 /// Sees every event of the window before the widgets in it.
 struct Watch {
     root: gtk4::Widget,
-    controller: gtk4::EventControllerLegacy,
+    controllers: RefCell<Vec<(gtk4::Widget, gtk4::EventControllerLegacy)>>,
     awaited: Rc<RefCell<VecDeque<Awaited>>>,
     /// Whether each of those that have come could go on.
     come: Rc<RefCell<Vec<bool>>>,
@@ -278,11 +319,22 @@ struct Watch {
 
 impl Watch {
     fn new(root: &gtk4::Widget) -> Watch {
+        let watch = Watch {
+            root: root.clone(),
+            controllers: RefCell::default(),
+            awaited: Rc::default(),
+            come: Rc::default(),
+        };
+        watch.look_at(root);
+        watch
+    }
+
+    /// Sees what comes to this widget too. The window sees nothing of what GTK gives to a
+    /// popover.
+    fn look_at(&self, widget: &gtk4::Widget) {
         let controller = gtk4::EventControllerLegacy::new();
         controller.set_propagation_phase(gtk4::PropagationPhase::Capture);
-        let awaited = Rc::<RefCell<VecDeque<Awaited>>>::default();
-        let come = Rc::<RefCell<Vec<bool>>>::default();
-        let (waits, seen) = (Rc::clone(&awaited), Rc::clone(&come));
+        let (waits, seen) = (Rc::clone(&self.awaited), Rc::clone(&self.come));
         controller.connect_event(move |_, event| {
             let (kind, time) = (event.event_type(), event.time());
             let is_it = |next: &Awaited| (next.kind, next.time) == (kind, time);
@@ -306,13 +358,9 @@ impl Watch {
                 false => glib::Propagation::Stop,
             }
         });
-        root.add_controller(controller.clone());
-        Watch {
-            root: root.clone(),
-            controller,
-            awaited,
-            come,
-        }
+        widget.add_controller(controller.clone());
+        let mut controllers = self.controllers.borrow_mut();
+        controllers.push((widget.clone(), controller));
     }
 
     fn expect(
@@ -331,7 +379,13 @@ impl Watch {
     /// Waits for all that is expected, and then for the turns that it has asked for. Returns
     /// whether each could go on, and nothing of those that have not come.
     async fn arrived(&self, shared: &Shared) -> Vec<bool> {
-        until(|| self.awaited.borrow().is_empty() || !self.root.is_mapped()).await;
+        until(|| {
+            self.awaited.borrow().is_empty()
+                || !self.root.is_mapped()
+                // A popover that has opened meanwhile gets the rest, and the window does not.
+                || !glib::MainContext::default().pending() && !popovers(&self.root).is_empty()
+        })
+        .await;
         self.awaited.borrow_mut().clear();
         // An application that always has more to do is not waited for.
         until(|| !shared.is_turn_asked()).await;
@@ -341,7 +395,9 @@ impl Watch {
 
 impl Drop for Watch {
     fn drop(&mut self) {
-        self.root.remove_controller(&self.controller);
+        for (widget, controller) in self.controllers.take() {
+            widget.remove_controller(&controller);
+        }
     }
 }
 
@@ -567,7 +623,7 @@ fn check_person(
         Way::Wayland(way) => {
             let what = match has_keys {
                 true if !way.has_keyboard(&display) => "keyboard",
-                _ if !way.has_pointer(&display) => "pointer",
+                false if !way.has_pointer(&display) => "pointer",
                 _ => "",
             };
             if !what.is_empty() {
@@ -610,15 +666,23 @@ fn check_person(
 const NOT_TAKEN: &str = "GTK has not passed the event on: the window is not drawn, or something \
                          in the application has taken the pointer or the keys";
 
-/// What is to be said of the events that should have reached the widget.
-fn check_arrived(arrived: &[bool], expected: usize) -> Result<(), ActionError> {
-    if arrived.contains(&false) {
-        let reason = "something else has come to this place, and the widget has not got the event";
-        return Err(ActionError::Behind(reason.into()));
-    }
-    match arrived.len() < expected {
-        true => Err(failed(NOT_TAKEN)),
-        false => Ok(()),
+/// Whether the event of this step has reached the widget, which the request then notes.
+fn check_arrived(
+    arrived: &[bool],
+    request: &InputRequest,
+    step: InputStep,
+) -> Result<(), ActionError> {
+    match arrived.first() {
+        Some(true) => {
+            request.given(step);
+            Ok(())
+        }
+        Some(false) => {
+            let reason =
+                "something else has come to this place, and the widget has not got the event";
+            Err(ActionError::Behind(reason.into()))
+        }
+        None => Err(failed(NOT_TAKEN)),
     }
 }
 
@@ -630,6 +694,10 @@ async fn give_pointer(
 ) -> Result<(), ActionError> {
     let shared = &target.shared;
     let steps = request.steps();
+    let moves = steps
+        .iter()
+        .filter(|step| matches!(step, InputStep::Move { .. }));
+    let is_drag = moves.count() > 1;
     let mut spot = None;
     for (index, step) in steps.iter().enumerate() {
         match *step {
@@ -647,15 +715,19 @@ async fn give_pointer(
                         until(|| shared.is_drawn(top)).await;
                     }
                 }
-                if !target.is_there() {
-                    return Err(failed("the widget is no longer in the NativeHost"));
-                }
+                target.check_window()?;
                 let to = target.spot(x, y).ok_or(ActionError::Hidden)?;
                 let is_dragging = held.button.is_some();
                 if is_dragging {
-                    target.check_window()?;
+                    // The place may be outside of it. An insensitive widget hears nothing.
+                    if !target.content.is_sensitive() {
+                        return Err(ActionError::Disabled);
+                    }
                 } else {
                     target.check_place(to)?;
+                    if let Some(InputStep::Down(_)) = steps.get(index + 1) {
+                        target.check_press(to, is_drag)?;
+                    }
                     held.hold(bits(request.with()));
                 }
                 spot = Some(to);
@@ -671,16 +743,10 @@ async fn give_pointer(
                         false => there.check_place(to).is_ok(),
                     },
                 );
-                check_arrived(&watch.arrived(shared).await, 1)?;
+                check_arrived(&watch.arrived(shared).await, request, *step)?;
             }
             InputStep::Down(button) => {
                 let spot = spot.ok_or(ActionError::NotReady)?;
-                let is_drag = matches!(steps.get(index + 1), Some(InputStep::Move { .. }));
-                if is_drag && target.drags_out(spot) {
-                    let reason = "a drag would begin to drag something out of the widget, for \
-                                  which GTK takes the real pointer";
-                    return Err(ActionError::NotPossible(reason.into()));
-                }
                 // Two actions are two clicks, and no double click.
                 let last = shared.host_input.pressed.get();
                 if let Some(last) = last.filter(|_| index == 1) {
@@ -694,6 +760,8 @@ async fn give_pointer(
                     }
                 }
                 target.check_place(spot)?;
+                // The widget may have changed when the pointer came.
+                target.check_press(spot, is_drag)?;
                 let button = match button {
                     PointerButton::Primary => Button::Left,
                     PointerButton::Secondary => Button::Right,
@@ -703,7 +771,7 @@ async fn give_pointer(
                 watch.expect(gdk::EventType::ButtonPress, time, move |_| {
                     there.check_place(spot).is_ok()
                 });
-                check_arrived(&watch.arrived(shared).await, 1)?;
+                check_arrived(&watch.arrived(shared).await, request, *step)?;
             }
             InputStep::Up(_) => {
                 if let Some(time) = held.release() {
@@ -728,7 +796,7 @@ async fn give_pointer(
                     watch.expect(gdk::EventType::Scroll, time, move |_| {
                         there.check_place(spot).is_ok()
                     });
-                    check_arrived(&watch.arrived(shared).await, 1)?;
+                    check_arrived(&watch.arrived(shared).await, request, *step)?;
                 }
             }
             InputStep::Key(_) => return Err(ActionError::Unsupported),
@@ -737,11 +805,19 @@ async fn give_pointer(
     Ok(())
 }
 
-/// Whether what has the focus is in the host and may get the next key, after `sent` of them.
-fn check_focus(target: &Target, request: &InputRequest, sent: usize) -> Result<(), ActionError> {
+/// Whether what has the focus is in the host and may get the next key. Nothing of a popover of
+/// the widget gets one, such as the command "Paste" of its context menu, but `is_closing` says
+/// that the key is the one that closes it.
+fn check_focus(
+    target: &Target,
+    request: &InputRequest,
+    is_closing: bool,
+) -> Result<(), ActionError> {
     target.check_window()?;
-    let focus = target.focus();
-    let focus = focus.ok_or_else(|| request.focus_is_elsewhere(sent))?;
+    let focus = target.focus().ok_or_else(|| request.focus_is_elsewhere())?;
+    if !is_closing {
+        target.check_popovers()?;
+    }
     if is_password(&focus) {
         let reason = "the focus is in a field for a password, which gets no keys from here";
         return Err(ActionError::NotPossible(reason.into()));
@@ -811,6 +887,14 @@ fn find_key(display: &gdk::Display, layout: u32, press: KeyPress) -> Result<Foun
     }
     if key.level & 2 != 0 {
         held |= modifier::LEVEL3;
+    }
+    // GTK looks for a shortcut in all layouts, and finds the one for copying on the key that has
+    // it in another than this.
+    let all = display.map_keycode(key.code).unwrap_or_default();
+    let is_for_clipboard =
+        |value: &gdk::Key| matches!(value.to_lower(), gdk::Key::c | gdk::Key::v | gdk::Key::x);
+    if press.with.ctrl && all.iter().any(|(_, value)| is_for_clipboard(value)) {
+        return Err(clipboard_refused());
     }
     let is_plain = press.with == Modifiers::default();
     Ok(Found {
@@ -888,7 +972,18 @@ async fn give_keys(
             }
         },
     };
-    check_focus(target, request, 0)?;
+    let is_closing = |step: &InputStep| {
+        let escape = KeyPress {
+            with: Modifiers::default(),
+            key: HostKey::Escape,
+        };
+        *step == InputStep::Key(escape)
+    };
+    check_focus(
+        target,
+        request,
+        request.steps().first().is_some_and(is_closing),
+    )?;
     // All of them first: nothing is typed of a text that cannot be typed.
     let mut keys = Vec::new();
     for step in request.steps() {
@@ -896,10 +991,15 @@ async fn give_keys(
             return Err(ActionError::Unsupported);
         };
         let found = find_key(&display, layout, *press)?;
-        keys.push((moves(&display, &found)?, found));
+        keys.push((step, moves(&display, &found)?, found));
     }
-    for (sent, (moves, found)) in keys.iter().enumerate() {
-        check_focus(target, request, sent)?;
+    for (step, moves, found) in &keys {
+        let is_closing = is_closing(step);
+        check_focus(target, request, is_closing)?;
+        if is_closing {
+            let open = popovers(&target.root);
+            open.iter().for_each(|popover| watch.look_at(popover));
+        }
         held.take_keyboard();
         let (real, locked, _) = held.real_modifiers();
         let time = match &*target.way {
@@ -928,17 +1028,34 @@ async fn give_keys(
                 // The release after a Tab is nobody's business, nor what comes after a key
                 // that is another one.
                 let focus = there.focus();
-                !is_other.get() && focus.is_some_and(|focus| !is_password(&focus))
+                !is_other.get()
+                    && focus.is_some_and(|focus| !is_password(&focus))
+                    && (is_closing || popovers(&there.root).is_empty())
             });
         }
         let arrived = watch.arrived(shared).await;
         if is_other.get() {
+            if arrived.contains(&true) {
+                request.begun();
+            }
             return Err(failed(
                 "the keyboard layout of GTK has something else on this key",
             ));
         }
-        if arrived.is_empty() {
-            return Err(failed(NOT_TAKEN));
+        // Those before it are the modifiers.
+        let main = moves.iter().position(|key| key.code == found.code);
+        match arrived.get(main.unwrap_or(0)) {
+            Some(true) => request.given(**step),
+            arrived_as => {
+                if arrived.contains(&true) {
+                    request.begun();
+                }
+                check_focus(target, request, is_closing)?;
+                return Err(match arrived_as {
+                    Some(_) => failed("the focus was elsewhere when the key came"),
+                    None => failed(NOT_TAKEN),
+                });
+            }
         }
     }
     Ok(())

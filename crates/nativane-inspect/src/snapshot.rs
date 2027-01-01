@@ -384,8 +384,8 @@ impl Snapshot {
                 paths.join(", ")
             ),
             data: Some(ErrorData {
-                reason: None,
                 paths,
+                ..ErrorData::default()
             }),
         }
     }

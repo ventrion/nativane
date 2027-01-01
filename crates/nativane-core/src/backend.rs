@@ -4,8 +4,8 @@ use std::ops::Range;
 use std::sync::Arc;
 
 use crate::{
-    Capability, CopyRequest, EventKind, ImageFileError, InputRequest, Insets, ListRows, NodeId,
-    PasteRequest, PropertyId, Rect, Size, TableRows, Value, WidgetKind,
+    Capability, CopyRequest, EventKind, Given, ImageFileError, InputRequest, Insets, ListRows,
+    NodeId, PasteRequest, PropertyId, Rect, Size, TableRows, Value, WidgetKind,
 };
 
 /// Mirrors the core's tree onto one platform's controls.
@@ -748,6 +748,15 @@ pub enum ActionError {
     /// Anything else. For the backend to return.
     #[error("{0}")]
     Failed(String),
+    /// The widget in a NativeHost has got a part of the input, and the rest was refused.
+    /// Whoever asks again should not ask for that part.
+    #[error("{given}: {error}")]
+    Partly {
+        /// How much it has got.
+        given: Given,
+        /// Why it has not got the rest.
+        error: Box<ActionError>,
+    },
 }
 
 /// A picture as a PNG file.
