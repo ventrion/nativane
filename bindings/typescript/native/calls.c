@@ -371,13 +371,17 @@ static void fail(const char *why)
 }
 
 /* An exception must not stay pending while the library goes on: it is told that
-   the callback has failed. */
+   the callback has failed. What the library calls are functions of the binding, which
+   throw nothing but an Error. Without one Node is about to end this thread, and runs no
+   JavaScript any more that could be told of something. */
 static void report(napi_env env)
 {
     napi_value exception, text;
     char message[1024] = "";
     size_t size = 0;
-    if (napi_get_and_clear_last_exception(env, &exception) != napi_ok)
+    bool is_error = false;
+    if (napi_get_and_clear_last_exception(env, &exception) != napi_ok
+            || napi_is_error(env, exception, &is_error) != napi_ok || !is_error)
         return;
     if (napi_coerce_to_string(env, exception, &text) != napi_ok
             || napi_get_value_string_utf8(env, text, message, sizeof message, &size) != napi_ok) {
@@ -459,8 +463,11 @@ static void release(void *user_data)
     environment *of = kept->of;
     running now;
     if (kept->released >= 0 && enter(kept, kept->released, &now)) {
-        /* It only takes note. */
-        compute(&now, 0, NULL);
+        /* It only takes note, and fails if Node is about to end a worker. */
+        napi_value global, result, exception;
+        if (napi_get_global(now.env, &global) == napi_ok
+                && napi_call_function(now.env, global, now.function, 0, NULL, &result) != napi_ok)
+            napi_get_and_clear_last_exception(now.env, &exception);
         leave(&now);
     }
     of->living--;

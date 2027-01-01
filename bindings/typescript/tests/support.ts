@@ -146,9 +146,21 @@ const gc = runInNewContext("gc") as () => void;
 /** Lets the garbage collector and its finalizers run until it is so. */
 export async function collected(isSo: () => boolean): Promise<void> {
   const end = performance.now() + 10_000;
-  while (!isSo() && performance.now() < end) {
+  do {
     gc();
+    // What a WeakRef was asked for stays until this, so not before the check.
     await setImmediate();
-  }
-  assert.ok(isSo());
+    await setImmediate();
+    if (isSo()) return;
+    await setImmediate();
+  } while (performance.now() < end);
+  assert.fail("it is not collected");
+}
+
+/** The same for a step of an application. */
+export function* untilCollected(isSo: () => boolean): Steps {
+  let result: { error?: unknown } | undefined;
+  collected(isSo).then(() => result = {}, (error) => result = { error });
+  while (result === undefined) yield;
+  if (result.error !== undefined) throw result.error;
 }

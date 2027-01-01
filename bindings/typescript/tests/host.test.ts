@@ -190,7 +190,7 @@ test("what is wrong with the clipboard goes to the handler for errors", async ()
   }, (error) => errors.push(error));
   const why = "nothing can be changed while a signal, a text of a row or an order is computed";
   assert.deepEqual(errors.map(({ method, reason }) => `${method}: ${reason}`), [
-    "Ui.copyText: takes a string, not number",
+    "Ui.copyText: takes a string, not a value of the type number",
     "Ui.copyText: takes a string without halves of surrogate pairs",
     "Ui.pasteText: takes a function, not a string",
     "Ui.pasteText: the function has thrown RangeError: bad text",
@@ -207,7 +207,12 @@ test("what goes wrong in a turn is told as well", async () => {
     ui.window();
     acts.testSetClipboard(app.handle, "", "no clipboard today");
     ui.copyText("secret");
-    ui.post(() => ui.post(() => ui.post(() => ui.quit())));
+    const end = performance.now() + 10_000;
+    const wait = (): void => {
+      if (errors.length > 0 || performance.now() > end) ui.quit();
+      else ui.post(wait);
+    };
+    wait();
   });
   // The status of a run that has failed.
   await runToEnd(app, -15);

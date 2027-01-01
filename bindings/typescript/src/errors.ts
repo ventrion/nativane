@@ -248,9 +248,19 @@ export function kindOf(value: unknown): string {
     case "symbol":
       return "a symbol";
     case "object":
-      return value === null ? "null" : "an object";
+      return value === null ? "null" : `an object${classOf(value as object)}`;
     default:
       return shown(value);
+  }
+}
+
+/** Its name comes from a program and not from a user. */
+function classOf(value: object): string {
+  try {
+    const name: unknown = value.constructor.name;
+    return typeof name === "string" && name !== "Object" ? ` of the class ${name}` : "";
+  } catch {
+    return "";
   }
 }
 

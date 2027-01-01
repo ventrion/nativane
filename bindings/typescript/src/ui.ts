@@ -92,7 +92,7 @@ export abstract class UiBase {
       checked = textOf(text);
     } catch (refused) {
       // No message says anything of the text, which may be a password.
-      const what = typeof text === "string" ? "" : `, not ${typeof text}`;
+      const what = typeof text === "string" ? "" : `, not a value of the type ${typeof text}`;
       this.app_.report(new Call(method).error(`takes ${(refused as Refused).message}${what}`));
       return;
     }
