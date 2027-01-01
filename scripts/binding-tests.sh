@@ -304,14 +304,18 @@ test_csharp() {
     export DOTNET_CLI_TELEMETRY_OPTOUT=1 DOTNET_NOLOGO=1
     dotnet build --artifacts-path "$build" -o "$tests" bindings/csharp/tests/Nativane.Tests
     # A program takes the libraries that are beside it, here that of an extension too.
+    # The canvas has the clock in the hand of the tests.
     build_extension_test
+    build_canvas_stand_in
     cp "$library" "$extension_test" "$tests"
+    cp "$canvas_stand_in" "$tests/$(basename "$canvas")"
     run 60 dotnet "$tests/Nativane.Tests.dll"
 
     # The same again, compiled ahead of time, which has to do without a warning. It needs Clang.
     dotnet publish --artifacts-path "$build" -p:PublishAot=true -o "$tests-aot" \
         bindings/csharp/tests/Nativane.Tests
     cp "$library" "$extension_test" "$tests-aot"
+    cp "$canvas_stand_in" "$tests-aot/$(basename "$canvas")"
     run 60 "$tests-aot/Nativane.Tests"
 
     # What must not compile has the errors that its lines say, and no others.
@@ -333,6 +337,32 @@ test_csharp() {
     done
     cp "$library" "$examples"
     examples "$examples" "${example_tests[@]}"
+    csharp_extensions "$build"
+}
+
+# csharp_extensions <build>: the descriptions that are only compiled, the browser view, which has no
+# program in C#, and the programs of the sample and of the canvas, the latter with a screen, as in
+# the other languages.
+csharp_extensions() {
+    local build=$1 programs=$out/extensions suffix='' program
+    [[ ! $is_windows ]] || suffix=.exe
+    for program in bindings/extension-shapes/*/csharp extensions/browser/csharp; do
+        dotnet build --artifacts-path "$build" "$program"
+    done
+    dotnet build --artifacts-path "$build" -o "$programs/sample" \
+        extensions/sample/csharp/examples/number
+    build_sample
+    cp "$library" "$sample" "$programs/sample"
+    sample_program "$programs/sample/number$suffix"
+
+    [[ $backend != headless ]] || return 0
+    for program in chart stars; do
+        dotnet build --artifacts-path "$build" -o "$programs/canvas" \
+            "extensions/canvas/csharp/examples/$program"
+    done
+    build_canvas
+    cp "$library" "$canvas" "$programs/canvas"
+    canvas_programs "$programs/canvas/chart$suffix" "$programs/canvas/stars$suffix"
 }
 
 test_cpp() {

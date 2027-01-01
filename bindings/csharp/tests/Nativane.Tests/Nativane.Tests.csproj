@@ -15,5 +15,8 @@
     <ProjectReference Include="../../src/Nativane/Nativane.csproj" />
     <!-- An extension, whose library is in that directory too. -->
     <ProjectReference Include="../../../extension-test/csharp/Nativane.ExtensionTest.csproj" />
+    <!-- The pen of the canvas, with a library in whose hand clock and size are. -->
+    <ProjectReference Include="../../../../extensions/canvas/csharp/Nativane.Canvas.csproj" />
+    <Compile Include="../../../../extensions/canvas/tests/PenTests.cs" />
   </ItemGroup>
 </Project>

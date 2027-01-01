@@ -5,6 +5,7 @@ name = "nativane-browser"
 doc = "A page of the web, or HTML of the application, shown by the engine of the platform. Experimental: its functions may change. The library shows a page only once your application knows its address, and we test that hard. Do not rest a decision that matters on it alone, such as whether somebody may enter a password: a page of others is a page of others."
 version = { major = 0, minor = 1 }
 go = "github.com/ventrion/nativane/extensions/browser/go"
+csharp = "Nativane.Browser"
 
 [[property]]
 name = "address"
