@@ -49,8 +49,12 @@ enum End {
     Unnamed,
     Detached,
     Destroyed,
-    /// It is moved into no window with a group around it, which goes.
+    /// With a group around it.
     DestroyedAround,
+    /// With the ScrollView that it is in.
+    DestroyedView,
+    /// With the page of Tabs that it is on.
+    DestroyedPage,
 }
 
 #[test]
@@ -60,6 +64,8 @@ fn a_control_outlives_the_group_that_it_has_left() {
         End::Detached,
         End::Destroyed,
         End::DestroyedAround,
+        End::DestroyedView,
+        End::DestroyedPage,
     ];
     let ui = Ui::new();
     let field = ui.node(WidgetKind::TextInput, &[]);
@@ -80,10 +86,18 @@ fn a_control_outlives_the_group_that_it_has_left() {
         .flat_map(|end| (0..12).map(move |n| (end, n)))
     {
         let inner = group(&ui, WidgetKind::Column, "Inner", &[field, host]);
-        let around = group(&ui, WidgetKind::Row, "Around", &[inner]);
+        let around = match end {
+            End::DestroyedView => group(&ui, WidgetKind::ScrollView, "", &[inner]),
+            End::DestroyedPage => {
+                let page = ui.text(WidgetKind::Tab, "Page");
+                handled(ui.app.append(page, inner));
+                group(&ui, WidgetKind::Tabs, "", &[page])
+            }
+            _ => group(&ui, WidgetKind::Row, "Around", &[inner]),
+        };
         handled(ui.app.append(column, around));
         ui.settle();
-        assert_eq!(group_windows(top).len(), 2);
+        assert!(!group_windows(top).is_empty());
         assert_ne!(parent(handles[0]), top);
 
         for node in [host, field] {
@@ -93,7 +107,9 @@ fn a_control_outlives_the_group_that_it_has_left() {
             End::Unnamed => ui.set(inner, PropertyId::AccessibleLabel, ""),
             End::Detached => handled(ui.app.detach(inner)),
             End::Destroyed => ui.app.destroy(inner).unwrap(),
-            End::DestroyedAround => ui.app.destroy(around).unwrap(),
+            End::DestroyedAround | End::DestroyedView | End::DestroyedPage => {
+                ui.app.destroy(around).unwrap();
+            }
         }
         ui.settle();
         assert!(is_alive(handles[0]), "{end:?}");
@@ -108,7 +124,7 @@ fn a_control_outlives_the_group_that_it_has_left() {
             (content(hosted), parent(hosted)),
             ("hosted".into(), handles[1])
         );
-        if !matches!(end, End::DestroyedAround) {
+        if matches!(end, End::Unnamed | End::Detached | End::Destroyed) {
             ui.app.destroy(around).unwrap();
         }
         if matches!(end, End::Detached) {
@@ -235,18 +251,33 @@ fn a_group_without_controls_hides_nothing() {
     assert_eq!(heard(&ui, window), "All(Empty A wide button)");
 }
 
+/// The part of two pictures of the same size that is not the same: left, top, right, bottom.
+fn differing(one: &[Vec<[u8; 3]>], other: &[Vec<[u8; 3]>]) -> Option<[usize; 4]> {
+    let mut found: Option<[usize; 4]> = None;
+    for (y, (one, other)) in one.iter().zip(other).enumerate() {
+        for x in (0..one.len()).filter(|x| one[*x] != other[*x]) {
+            let [left, top, right, bottom] = found.unwrap_or([x, y, x, y]);
+            found = Some([left.min(x), top.min(y), right.max(x), bottom.max(y)]);
+        }
+    }
+    found
+}
+
 #[test]
 fn a_minimized_window_shows_its_groups_as_before() {
     let ui = Ui::new();
-    let (window, _) = crowded(&ui);
+    let (window, nodes) = crowded(&ui);
     ui.settle();
     move_the_pointer_away();
-    let (_, before) = seen(&ui, window, &[]);
-    heard(&ui, window);
+    let (_, on_screen) = seen(&ui, window, &[]);
     // SAFETY: takes a handle.
     let _ = unsafe { wm::ShowWindow(ui.handle(window), wm::SW_MINIMIZE) };
-    let (_, after) = seen(&ui, window, &[]);
-    assert!(after == before, "it looks different");
+    let (_, before) = seen(&ui, window, &[]);
+    assert_eq!(differing(&before, &on_screen), None);
+    heard(&ui, window);
+    assert_eq!(group_windows(ui.handle(window)).len(), 2);
+    let (places, after) = seen(&ui, window, &nodes);
+    assert_eq!(differing(&after, &before), None, "{places:#?}");
 }
 
 #[test]
