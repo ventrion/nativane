@@ -13,6 +13,8 @@ mod drawing;
 mod embedded;
 mod files;
 mod focus;
+#[cfg(feature = "host-input")]
+mod host_input;
 mod image;
 mod input;
 mod layout;

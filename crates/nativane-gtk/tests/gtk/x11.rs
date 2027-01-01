@@ -379,7 +379,12 @@ impl User {
     }
 
     /// Moves the pointer to a place in a widget, from its top left corner.
-    fn point_at(&self, window: &gtk4::Window, widget: &impl IsA<gtk4::Widget>, (x, y): (f32, f32)) {
+    pub fn point_at(
+        &self,
+        window: &gtk4::Window,
+        widget: &impl IsA<gtk4::Widget>,
+        (x, y): (f32, f32),
+    ) {
         let bounds = widget.compute_bounds(window).unwrap();
         let (dx, dy) = window.surface_transform();
         let [left, top] = self.origin(window);
@@ -511,6 +516,22 @@ impl User {
             self.send(KEY_RELEASE, code, 0, 0);
         }
         self.held.borrow_mut().retain(|held| *held != code);
+    }
+
+    /// Presses the left button, or lets go of it, where the pointer is.
+    pub fn button(&self, is_down: bool) {
+        let event = if is_down {
+            BUTTON_PRESS
+        } else {
+            BUTTON_RELEASE
+        };
+        self.send(event, 1, 0, 0);
+    }
+
+    /// Where the pointer is on the screen, and which buttons and modifiers are down.
+    pub fn pointer(&self) -> (i16, i16, u16) {
+        let pointer = self.x.query_pointer(self.root).unwrap().reply().unwrap();
+        (pointer.root_x, pointer.root_y, pointer.mask.into())
     }
 
     /// Turns the wheel down by one step, where the pointer is.
