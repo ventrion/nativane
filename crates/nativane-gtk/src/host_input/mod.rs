@@ -509,6 +509,10 @@ fn bits(with: Modifiers) -> u32 {
         .fold(0, |all, (_, bit)| all | bit)
 }
 
+/// More than GTK takes until its clock for a double click has run down, which begins when it
+/// has the click.
+const AFTER_A_CLICK: Duration = Duration::from_millis(50);
+
 /// Gives the widget all steps, one after the other.
 async fn give(
     shared: &Rc<Shared>,
@@ -683,6 +687,7 @@ async fn give_pointer(
                     let settings = gtk4::Settings::for_display(&held.display);
                     let time = settings.gtk_double_click_time();
                     let time = Duration::from_millis(u64::try_from(time).unwrap_or(0));
+                    let time = time + AFTER_A_CLICK;
                     let left = time.saturating_sub(last.elapsed());
                     if !left.is_zero() {
                         glib::timeout_future(left).await;
@@ -728,6 +733,18 @@ async fn give_pointer(
             }
             InputStep::Key(_) => return Err(ActionError::Unsupported),
         }
+    }
+    Ok(())
+}
+
+/// Whether what has the focus is in the host and may get the next key, after `sent` of them.
+fn check_focus(target: &Target, request: &InputRequest, sent: usize) -> Result<(), ActionError> {
+    target.check_window()?;
+    let focus = target.focus();
+    let focus = focus.ok_or_else(|| request.focus_is_elsewhere(sent))?;
+    if is_password(&focus) {
+        let reason = "the focus is in a field for a password, which gets no keys from here";
+        return Err(ActionError::NotPossible(reason.into()));
     }
     Ok(())
 }
@@ -871,6 +888,7 @@ async fn give_keys(
             }
         },
     };
+    check_focus(target, request, 0)?;
     // All of them first: nothing is typed of a text that cannot be typed.
     let mut keys = Vec::new();
     for step in request.steps() {
@@ -881,14 +899,7 @@ async fn give_keys(
         keys.push((moves(&display, &found)?, found));
     }
     for (sent, (moves, found)) in keys.iter().enumerate() {
-        target.check_window()?;
-        let focus = target
-            .focus()
-            .ok_or_else(|| request.focus_is_elsewhere(sent))?;
-        if is_password(&focus) {
-            let reason = "the focus is in a field for a password, which gets no keys from here";
-            return Err(ActionError::NotPossible(reason.into()));
-        }
+        check_focus(target, request, sent)?;
         held.take_keyboard();
         let (real, locked, _) = held.real_modifiers();
         let time = match &*target.way {

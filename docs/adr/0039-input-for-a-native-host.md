@@ -24,5 +24,6 @@ An agent that writes a control of its own could only test what the application s
 
 - A control can still tell this from a user on Wayland: the number of the input is none of the compositor's, so it refuses a popup that takes the input, and the clipboard.
 - After a layout GTK asks the X server where the pointer is. If the real one is over the window, a `hover` ends there.
+- GTK gives a click to what it saw under the pointer last. So a person who clicks in the window after an agent has used it, without the least movement before, clicks where the pointer of the agent was. The first movement of the mouse puts that right.
 - Left out are touch, pen, the middle button, popups of the widget, and characters that need an input method.
 - Windows, macOS and the guide follow. Until then their backends answer that they cannot yet, and a page always says what to do instead.

@@ -243,7 +243,9 @@ fn a_widget_hears_the_same_as_from_a_user() {
             user.chord(&[SHIFT], gdk::ffi::GDK_KEY_End as u32);
             user.press(u32::from('a'));
             user.press(u32::from('A'));
-            last("key up Some(\"Shift_L\")");
+            // Of Right 2, and with Shift 4 each; of a 2.
+            let log = Rc::clone(&form.log);
+            wait_until("the keys", move || log.borrow().len() == 12);
         });
         // The second press counts as a second click while GTK remembers the first.
         let without_count = |log: Vec<String>| -> Vec<String> {
@@ -325,7 +327,8 @@ fn the_pointer_of_the_person_stays_and_a_held_button_refuses_everything() {
         form.take_log();
         form.ui.take_events();
         // Not in the window, whose Button would have it.
-        user.go_elsewhere();
+        let window = form.ui.gtk_window(form.window);
+        user.point_at(&window, &form.area, (900.0, 700.0));
         user.button(true);
         let refused = [
             press(1.0, 1.0),
@@ -416,7 +419,7 @@ fn a_password_field_gets_no_keys() {
         ] {
             nativane_gtk::attach(&form.ui.app, form.host, &widget).unwrap();
             form.ui.settle();
-            form.input(&press(5.0, 30.0)).unwrap();
+            form.input(&press(60.0, 30.0)).unwrap();
             let result = form.input(&typed);
             if is_refused {
                 assert!(
