@@ -203,7 +203,7 @@ jobs:
             echo "TRIAL $name ($*): $failed of $count failed"
           }
           build here.exe
-          git fetch -q --depth 1 origin extensions
+          git fetch -q --depth 1 origin 25ce7325b69777bb883ffe0e39cddc8e680f0d6f
           rm -rf crates/nativane-win32/src crates/nativane-win32/tests
           git checkout FETCH_HEAD -- crates/nativane-win32
           build base.exe
