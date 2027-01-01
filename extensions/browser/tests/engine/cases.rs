@@ -379,7 +379,10 @@ fn no_page_stays_when_another_is_given() {
         for comes in [false, true] {
             let before = server.asked("/alive").len();
             all.browser.set_address(&server.at("/evil")).unwrap();
-            all.hears("title Stays");
+            // One that goes on without end may be elsewhere before its title is told.
+            wait_until(all.but_for(&"the page that does it"), || {
+                all.has_told("title Stays") || all.all_of("address").len() > 3
+            });
             if name == "asks to stay" {
                 // Without this no page may ask.
                 all.click();

@@ -179,10 +179,12 @@ fn a_page_is_shown_only_once_its_address_was_told() {
                     if let Some(address) = event {
                         believes = address;
                         // A signal that nobody changes, which is compared after the last.
-                        if undoes && events.borrow().is_empty() && believes != PAGES[0] {
-                            if library.set_address(PAGES[0]).unwrap() == Given::Taken {
-                                believes = PAGES[0].into();
-                            }
+                        if undoes
+                            && events.borrow().is_empty()
+                            && believes != PAGES[0]
+                            && library.set_address(PAGES[0]).unwrap() == Given::Taken
+                        {
+                            believes = PAGES[0].into();
                         }
                         library.address_heard().unwrap();
                         "handles"
