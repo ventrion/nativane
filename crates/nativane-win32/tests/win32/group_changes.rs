@@ -8,7 +8,7 @@ use nativane_win32::windows::Win32::Foundation::{HWND, LPARAM, LRESULT, POINT, R
 use nativane_win32::windows::Win32::UI::Controls::{EM_CANUNDO, TBM_GETTHUMBRECT};
 use nativane_win32::windows::Win32::UI::Input::KeyboardAndMouse::{
     GetCapture, GetFocus, SetFocus, VIRTUAL_KEY, VK_DOWN, VK_ESCAPE, VK_LEFT, VK_RETURN, VK_RIGHT,
-    VK_UP,
+    VK_TAB, VK_UP,
 };
 use nativane_win32::windows::Win32::UI::Shell::{DefSubclassProc, SetWindowSubclass};
 use nativane_win32::windows::Win32::UI::WindowsAndMessaging as wm;
@@ -19,6 +19,8 @@ use super::groups::{
     parent, seen,
 };
 use crate::common::layout::rescale;
+use crate::common::menu::{Scene, titled};
+use crate::common::resize::until;
 use crate::common::select::{is_open, open, select as select_of};
 use crate::support::{Ui, content, handled, insert, outer, post, selection, send};
 use crate::user::{bring_to_front, drag, move_the_pointer_away};
@@ -128,8 +130,11 @@ fn a_group_gives_back_the_place_of_what_has_left_it() {
         for node in [one, two, plain] {
             ui.set(node, PropertyId::Shrink, 0.0);
         }
-        ui.length(small, PropertyId::Width, 100.0);
-        ui.length(small, PropertyId::Height, 12.0);
+        for container in [plain, small] {
+            // So no frame changes with what leaves it.
+            ui.length(container, PropertyId::Width, 60.0);
+            ui.length(container, PropertyId::Height, 12.0);
+        }
         let (window, column) = ui.window(&[small, beside]);
         ui.set(column, PropertyId::Align, Align::Stretch);
         ui.length(window, PropertyId::Width, 300.0);
@@ -345,6 +350,30 @@ fn a_screen_reader_that_comes_during_a_drag_does_not_end_it() {
 }
 
 #[test]
+fn a_screen_reader_that_comes_while_a_menu_is_open_leaves_it_open() {
+    let scene = Scene::new();
+    let item = scene.item(scene.file, &[titled("Open")]);
+    scene
+        .ui
+        .set(scene.column, PropertyId::AccessibleLabel, "Group");
+    scene.show();
+    scene.focus_input();
+    let window = scene.handle().0 as isize;
+    scene.in_menu(move |user| {
+        user.press_for(VK_DOWN, || user.open() == 1);
+        until(|| user.bar.menu(0).is_marked(0));
+        // The answer is for a screen reader alone.
+        let what = wm::OBJID_CLIENT.0 as isize;
+        send(HWND(window as *mut _), wm::WM_GETOBJECT, 0, what);
+        assert_eq!(user.open(), 1);
+        user.press_for(VK_RETURN, || user.is_over());
+    });
+    assert_eq!(scene.chosen(1), [item]);
+    wait_for_groups(&scene.ui, scene.window);
+    assert!(scene.ui.is_focused(scene.input));
+}
+
+#[test]
 fn a_screen_reader_that_comes_to_an_open_select_leaves_it_open() {
     let ui = Ui::new();
     let choice = select_of(&ui, &["Small", "Large"], "Small");
@@ -438,7 +467,9 @@ fn type_key(ui: &Ui, message: u32, key: u16) {
 
 /// What each key does in each control: where the focus is then, and what has happened.
 fn what_keys_do(ui: &Ui, controls: &[(&str, HWND)]) -> Vec<String> {
-    let keys = [VK_RIGHT, VK_DOWN, VK_LEFT, VK_UP, VK_RETURN, VK_ESCAPE];
+    let keys = [
+        VK_TAB, VK_RIGHT, VK_DOWN, VK_LEFT, VK_UP, VK_RETURN, VK_ESCAPE,
+    ];
     let keys = keys.map(|VIRTUAL_KEY(key)| (wm::WM_KEYDOWN, key));
     let letters = b"mh".map(|letter| (wm::WM_SYSCHAR, letter.into()));
     let mut found = Vec::new();
