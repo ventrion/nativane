@@ -1,7 +1,7 @@
 // The pictures of the web backend, with two pixels for a point, in headless
 // Chromium. Started by scripts/site-pictures.sh, which builds the pages:
 //
-//   node web.js <catalogue.json> <directory of the pictures>
+//   node web.cjs <catalogue.json> <directory of the pictures>
 //
 // It needs NATIVANE_WEB_PKG and NATIVANE_WEB_TESTS of scripts/web/serve.js.
 const fs = require('node:fs');

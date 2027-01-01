@@ -82,7 +82,7 @@ take_web() {
     cargo run --quiet --locked -p nativane-gallery -- catalogue > "$out/web-build/catalogue.json"
     NODE_PATH=$root/scripts/web/node_modules NATIVANE_WEB_PKG=$out/web-build/pkg \
         NATIVANE_WEB_TESTS=$out/web-build/site \
-        node site/gallery/web.js "$out/web-build/catalogue.json" "$out"
+        node site/gallery/web.cjs "$out/web-build/catalogue.json" "$out"
 }
 
 mkdir -p "$logs"
