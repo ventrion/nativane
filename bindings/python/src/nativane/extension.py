@@ -102,6 +102,10 @@ class Library:
         ``version`` what the binding needs."""
         add_binding(module)
         self.name = name
+        #: What to install if the system lacks a library that this one needs, by a part of
+        #: the name of that library as the loader of the system says it. The package of an
+        #: extension fills it.
+        self.missing: dict[str, str] = {}
         self._module = module
         self._version = version
         self._loaded: ctypes.CDLL | None = None
@@ -129,10 +133,15 @@ class Library:
             version_of = getattr(loaded, f"{self.name}_version")
         except (OSError, AttributeError) as error:
             variable = f"{self.name.upper()}_LIBRARY"
-            raise _Failed(
+            message = (
                 f"the library {self.name} cannot be loaded: {error}. The variable "
                 f"{variable} can name the file"
-            ) from None
+            )
+            for file, advice in self.missing.items():
+                if file in str(error):
+                    message = f"{message}. {advice}"
+                    break
+            raise _Failed(message) from None
         version_of.restype, version_of.argtypes = ctypes.c_uint32, []
         version: int = version_of()
         major, minor = version >> 16, version & 0xFFFF

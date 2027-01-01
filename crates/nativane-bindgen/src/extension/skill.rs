@@ -74,6 +74,9 @@ pub(super) fn generate(extension: &Extension) -> String {
         );
     }
     out.push('\n');
+    if let Some(more) = &extension.more {
+        let _ = writeln!(out, "\n{more}");
+    }
     // How one is made by hand is in `making.md`, with an example.
     if let Some(kind) = extension.kinds.iter().find(|k| !k.is_internal(NEW)) {
         chains(&mut out, extension, kind);
