@@ -14,7 +14,9 @@ const catalogue = JSON.parse(fs.readFileSync(catalogueFile, 'utf8'));
 const revision = process.env.GALLERY_REVISION || 'unknown';
 
 // The page decides the size of a window: that of the desktops, about.
-const sizes = { contacts: [720, 420], tasks: [360, 300], counter: [280, 130] };
+const sizes = { contacts: [720, 420], tasks: [360, 300], counter: [280, 130], chart: [300, 232] };
+// Chosen shots only, if any are named.
+const only = (process.env.GALLERY_ONLY || '').split(' ').filter(Boolean);
 
 async function ask(page, method, params) {
   const answer = await page.evaluate(
@@ -44,7 +46,7 @@ async function fill(page, example) {
       await action(page, 'add', 'click');
     }
     await action(page, 'done-1', 'toggle');
-  } else {
+  } else if (example === 'counter') {
     for (let i = 0; i < 3; i++) await action(page, 'increment', 'click');
   }
 }
@@ -106,6 +108,7 @@ async function main() {
   const failed = [];
   for (const scheme of ['light', 'dark']) {
     for (const shot of catalogue) {
+      if (only.length && !only.includes(shot.id)) continue;
       if (shot.missing.web) {
         if (scheme === 'light') {
           missing.push({ kind: shot.kind, state: shot.state, platform: 'web', reason: shot.missing.web });

@@ -6,6 +6,7 @@
 //! nativane-gallery showcase <gtk|win32|appkit> <directory>   those of site/showcase
 //! nativane-gallery catalogue                             the list, for web.js
 //! nativane-gallery merge <directory>                     one gallery.json of all platforms
+//! nativane-gallery update <new directory> <directory>    puts new pictures among the others
 //! ```
 
 #[cfg(not(target_arch = "wasm32"))]
