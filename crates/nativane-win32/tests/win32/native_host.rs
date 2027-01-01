@@ -52,7 +52,7 @@ fn host(ui: &Ui) -> NodeId {
 
 fn parent(window: HWND) -> HWND {
     // SAFETY: takes a handle.
-    unsafe { wm::GetAncestor(window, wm::GA_PARENT) }
+    crate::support::past_groups(unsafe { wm::GetAncestor(window, wm::GA_PARENT) })
 }
 
 fn is_alive(window: HWND) -> bool {

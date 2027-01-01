@@ -62,7 +62,7 @@ fn wheel(window: HWND, message: u32, amount: i16, keys: usize) {
 
 fn parent(window: HWND) -> HWND {
     // SAFETY: takes a handle.
-    unsafe { wm::GetAncestor(window, wm::GA_PARENT) }
+    crate::support::past_groups(unsafe { wm::GetAncestor(window, wm::GA_PARENT) })
 }
 
 fn focus() -> HWND {
@@ -86,7 +86,7 @@ fn under(window: HWND, x: i32, y: i32) -> HWND {
         y: place.bottom - side - height + y,
     };
     // SAFETY: takes a point.
-    unsafe { wm::WindowFromPoint(point) }
+    crate::support::past_groups(unsafe { wm::WindowFromPoint(point) })
 }
 
 #[test]

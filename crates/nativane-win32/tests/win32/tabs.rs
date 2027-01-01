@@ -436,7 +436,7 @@ fn nothing_sticks_out_of_a_page_that_is_too_small() {
         y: tabs.bottom - 5,
     };
     // SAFETY: takes a point.
-    let under = unsafe { wm::WindowFromPoint(beside) };
+    let under = crate::support::past_groups(unsafe { wm::WindowFromPoint(beside) });
     assert_eq!(under, ui.handle(scene.window));
     // The page is where the control has its hole.
     let page = outer(ui.handle(scene.pages[0].tab));

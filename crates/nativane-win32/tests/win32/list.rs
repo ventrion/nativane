@@ -49,7 +49,7 @@ fn drop_thumb(ui: &Ui, list: NodeId, way: wm::SCROLLBAR_COMMAND) {
 
 fn parent(window: HWND) -> HWND {
     // SAFETY: takes a handle.
-    unsafe { wm::GetAncestor(window, wm::GA_PARENT) }
+    crate::support::past_groups(unsafe { wm::GetAncestor(window, wm::GA_PARENT) })
 }
 
 fn is_visible(window: HWND) -> bool {
