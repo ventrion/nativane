@@ -16,9 +16,8 @@ use nativane_win32::windows::Win32::UI::Accessibility::{
     AccessibleChildren, AccessibleObjectFromWindow, CUIAutomation8, IAccessible, IUIAutomation,
     IUIAutomationElement, IUIAutomationElement6, IUIAutomationFocusChangedEventHandler,
     IUIAutomationFocusChangedEventHandler_Impl, ROLE_SYSTEM_GROUPING, ROLE_SYSTEM_WINDOW,
-    TreeScope_Children, UIA_E_ELEMENTNOTAVAILABLE, UIA_GroupControlTypeId,
-    UIA_MenuBarControlTypeId, UIA_ScrollBarControlTypeId, UIA_TitleBarControlTypeId,
-    WindowFromAccessibleObject,
+    TreeScope_Children, UIA_GroupControlTypeId, UIA_MenuBarControlTypeId,
+    UIA_ScrollBarControlTypeId, UIA_TitleBarControlTypeId, WindowFromAccessibleObject,
 };
 use nativane_win32::windows::Win32::UI::Controls::EM_CANUNDO;
 use nativane_win32::windows::Win32::UI::Input::KeyboardAndMouse::{VK_SHIFT, VK_TAB};
@@ -358,11 +357,11 @@ fn assert_gone(ui: &Ui, element: &IUIAutomationElement, object: &IAccessible) {
     ui.settle();
     let found = errors(element, object);
     assert_eq!(found, errors(&by_automation, &by_msaa));
-    let gone = Some(HRESULT(UIA_E_ELEMENTNOTAVAILABLE as i32));
-    assert!(
-        found.contains(&gone) && found[4..].iter().any(Option::is_some),
-        "{found:?}"
-    );
+    // UI Automation has nothing left to say, and MSAA refuses.
+    // SAFETY: a call of an interface that is there.
+    assert!(unsafe { element.CurrentName() }.is_err() || name(element).is_empty());
+    let [.., name, _, _, around] = found;
+    assert!(name.is_some() && around.is_some(), "{found:?}");
 }
 
 #[test]
@@ -507,6 +506,7 @@ fn a_group_is_where_its_container_is_and_changes_nothing_that_is_seen() {
     ui.set(off, PropertyId::Enabled, false);
     let label = ui.text(WidgetKind::Label, "Some words");
     let field = ui.node(WidgetKind::TextInput, &[(PropertyId::Value, "text".into())]);
+    ui.set(field, PropertyId::AccessibleLabel, "Field");
     let check = ui.text(WidgetKind::Checkbox, "Check");
     let toggle = ui.text(WidgetKind::Toggle, "Toggle");
     let slider = ui.node(WidgetKind::Slider, &[]);
@@ -570,7 +570,7 @@ fn a_group_is_where_its_container_is_and_changes_nothing_that_is_seen() {
         // SAFETY: as above.
         unsafe { automation().ElementFromPoint(place) }.unwrap()
     };
-    for (node, text) in [(one, "one"), (check, "Check"), (field, "")] {
+    for (node, text) in [(one, "one"), (check, "Check"), (field, "Field")] {
         let found = at(middle(outer(ui.handle(node))));
         // SAFETY: as above.
         let window = unsafe { found.CurrentNativeWindowHandle() }.unwrap();

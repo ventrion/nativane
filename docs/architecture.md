@@ -105,6 +105,14 @@ A Label is a text to read. Two of its properties say what it is for ([ADR 0037](
   - **It follows no signal,** as a node is no value that a signal could hold.
   - **A click on the Label** does what the platform does by itself, also when the control has an `accessible_label`: nothing with GTK4, on Windows and on macOS. In a browser it goes to a TextInput, TextArea, Select or Slider, and switches a Checkbox or Toggle, as `label for` does on every page. It does not press a Button there.
 
+**Groups.** A Column, a Row or a Grid with a name, from its `accessible_label` or from a Label, is a group for screen readers, and so is one with only an `accessible_description` ([ADR 0041](adr/0041-groups-for-screen-readers.md)). They say the name when they come into it.
+
+- **What is in the container is in the group,** in the order of the children, also other groups, the content of a NativeHost, and a ScrollView, Tabs or a List with what is in them.
+- **Without both nobody hears of a container.** What is in it is then in the next group around it, or in the window.
+- **The group follows the node:** its name and description may come, change and go at any time, a hidden container is not there, and a disabled one says that it is, also where something around it is disabled.
+- **The controls in it lose nothing by it,** neither the focus nor what the user has typed, and everything looks the same.
+- **On Windows** the group is a window of the class `Nativane.Group` around its controls. It is there only once somebody has asked the application what its windows are, as a screen reader does. Code that looks at the parent of a window of its own in a NativeHost still finds the host there, and the host may be in such a window.
+
 A TextArea is a text field with several lines, which scrolls by itself ([ADR 0027](adr/0027-text-with-several-lines.md)). What section 3 says of a TextInput in the rules 3 to 5 holds for it as well.
 
 - **Line breaks.** `value` has `\n` alone between its lines. The core turns CR LF and CR into it, whoever writes them: the application, a paste, an input method or an action. A backend whose control wants others makes them itself.
