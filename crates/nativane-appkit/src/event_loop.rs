@@ -180,7 +180,7 @@ pub(crate) fn step(
     let turns = TURNS_RUN.get();
     let end = timeout.and_then(|timeout| Instant::now().checked_add(timeout));
     // Without it the loop would sleep on.
-    let _alarm = timeout.map(Alarm::after);
+    let _alarm = timeout.map(|timeout| Alarm::after(main, timeout));
     let is_time = || end.is_some_and(|end| Instant::now() >= end);
     let is_enough = || TURNS_RUN.get() != turns || is_time();
     go_round(main, app, is_owed, &is_over, Some(&is_enough));
@@ -227,8 +227,12 @@ fn go_round(
         }
         // A handler may run a loop in the same mode, which would take the event that ends
         // this one. It is looked at again after the turn.
-        if !look() && (is_in_turn() || !is_enough() || !sys::is_outermost()) {
-            return;
+        if !look() {
+            // Something may run a loop in the mode of `NSApplication` while a menu is open.
+            let is_outermost = sys::is_outermost() && menu_above().is_none();
+            if is_in_turn() || !is_enough() || !is_outermost {
+                return;
+            }
         }
         let is_running = platform.isRunning();
         if is_running {
@@ -250,7 +254,7 @@ fn go_round(
         if !is_running {
             sys::post_nothing(&platform);
         }
-        *on_its_way = Some(Alarm::after(AGAIN));
+        *on_its_way = Some(Alarm::after(main, AGAIN));
     };
     let panic = autoreleasepool(|_| {
         let panic = Observer::during(main, LAST, &stop, || {
@@ -290,18 +294,22 @@ fn go_round(
 /// it. That one would go on until the user closes the menu, and take the event with
 /// which the outer one stops. So it is closed, and the call has to come again.
 fn end_loop(platform: &NSApplication) {
-    let above = sys::open_menu().filter(|open| {
+    match menu_above() {
+        Some(menu) => menu.cancelTrackingWithoutAnimation(),
+        None => sys::stop(platform),
+    }
+}
+
+/// The menu that is open and whose loop runs in that of the innermost [`run`].
+fn menu_above() -> Option<Retained<NSMenu>> {
+    sys::open_menu().filter(|open| {
         MENU_BELOW.with(|below| {
             let below = below.borrow();
             !below
                 .as_deref()
                 .is_some_and(|below| std::ptr::eq(below, &**open))
         })
-    });
-    match above {
-        Some(menu) => menu.cancelTrackingWithoutAnimation(),
-        None => sys::stop(platform),
-    }
+    })
 }
 
 /// A turn that is under way, also if a panic ends it.

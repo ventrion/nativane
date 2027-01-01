@@ -35,6 +35,7 @@ crate::tests![
     who_stops_the_loop_closes_the_windows,
     who_stops_the_loop_in_a_handler_closes_the_windows,
     a_step_ends_in_time_after_a_loop_in_a_handler,
+    a_step_ends_in_time_after_a_loop_in_a_timer,
     no_event_is_left_when_the_loop_has_ended,
     what_holds_only_for_a_moment_does_not_end_the_application,
     a_panic_in_a_handler_leaves_run,
@@ -357,6 +358,22 @@ fn who_stops_the_loop_in_a_handler_closes_the_windows() {
     assert_eq!(closed.get(), 1);
 }
 
+/// Takes what comes for a while, as a program does that waits for something.
+fn take_events_for(time: Duration) {
+    let end = Instant::now() + time;
+    while Instant::now() < end {
+        let until = NSDate::dateWithTimeIntervalSinceNow(0.01);
+        let event = platform().nextEventMatchingMask_untilDate_inMode_dequeue(
+            NSEventMask::Any,
+            Some(&until),
+            // SAFETY: a constant of the system.
+            unsafe { NSDefaultRunLoopMode },
+            true,
+        );
+        event.iter().for_each(|event| platform().sendEvent(event));
+    }
+}
+
 /// Such a loop takes the events, also one that would end the step. So it is not ended then.
 fn a_step_ends_in_time_after_a_loop_in_a_handler() {
     let ui = Ui::new();
@@ -365,18 +382,7 @@ fn a_step_ends_in_time_after_a_loop_in_a_handler() {
     let has_run = Arc::new(AtomicBool::new(false));
     let ends = Arc::clone(&has_run);
     let run_a_loop = move |_: &_| {
-        let end = Instant::now() + Duration::from_millis(100);
-        while Instant::now() < end {
-            let until = NSDate::dateWithTimeIntervalSinceNow(0.01);
-            let event = platform().nextEventMatchingMask_untilDate_inMode_dequeue(
-                NSEventMask::Any,
-                Some(&until),
-                // SAFETY: a constant of the system.
-                unsafe { NSDefaultRunLoopMode },
-                true,
-            );
-            event.iter().for_each(|event| platform().sendEvent(event));
-        }
+        take_events_for(Duration::from_millis(100));
         ends.store(true, Ordering::SeqCst);
     };
     ui.app.poster().post(run_a_loop).unwrap();
@@ -398,6 +404,38 @@ fn a_step_ends_in_time_after_a_loop_in_a_handler() {
     }
     timer.invalidate();
     assert!(!late.get(), "a step has slept on");
+}
+
+/// The step does not know of one in a timer of the program, which takes the event that ends
+/// it. So it sends another.
+fn a_step_ends_in_time_after_a_loop_in_a_timer() {
+    // Without a window, as AppKit sends some events to a new one, which would end it too.
+    let ui = Ui::new();
+    ui.settle();
+    for _ in 0..3 {
+        let (has_run, late) = (Rc::new(Cell::new(false)), Rc::new(Cell::new(false)));
+        let (ran, is_late, since) = (Rc::clone(&has_run), Rc::clone(&late), Instant::now());
+        let first = repeat(move || {
+            if !ran.replace(true) {
+                take_events_for(Duration::from_millis(60));
+            }
+        });
+        // An event that ends a step which does not end by itself, and is late.
+        let second = repeat(move || {
+            if since.elapsed() > Duration::from_secs(5) {
+                is_late.set(true);
+                post_nothing();
+            }
+        });
+        while !has_run.get() {
+            // Longer than until the timer, and over while its loop runs.
+            let wait = Some(Duration::from_millis(30));
+            assert!(nativane_appkit::step_application(&ui.app, &ui.appkit, wait).unwrap());
+        }
+        first.invalidate();
+        second.invalidate();
+        assert!(!late.get(), "a step has slept on");
+    }
 }
 
 /// Takes the events that mean nothing out of the queue, and counts them.

@@ -98,12 +98,13 @@ pub(crate) struct Alarm {
 }
 
 impl Alarm {
-    pub fn after(time: Duration) -> Alarm {
+    pub fn after(_: MainThreadMarker, time: Duration) -> Alarm {
         let has_rung = Rc::new(Cell::new(false));
         let rings = Rc::clone(&has_rung);
         let block = RcBlock::new(move |_: *mut CFRunLoopTimer| rings.set(true));
         let when = CFAbsoluteTimeGetCurrent() + time.as_secs_f64();
-        // SAFETY: the block is called with this argument, and Core Foundation holds a copy.
+        // SAFETY: the block is called with this argument, and only on the main thread, which
+        // this is. Core Foundation holds a copy of it.
         let timer = unsafe { CFRunLoopTimer::with_handler(None, when, 0.0, 0, 0, Some(&block)) };
         if let Some(main) = CFRunLoop::main() {
             // SAFETY: a constant of the system.

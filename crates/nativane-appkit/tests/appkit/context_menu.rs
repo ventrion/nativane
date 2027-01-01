@@ -1051,7 +1051,8 @@ fn a_real_menu_opens_changes_and_goes_with_its_node() {
     assert!(ui.is_focused(scene.input));
 }
 
-/// A step does not return while a menu is open, but turns run, with what was posted.
+/// A step does not return while a menu is open, but turns run, with what was posted. Nor does
+/// it close the menu, also if the program runs a loop in the mode of `NSApplication` then.
 fn a_step_returns_once_a_real_menu_has_closed() {
     stand_in();
     let scene = Scene::new();
@@ -1061,7 +1062,9 @@ fn a_step_returns_once_a_real_menu_has_closed() {
     ui.settle();
 
     let (rounds, ran) = (Rc::new(Cell::new(0)), Arc::new(AtomicUsize::new(0)));
+    let is_closed = Rc::new(Cell::new(false));
     let (seen, runs, poster) = (Rc::clone(&rounds), Arc::clone(&ran), ui.app.poster());
+    let (closes, looped) = (Rc::clone(&is_closed), Cell::new(0));
     let timer = crate::support::repeat(move || {
         let Some(native) = REAL.with_borrow(Clone::clone).filter(|_| is_tracking()) else {
             return;
@@ -1079,8 +1082,16 @@ fn a_step_returns_once_a_real_menu_has_closed() {
             };
             poster.post(first).unwrap();
         }
+        if runs.load(Ordering::SeqCst) == 2 && looped.get() < 3 {
+            looped.set(looped.get() + 1);
+            let soon = NSDate::dateWithTimeIntervalSinceNow(0.01);
+            // SAFETY: the mode is a constant of AppKit.
+            NSRunLoop::mainRunLoop().runMode_beforeDate(unsafe { NSDefaultRunLoopMode }, &soon);
+            return;
+        }
         // Not to hang if none of them runs.
-        if runs.load(Ordering::SeqCst) == 2 || seen.get() == 500 {
+        if looped.get() == 3 || seen.get() == 500 {
+            closes.set(true);
             native.cancelTrackingWithoutAnimation();
         }
     });
@@ -1098,6 +1109,7 @@ fn a_step_returns_once_a_real_menu_has_closed() {
     REAL.take();
     timer.invalidate();
     assert_eq!((ran.load(Ordering::SeqCst), steps_in_menu), (2, 0));
+    assert!(is_closed.get(), "a step has closed the menu");
     // It goes on as before.
     ui.set(button, PropertyId::Text, "Goes on");
     ui.settle();
