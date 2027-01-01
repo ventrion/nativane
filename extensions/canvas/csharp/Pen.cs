@@ -6,7 +6,7 @@ using System.Linq;
 using System.Runtime.CompilerServices;
 using Nativane.Extensions;
 
-namespace Nativane.Canvas;
+namespace Nativane.Drawing;
 
 public sealed partial class Canvas
 {
@@ -35,20 +35,25 @@ public sealed partial class Canvas
         Signal<T> value,
         Action<Pen, T> draw,
         [CallerFilePath] string file = "",
-        [CallerLineNumber] int line = 0)
+        [CallerLineNumber] int line = 0) =>
+        new Canvas(ui, file, line).Shows(value, draw, file, line);
+
+    // On its own, as `new` says whether the calls in it are those of this Nativane, and .NET looks
+    // for all that a method calls before it begins.
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private Canvas Shows<T>(Signal<T> value, Action<Pen, T> draw, string file, int line)
     {
-        var node = new Canvas(ui, file, line);
-        var computed = new ExtensionComputed<T>(node.Instance, "Draw", value, file, line);
+        var computed = new ExtensionComputed<T>(Instance, "Draw", value, file, line);
         if (draw is null)
         {
             computed.Complain("takes a function, not null");
         }
         else if (computed.IsUsable)
         {
-            var picture = new Picture<T>(node, computed, draw, file, line);
-            node.OnFrame(picture.Show, file, line).Follow(value, _ => picture.Show(), file, line);
+            var picture = new Picture<T>(this, computed, draw, file, line);
+            OnFrame(picture.Show, file, line).Follow(value, _ => picture.Show(), file, line);
         }
-        return node;
+        return this;
     }
 
     internal (double Width, double Height)? LaidOut => Instance.Size;
@@ -373,18 +378,7 @@ internal static class Limits
         : Number(size) ?? $"a font cannot have the size {Say(size)}"
             + (size < 0 ? "" : $": it is at most {Say(MostFont)}");
 
-    internal static string? Text(string text)
-    {
-        try
-        {
-            ExtensionInstance.Encode(text);
-            return null;
-        }
-        catch (Exception e)
-        {
-            return e.Message;
-        }
-    }
+    internal static string? Text(string text) => ExtensionInstance.ProblemOf(text);
 
     private static string Say(double number) => number.ToString(CultureInfo.InvariantCulture);
 }
@@ -467,6 +461,9 @@ internal sealed class Picture<T>(
     private readonly Glides glides = new();
     private bool isDrawing;
 
+    // Of the drawing before.
+    private (int, int) size;
+
     // Draws, if there is a reason to.
     internal void Show()
     {
@@ -505,6 +502,7 @@ internal sealed class Picture<T>(
         }
         // A new one for each drawing, so that one that is kept stays closed.
         var pen = new Pen(node, glides, width, height);
+        pen.Drawing.Drawing.Reserve(size);
         glides.Begin(time, isAnimated);
         var isDone = value.Run(now =>
         {
@@ -522,6 +520,7 @@ internal sealed class Picture<T>(
                 pen.IsOpen = false;
             }
         });
+        size = pen.Drawing.Drawing.Size;
         if (!pen.IsThere)
         {
             if (pen.Wrong is not null)

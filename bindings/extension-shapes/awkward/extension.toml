@@ -6,7 +6,7 @@ name = "gauge2"
 doc = 'A "gauge" for C:\Users, with */ and /* and // and `ticks` and %s and {} \'
 version = { major = 0, minor = 1 }
 go = "github.com/ventrion/nativane/bindings/go/internal/shapes/gauge2"
-csharp = "Nativane.Shapes.Gauge2"
+csharp = "Nativane.Shapes.Awkward"
 
 [[enum]]
 name = "ThreeWordEnum"

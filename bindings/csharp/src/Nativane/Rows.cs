@@ -397,7 +397,7 @@ internal sealed class RowSignal<T> : Computed
     {
         this.items = items;
         key = items.Keys[place];
-        Cell = new Cell<T> { Value = items.All[place], Has = true, Source = this };
+        Cell = new Cell<T> { Source = this }.Put(items.All[place]);
     }
 
     internal Cell<T> Cell { get; }
@@ -411,7 +411,7 @@ internal sealed class RowSignal<T> : Computed
         {
             return false;
         }
-        Cell.Value = items.All[place];
+        Cell.Put(items.All[place]);
         return true;
     }
 }

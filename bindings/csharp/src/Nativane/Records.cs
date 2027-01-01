@@ -67,7 +67,7 @@ public sealed class Records<T> : IReadOnlyList<T>
     {
         this.ui = ui;
         this.key = key;
-        var cell = new Cell<IReadOnlyList<T>> { Value = items.View, Has = true };
+        var cell = new Cell<IReadOnlyList<T>>().Put(items.View);
         source = new Signal<IReadOnlyList<T>>(ui, handle, cell);
         if (handle == 0)
         {

@@ -146,6 +146,9 @@ const MEMBERS: &[&str] = &[
 /// Names that a tuple has already.
 const OF_TUPLES: &[&str] = &["CompareTo", "Deconstruct", "Rest"];
 
+const WORD: &str = "a word of the namespace for C#, which an application would find for it: change \
+                    the key `csharp`, or leave it out";
+
 const USES: &str = "a name that the code for C# uses";
 
 /// Refuses what only a description with a name for C# cannot have.
@@ -189,9 +192,10 @@ pub(super) fn check(extension: &Extension) -> Result<(), SpecError> {
         if TYPES.contains(&name.as_str()) {
             return taken(entry, name, USES);
         }
-        // An application would find the namespace for it.
-        if namespace.split('.').next() == Some(name) {
-            return taken(entry, name, "the first word of the namespace for C#");
+        // Code in `Acme.Dashboard` would find the namespace `Acme.Gauge` for `Gauge`, and all code
+        // the first word.
+        if namespace.split('.').any(|part| part == name) {
+            return taken(entry, name, WORD);
         }
     }
     for call in &extension.calls {
@@ -499,7 +503,7 @@ fn handle(out: &mut String, extension: &Extension, kind: &ExtensionKind) {
     );
     let _ = write!(
         out,
-        "    {} {ty}(Ui ui, {PLACE})\n        : base(ui, kind, file, line)\n    {{\n    }}\n",
+        "    {} {ty}(Ui ui, {PLACE})\n        : base(ui, ExtensionLibrary.Frame, static () => kind, file, line)\n    {{\n    }}\n",
         seen(kind, NEW)
     );
     for property in extension.kind_properties(kind) {
@@ -789,7 +793,7 @@ fn native(out: &mut String, extension: &Extension) {
         out,
         "\ninternal static unsafe partial class Native\n{{\n    \
          internal static readonly ExtensionLibrary library = new(\n        \
-         {prefix:?}, ExtensionLibrary.Frame, 0x{:04X}{:04X},\n        \
+         {prefix:?}, 0x{:04X}{:04X},\n        \
          &{prefix}_version, &{prefix}_last_error);\n",
         version.major, version.minor
     );

@@ -23,18 +23,33 @@ public abstract partial class Extension<TSelf> : Node, IChild
 
     /// <summary>Makes the node with an instance of the library. If that fails, which is an error of
     /// <c>new</c>, the handle can be used without another one.</summary>
+    /// <remarks>It looks at <paramref name="frame"/> before it calls anything of the package, whose
+    /// calls of another Nativane may not be there. So this is the one signature that never changes,
+    /// with all types in it, whatever <see cref="ExtensionLibrary.Frame"/> is.</remarks>
     /// <param name="ui">That of the application.</param>
-    /// <param name="kind">What the library has for the class.</param>
+    /// <param name="frame"><see cref="ExtensionLibrary.Frame"/>.</param>
+    /// <param name="kind">Returns what the library has for the class.</param>
     /// <param name="file">The source file of the call.</param>
     /// <param name="line">Its line.</param>
-    protected Extension(Ui ui, ExtensionKind kind, string file, int line)
-        : base(ui, ExtensionInstance.Make(ui, kind, file, line, out var instance)) =>
+    /// <exception cref="NativaneException">The package was made for another Nativane. It is thrown,
+    /// as no method of the class could be called either.</exception>
+    protected Extension(Ui ui, int frame, Func<ExtensionKind> kind, string file, int line)
+        : base(
+            ui,
+            ExtensionInstance.Make(
+                ui, KindOf(frame, kind, file, line), file, line, out var instance)) =>
         Instance = instance;
 
     /// <summary>The instance of the library, for the code of the extension.</summary>
     protected ExtensionInstance Instance { get; }
 
     private TSelf Self => (TSelf)this;
+
+    private static ExtensionKind KindOf(
+        int frame, Func<ExtensionKind> kind, string file, int line) =>
+        ExtensionLibrary.ProblemOf(frame) is { } problem
+            ? throw new NativaneException($"{typeof(TSelf).Name}.new", problem, file, line)
+            : kind();
 
     /// <inheritdoc cref="NativeHost.Follow{T}(Signal{T}, Action{T}, string, int)"/>
     public TSelf Follow<T>(

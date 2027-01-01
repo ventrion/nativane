@@ -10,7 +10,7 @@ using System.Threading.Tasks;
 using Nativane;
 using Nativane.Extensions;
 
-namespace Nativane.Browser;
+namespace Nativane.Browsing;
 
 /// <summary>A page of the web, or HTML of the application.</summary>
 /// <remarks>
@@ -50,7 +50,7 @@ public sealed unsafe partial class Browser : Extension<Browser>
 
     /// <summary>Makes a <c>Browser</c>.</summary>
     public Browser(Ui ui, [CallerFilePath] string file = "", [CallerLineNumber] int line = 0)
-        : base(ui, kind, file, line)
+        : base(ui, ExtensionLibrary.Frame, static () => kind, file, line)
     {
     }
 
@@ -249,7 +249,7 @@ public sealed unsafe partial class Browser : Extension<Browser>
 internal static unsafe partial class Native
 {
     internal static readonly ExtensionLibrary library = new(
-        "nativane_browser", ExtensionLibrary.Frame, 0x00000001,
+        "nativane_browser", 0x00000001,
         &nativane_browser_version, &nativane_browser_last_error);
 
     [LibraryImport("nativane_browser")]

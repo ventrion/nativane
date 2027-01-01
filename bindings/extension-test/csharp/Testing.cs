@@ -76,8 +76,14 @@ public enum Fault
     /// <summary>The package needs a newer library.</summary>
     Version,
 
+    /// <summary>The package was made for an older library.</summary>
+    Newer,
+
     /// <summary>The package was made for an older Nativane.</summary>
-    Frame,
+    Older,
+
+    /// <summary>The package was made for a newer one.</summary>
+    Younger,
 
     /// <summary>There is no library.</summary>
     Missing,
@@ -86,19 +92,22 @@ public enum Fault
 /// <summary>A kind whose library does not serve.</summary>
 public sealed unsafe class Unserved(
     Ui ui, Fault fault, [CallerFilePath] string file = "", [CallerLineNumber] int line = 0)
-    : Extension<Unserved>(ui, KindOf(fault), file, line)
+    : Extension<Unserved>(
+        ui,
+        ExtensionLibrary.Frame + fault switch { Fault.Older => -1, Fault.Younger => 1, _ => 0 },
+        () => KindOf(fault), file, line)
 {
     private static ExtensionKind KindOf(Fault fault) => new(
         fault switch
         {
             Fault.Version => new(
-                "nativane_extension_test", ExtensionLibrary.Frame, 2,
+                "nativane_extension_test", 2,
                 &Native.nativane_extension_test_version, &Native.nativane_extension_test_last_error),
-            Fault.Frame => new(
-                "nativane_extension_test", ExtensionLibrary.Frame - 1, 1,
+            Fault.Newer => new(
+                "nativane_extension_test", 0,
                 &Native.nativane_extension_test_version, &Native.nativane_extension_test_last_error),
             _ => new(
-                "nativane_nowhere", ExtensionLibrary.Frame, 1, &Testing.nativane_nowhere_version,
+                "nativane_nowhere", 1, &Testing.nativane_nowhere_version,
                 &Native.nativane_extension_test_last_error),
         },
         "Unserved", &Native.nativane_extension_test_stepper_new,

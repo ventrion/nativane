@@ -32,7 +32,7 @@ public sealed unsafe partial class Dial : Extension<Dial>
 
     /// <summary>Makes a <c>Dial</c>.</summary>
     public Dial(Ui ui, [CallerFilePath] string file = "", [CallerLineNumber] int line = 0)
-        : base(ui, kind, file, line)
+        : base(ui, ExtensionLibrary.Frame, static () => kind, file, line)
     {
     }
 
@@ -56,7 +56,7 @@ public sealed unsafe partial class Dial : Extension<Dial>
 internal static unsafe partial class Native
 {
     internal static readonly ExtensionLibrary library = new(
-        "bare", ExtensionLibrary.Frame, 0x00000001,
+        "bare", 0x00000001,
         &bare_version, &bare_last_error);
 
     internal static string? nameOf(Only value) => value switch

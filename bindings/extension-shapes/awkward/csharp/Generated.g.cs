@@ -10,7 +10,7 @@ using System.Threading.Tasks;
 using Nativane;
 using Nativane.Extensions;
 
-namespace Nativane.Shapes.Gauge2;
+namespace Nativane.Shapes.Awkward;
 
 /// <summary>One of "three"</summary>
 public enum ThreeWordEnum
@@ -94,7 +94,7 @@ public sealed unsafe partial class Gauge2 : Extension<Gauge2>
 
     /// <summary>Makes a <c>Gauge2</c>.</summary>
     public Gauge2(Ui ui, [CallerFilePath] string file = "", [CallerLineNumber] int line = 0)
-        : base(ui, kind, file, line)
+        : base(ui, ExtensionLibrary.Frame, static () => kind, file, line)
     {
     }
 
@@ -376,7 +376,7 @@ public sealed unsafe partial class SmallRoundThing : Extension<SmallRoundThing>
 
     /// <summary>Makes a <c>SmallRoundThing</c>.</summary>
     public SmallRoundThing(Ui ui, [CallerFilePath] string file = "", [CallerLineNumber] int line = 0)
-        : base(ui, kind, file, line)
+        : base(ui, ExtensionLibrary.Frame, static () => kind, file, line)
     {
     }
 
@@ -409,7 +409,7 @@ public sealed unsafe partial class Library : Extension<Library>
 
     /// <summary>Makes a <c>Library</c>.</summary>
     public Library(Ui ui, [CallerFilePath] string file = "", [CallerLineNumber] int line = 0)
-        : base(ui, kind, file, line)
+        : base(ui, ExtensionLibrary.Frame, static () => kind, file, line)
     {
     }
 }
@@ -478,7 +478,7 @@ public sealed unsafe partial class InnerPicture : Extension<InnerPicture>
 
     /// <summary>Makes an <c>InnerPicture</c>.</summary>
     internal InnerPicture(Ui ui, [CallerFilePath] string file = "", [CallerLineNumber] int line = 0)
-        : base(ui, kind, file, line)
+        : base(ui, ExtensionLibrary.Frame, static () => kind, file, line)
     {
     }
 
@@ -599,7 +599,7 @@ public sealed unsafe partial class HalfSeen : Extension<HalfSeen>
 
     /// <summary>Makes a <c>HalfSeen</c>.</summary>
     public HalfSeen(Ui ui, [CallerFilePath] string file = "", [CallerLineNumber] int line = 0)
-        : base(ui, kind, file, line)
+        : base(ui, ExtensionLibrary.Frame, static () => kind, file, line)
     {
     }
 
@@ -642,7 +642,7 @@ public sealed unsafe partial class HalfSeen : Extension<HalfSeen>
 internal static unsafe partial class Native
 {
     internal static readonly ExtensionLibrary library = new(
-        "gauge2", ExtensionLibrary.Frame, 0x00000001,
+        "gauge2", 0x00000001,
         &gauge2_version, &gauge2_last_error);
 
     internal static string? nameOf(ThreeWordEnum value) => value switch

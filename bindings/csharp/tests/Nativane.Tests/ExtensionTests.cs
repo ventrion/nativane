@@ -4,9 +4,13 @@
 using System;
 using System.Collections;
 using System.Collections.Generic;
+using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
+using System.IO;
 using System.Linq;
+using System.Reflection;
 using System.Runtime.CompilerServices;
+using System.Runtime.Loader;
 using System.Threading.Tasks;
 using Nativane.Extensions;
 using Nativane.ExtensionTest;
@@ -420,6 +424,48 @@ internal static class ExtensionTests
         }
     }
 
+    public static void WhatAHandlerSaysOfAnEditIsDroppedWhenAnotherOneWaits()
+    {
+        Run(Steps);
+
+        static IEnumerable Steps(Ui ui)
+        {
+            var number = new Stepper(ui);
+            ui.Window().Child(number);
+            number.OnChange(now =>
+            {
+                if (now == 1)
+                {
+                    number.Amount(50);
+                }
+            });
+            yield return null;
+            Testing.Step(1);
+            Testing.Step(1);
+            yield return null;
+            yield return null;
+            Check.Equal(2, Testing.Amount);
+        }
+    }
+
+    public static void ASignalWithoutAValueGivesNone()
+    {
+        var told = new List<NativaneException>();
+        Run(Steps, told.Add);
+        Check.Lines(["Signal.Map: takes a function, not null"], told.Select(Without));
+
+        static IEnumerable Steps(Ui ui)
+        {
+            var number = new Stepper(ui).Amount(5);
+            ui.Window().Child(number);
+            yield return null;
+            number.Amount(ui.State(1).Map((Func<int, double>)null!));
+            yield return null;
+            yield return null;
+            Check.Equal(5, Testing.Amount);
+        }
+    }
+
     public static void AHandlerThatThrowsLeavesNothingBehind()
     {
         var told = new List<NativaneException>();
@@ -798,18 +844,80 @@ internal static class ExtensionTests
         var errors = Refusal(ui =>
         {
             new Unserved(ui, Fault.Version).Width(1).Destroy();
-            new Unserved(ui, Fault.Frame).Width(1);
+            // Before 1.0 nothing is promised, so a newer library does not serve either.
+            new Unserved(ui, Fault.Newer).Width(1);
             new Unserved(ui, Fault.Missing).Width(1);
             Check.Equal(0, Testing.Count);
         });
         Check.Lines(
             [
                 "Unserved.new: the library has the version 0.1, and this needs 0.2",
-                "Unserved.new: the package was made for an older Nativane: take a newer package",
+                "Unserved.new: the library has the version 0.1, and this needs 0.0",
             ],
             errors[..2]);
         Check.Contains("Unserved.new: the library nativane_nowhere cannot be loaded: ", errors[2]);
         Check.Equal(3, errors.Length);
+    }
+
+    public static void APackageForAnotherNativaneIsAnExceptionOfNew()
+    {
+        var line = 0;
+        NativaneException Thrown(Fault fault)
+        {
+            NativaneException? thrown = null;
+            Run(Steps);
+            return thrown!;
+
+            IEnumerable Steps(Ui ui)
+            {
+                ui.Window();
+                line = Line(1);
+                thrown = Check.Throws<NativaneException>(() => new Unserved(ui, fault));
+                yield return null;
+            }
+        }
+        var older = Thrown(Fault.Older);
+        Check.Equal(
+            "Unserved.new: the package was made for an older Nativane: take a newer package",
+            Without(older));
+        Check.Equal(line, older.Line);
+        Check.Contains("for a newer Nativane: take an older package", Thrown(Fault.Younger).Reason);
+    }
+
+    // One whose calls this Nativane does not have: tests/Older makes it.
+    public static void APackageWhoseCallsAreGoneIsToldBeforeTheyAreMade()
+    {
+        // A program that is compiled ahead of time has its packages in it.
+        if (RuntimeFeature.IsDynamicCodeSupported)
+        {
+            Check.Equal(
+                "Dial.new: the package was made for an older Nativane: take a newer package "
+                + "(App.cs:7)",
+                Dial().Message);
+        }
+
+        [UnconditionalSuppressMessage(
+            "Trimming", "IL2026:RequiresUnreferencedCode", Justification = "Not ahead of time.")]
+        [UnconditionalSuppressMessage(
+            "Trimming", "IL2075:DynamicallyAccessedMembers", Justification = "Not ahead of time.")]
+        static Exception Dial()
+        {
+            var place = Path.Combine(AppContext.BaseDirectory, "older", "OlderPackage.dll");
+            var dial = AssemblyLoadContext.Default.LoadFromAssemblyPath(place)
+                .GetType("Nativane.Shapes.Bare.Dial", true)!;
+            var make = dial.GetConstructors()[0];
+            Exception? thrown = null;
+            Run(Steps);
+            return thrown!;
+
+            IEnumerable Steps(Ui ui)
+            {
+                ui.Window();
+                thrown = Check.Throws<TargetInvocationException>(
+                    () => make.Invoke([ui, "App.cs", 7])).InnerException;
+                yield return null;
+            }
+        }
     }
 
     public static void WithoutAScreenTheInstanceIsMadeAndItsWidgetIsNotShown()
@@ -851,6 +959,29 @@ internal static class ExtensionTests
             Testing.ShowSomething(false);
         }
         Check.Equal(0, Testing.Count);
+    }
+
+    public static void ANodeWithoutItsWidgetIsDestroyed()
+    {
+        var node = 0UL;
+        ShowWith(
+            (of, _) =>
+            {
+                node = of;
+                Check.Contains("NativeHost", Library.Describe(of));
+                return -1;
+            },
+            () => Run(Steps, _ => { }));
+
+        IEnumerable Steps(Ui ui)
+        {
+            ui.Window();
+            yield return null;
+            _ = new Stepper(ui);
+            Check.That(node != 0);
+            Check.Equal("the node was destroyed", Library.Describe(node));
+            Check.Equal(0, Testing.Count);
+        }
     }
 
     public static void TheInstanceIsFreedWhenItsNodeEnds()
@@ -1255,6 +1386,55 @@ internal static class ExtensionTests
             computed.Complain("it is too large");
             Check.Lines(["2", "4", "6"], seen.Select(Text));
             yield return Until(() => told.Count == 5);
+        }
+    }
+
+    [Only(Platform.WithThreads)]
+    public static void WhatAPackageComputesIsOfItsOwnApplication()
+    {
+        Run(Steps);
+
+        static IEnumerable Steps(Ui ui)
+        {
+            var state = ui.State(1.0);
+            ui.Window();
+            yield return null;
+            var told = new List<NativaneException>();
+            OnThread(() => Run(Others, told.Add));
+            Check.Lines(
+                ["Stepper.Draw: the signal belongs to another application"], told.Select(Without));
+
+            IEnumerable Others(Ui other)
+            {
+                var number = new Stepper(other);
+                other.Window().Child(number);
+                yield return null;
+                Check.That(!number.Compute(state, _ => { }).IsUsable);
+            }
+        }
+    }
+
+    public static void WhatIsComputedFromARowIsOutdatedWhenItsRecordIsPutAgain()
+    {
+        var seen = new List<double>();
+        Run(Steps);
+        Check.Lines(["1", "2"], seen.Select(Text));
+
+        IEnumerable Steps(Ui ui)
+        {
+            var items = ui.Records([("a", 1.0)], item => item.Item1);
+            Computed<(string, double)>? computed = null;
+            ui.Window().Child(ui.List().Height(100).Records(items, item =>
+            {
+                var number = new Stepper(ui);
+                computed = number.Compute(item, now => seen.Add(now.Item2));
+                return number;
+            }));
+            yield return Until(() => computed is not null);
+            Check.That(computed!.Run() && !computed.IsOutdated);
+            items.Put(("a", 2));
+            yield return Until(() => computed.IsOutdated);
+            Check.That(computed.Run() && !computed.IsOutdated);
         }
     }
 

@@ -331,22 +331,38 @@ internal static unsafe class Utf8
     private static readonly UTF8Encoding Strict = new(false, true);
 
     // Whether the library would take it.
-    internal static void Check(string value) => _ = Encode(value);
-
-    internal static byte[] Encode(string value) =>
-        value is null ? throw new Refused("takes a text, not null") : Bytes(value);
-
-    private static byte[] Bytes(string value)
+    internal static void Check(string value)
     {
-        try
+        if (ProblemOf(value) is { } problem)
         {
-            return Strict.GetBytes(value);
+            throw new Refused(problem);
         }
-        catch (EncoderFallbackException)
+    }
+
+    // Why the library would not take it, or null.
+    internal static string? ProblemOf(string value)
+    {
+        if (value is null)
         {
-            // .NET speaks of a code page.
-            throw new Refused("takes a text, not one with half of a surrogate pair");
+            return "takes a text, not null";
         }
+        var left = value.AsSpan();
+        while (left.IndexOfAnyInRange('\uD800', '\uDFFF') is var at and >= 0)
+        {
+            left = left[at..];
+            if (left.Length < 2 || !char.IsSurrogatePair(left[0], left[1]))
+            {
+                return "takes a text, not one with half of a surrogate pair";
+            }
+            left = left[2..];
+        }
+        return null;
+    }
+
+    internal static byte[] Encode(string value)
+    {
+        Check(value);
+        return Strict.GetBytes(value);
     }
 
     internal static string Decode(byte* text, nuint length) => Encoding.UTF8.GetString(text, checked((int)length));

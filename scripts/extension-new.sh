@@ -32,16 +32,27 @@ FUNCTION=$(perl -e 'print lc($ARGV[0] =~ s/(?<=[a-z0-9])(?=[A-Z])|(?<=[A-Z])(?=[
 package=${MODULE%/go}
 NEW=New$KIND
 [[ ${package##*/} != "$(printf %s "$KIND" | tr '[:upper:]' '[:lower:]')" ]] || NEW=New
-# The namespace of C#: `acme-gauge` is `Acme.Gauge`. It has two words at least, and the first one is
-# not the kind, as C# would find the namespace where a program names the kind.
-NAMESPACE=$(perl -e 'print join ".", map { ucfirst } split /-/, $ARGV[0]' "$NAME")
-[[ $NAMESPACE == *.* && ${NAMESPACE%%.*} != "$KIND" ]] || NAMESPACE=Widgets.$NAMESPACE
+# The namespace of C#: `acme-gauge` is `AcmeGauge`. It is neither the kind, for which code in C#
+# would find it, nor a name that the generated code uses.
+taken=" System $(sed -n '/^const TYPES/,/^];/s/^ *"\(.*\)",$/\1/p' \
+    "$root/crates/nativane-bindgen/src/extension/csharp.rs" | tr '\n' ' ')"
+[[ $taken == *" Signal "* ]] || fail "the names that are taken in C# are not found"
+NAMESPACE=$(perl -e 'print map { ucfirst } split /-/, $ARGV[0]' "$NAME")
+while [[ $NAMESPACE == "$KIND" || $taken == *" $NAMESPACE "* ]]; do
+    NAMESPACE+=Extension
+done
+# A kind of such a name does without C#, as do all without the key `csharp`.
+csharp=(csharp/Nativane.Sample.csproj csharp/examples/number/{Program.cs,number.csproj})
+if [[ $KIND == OnChange || $taken == *" $KIND "* ]]; then
+    csharp=()
+    echo "the kind $KIND cannot be in C#, so the extension is without"
+fi
 export UPPER FUNCTION NEW NAMESPACE
 
 written=(extension.toml CMakeLists.txt src/{lib,platform,view,gtk,win32,appkit}.rs
     examples/number.{rs,cpp,py} python/src/nativane_sample/__init__.py
     go/go.mod go/examples/number/main.go
-    csharp/Nativane.Sample.csproj csharp/examples/number/{Program.cs,number.csproj}
+    ${csharp[@]+"${csharp[@]}"}
     python/pyproject.toml examples/operate.sh)
 files=("${written[@]/nativane_sample/$PREFIX}" Cargo.toml)
 files=("${files[@]/Nativane.Sample/$NAMESPACE}")
@@ -74,4 +85,5 @@ perl -pi -e '
     s/^description = "A number with two buttons"$/description = "$ENV{KIND}, an extension of Nativane"/;
     s/^license = "Apache-2.0"\n//;
 ' "${files[@]}"
+((${#csharp[@]})) || perl -ni -e 'print unless /^csharp = /' extension.toml
 echo "$NAME with the kind $KIND is here: go on with step 2 of docs/extensions.md"

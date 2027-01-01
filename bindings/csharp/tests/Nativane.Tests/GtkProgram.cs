@@ -73,12 +73,12 @@ internal static unsafe partial class GtkProgram
     }
 
     // A new widget, and whether it is still there.
-    internal sealed class Drawing
+    internal sealed class DrawingArea
     {
         // GObject writes 0 there when the widget is finalized, which may be at any time.
         private readonly nint* location = (nint*)NativeMemory.Alloc((nuint)sizeof(nint));
 
-        internal Drawing()
+        internal DrawingArea()
         {
             Address = *location = gtk_drawing_area_new();
             g_object_add_weak_pointer(Address, location);

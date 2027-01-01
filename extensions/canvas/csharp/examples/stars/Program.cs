@@ -2,7 +2,7 @@
 using System;
 using System.Linq;
 using Nativane;
-using Nativane.Canvas;
+using Nativane.Drawing;
 
 static (double X, double Y) Corner(int star, int n)
 {

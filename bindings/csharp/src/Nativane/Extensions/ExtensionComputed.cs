@@ -16,7 +16,7 @@ public sealed class ExtensionComputed<T>
     // It keeps the signal, so that this can have it computed, for as long as the node is there.
     private readonly Signal<T>? signal;
     private readonly Computation? computation;
-    // The version of the value that was run last, plus 1, or 0.
+    // The version of the value that was run last, or 0.
     private ulong seen;
 
     /// <summary>Makes one. Nothing runs yet.</summary>
@@ -79,7 +79,7 @@ public sealed class ExtensionComputed<T>
     /// <param name="reason">What is wrong.</param>
     public void Complain(string reason) => computation?.Wrong(reason);
 
-    // The version of the present value plus 1, or 0 without one.
+    // The version of the present value, or 0 without one.
     private ulong Present()
     {
         if (signal is null)
@@ -88,7 +88,7 @@ public sealed class ExtensionComputed<T>
         }
         // One that depends on a state that has just been set is computed now.
         Signal.Refresh(signal.Input);
-        return signal.Cell.Has ? signal.Cell.Version + 1 : 0;
+        return signal.Cell.Version;
     }
 
     private sealed class Computation : Computed

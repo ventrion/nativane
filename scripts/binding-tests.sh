@@ -307,6 +307,11 @@ test_csharp() {
     build_canvas_stand_in
     cp "$library" "$extension_test" "$tests"
     cp "$canvas_stand_in" "$tests/$(basename "$canvas")"
+    # A package that was compiled with a Nativane before this one.
+    dotnet build --artifacts-path "$build" -o "$out/older" \
+        bindings/csharp/tests/Older/OlderPackage.csproj
+    mkdir -p "$tests/older"
+    cp "$out/older/OlderPackage.dll" "$tests/older"
     run 60 dotnet "$tests/Nativane.Tests.dll"
 
     # The same again, compiled ahead of time, which has to do without a warning. It needs Clang.

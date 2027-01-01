@@ -4,7 +4,7 @@ using System.Linq;
 using Nativane;
 
 // snippet: chart
-using Nativane.Canvas;
+using Nativane.Drawing;
 
 static void Draw(Pen pen, IReadOnlyList<Month> months)
 {

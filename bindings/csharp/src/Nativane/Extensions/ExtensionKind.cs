@@ -15,23 +15,20 @@ public sealed unsafe class ExtensionLibrary
     public const int Frame = 1;
 
     private readonly string name;
-    private readonly int frame;
     private readonly uint needs;
     private readonly delegate*<uint> version;
     private readonly delegate*<byte*> lastError;
 
     /// <summary>Describes it. Nothing is loaded yet.</summary>
     /// <param name="name">Its name, for errors.</param>
-    /// <param name="frame"><see cref="Frame"/>.</param>
     /// <param name="needs">The version that the code was made for: the major part times 65536 plus
     /// the minor one.</param>
     /// <param name="version">Returns the version that it was built with.</param>
     /// <param name="lastError">Says what was wrong with the last call that has failed.</param>
     public ExtensionLibrary(
-        string name, int frame, uint needs, delegate*<uint> version, delegate*<byte*> lastError)
+        string name, uint needs, delegate*<uint> version, delegate*<byte*> lastError)
     {
         this.name = name;
-        this.frame = frame;
         this.needs = needs;
         this.version = version;
         this.lastError = lastError;
@@ -39,14 +36,15 @@ public sealed unsafe class ExtensionLibrary
 
     internal string LastError => Marshal.PtrToStringUTF8((nint)lastError()) ?? "";
 
+    // Why a package with this frame cannot be used, or null.
+    internal static string? ProblemOf(int frame) =>
+        frame == Frame ? null
+        : frame < Frame ? "the package was made for an older Nativane: take a newer package"
+        : "the package was made for a newer Nativane: take an older package";
+
     // Why it cannot be used, or null.
     internal string? Problem()
     {
-        if (frame != Frame)
-        {
-            var (age, other) = frame < Frame ? ("older", "newer") : ("newer", "older");
-            return $"the package was made for {Article(age)} Nativane: take {Article(other)} package";
-        }
         var found = version();
         // Before 1.0 nothing is promised, as in the C ABI.
         var major = needs >> 16;
@@ -56,8 +54,6 @@ public sealed unsafe class ExtensionLibrary
     }
 
     internal string Unloaded(Exception e) => $"the library {name} cannot be loaded: {e.Message}";
-
-    private static string Article(string age) => age == "older" ? "an older" : "a newer";
 
     private static string Text(uint version) => $"{version >> 16}.{version & 0xFFFF}";
 }

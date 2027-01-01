@@ -686,11 +686,22 @@ fn a_namespace_that_csharp_cannot_have_is_refused() {
         let error = named(name);
         assert!(error.ends_with(by), "{name}: {error}");
     }
-    // An application would find the namespace where it names the kind.
-    assert_eq!(
-        named("Stepper.Widgets"),
-        "kind \"Stepper\": \"Stepper\" is the first word of the namespace for C#"
-    );
+    // Code of an application would find the namespace where it names the kind: also that in
+    // `Acme.Dashboard`, if a later word is the kind.
+    for name in [
+        "Stepper",
+        "Stepper.Widgets",
+        "Acme.Stepper",
+        "Acme.Stepper.Controls",
+    ] {
+        assert_eq!(
+            named(name),
+            "kind \"Stepper\": \"Stepper\" is a word of the namespace for C#, which an \
+             application would find for it: change the key `csharp`, or leave it out"
+        );
+    }
+    let fits = with(TRIAL, "Nativane.ExtensionTest", "AcmeStepper");
+    assert!(Extension::parse(&fits).is_ok());
 }
 
 #[test]

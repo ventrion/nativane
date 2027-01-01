@@ -22,17 +22,25 @@ namespace Nativane;
 internal abstract class Cell
 {
     // There is no value if it could not be computed.
-    internal bool Has;
+    internal bool Has { get; private protected set; }
 
     internal Computed? Source;
 
-    // How often the value was set since the first one, for who looks at it from time to time.
-    internal ulong Version;
+    // How often a value was put, for who looks at it from time to time. 0 without one.
+    internal ulong Version { get; private protected set; }
 }
 
 internal sealed class Cell<T> : Cell
 {
-    internal T Value = default!;
+    internal T Value { get; private set; } = default!;
+
+    // The one way to a value, so that nobody forgets the version.
+    internal Cell<T> Put(T value)
+    {
+        (Value, Has) = (value, true);
+        Version++;
+        return this;
+    }
 }
 
 // A signal from which another one is computed.
@@ -124,9 +132,7 @@ internal sealed class Computed<T> : Computed
         {
             return false;
         }
-        Cell.Value = value;
-        Cell.Has = true;
-        Cell.Version++;
+        Cell.Put(value);
         return true;
     }
 }
@@ -393,7 +399,7 @@ public class Signal<T>
 public sealed class State<T> : Signal<T>
 {
     internal State(Ui ui, ulong handle, T value)
-        : base(ui, handle, new Cell<T> { Value = value, Has = true })
+        : base(ui, handle, new Cell<T>().Put(value))
     {
     }
 
@@ -436,8 +442,7 @@ public sealed class State<T> : Signal<T>
         var status = Native.nva_source_changed(Handle);
         if (status == 0)
         {
-            Cell.Value = value;
-            Cell.Version++;
+            Cell.Put(value);
         }
         Ui.Check(status, method, file, line);
     }

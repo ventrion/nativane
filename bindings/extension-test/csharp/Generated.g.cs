@@ -124,7 +124,7 @@ public sealed unsafe partial class Stepper : Extension<Stepper>
 
     /// <summary>Makes a <c>Stepper</c>.</summary>
     public Stepper(Ui ui, [CallerFilePath] string file = "", [CallerLineNumber] int line = 0)
-        : base(ui, kind, file, line)
+        : base(ui, ExtensionLibrary.Frame, static () => kind, file, line)
     {
     }
 
@@ -383,7 +383,7 @@ public sealed unsafe partial class Stepper : Extension<Stepper>
 internal static unsafe partial class Native
 {
     internal static readonly ExtensionLibrary library = new(
-        "nativane_extension_test", ExtensionLibrary.Frame, 0x00000001,
+        "nativane_extension_test", 0x00000001,
         &nativane_extension_test_version, &nativane_extension_test_last_error);
 
     internal static string? nameOf(Tone value) => value switch

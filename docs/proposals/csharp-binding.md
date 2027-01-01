@@ -186,7 +186,7 @@ An extension has an assembly and a package of its own. The generator writes it f
 new Stepper(ui).Id("stepper").Grow(1).Amount(amount).OnChange(amount.Set)
 ```
 
-`Stepper` is made with `new`, as another package can add no method to `Ui`. It inherits what each host has from `Extension<Stepper>`, whose methods return a `Stepper`, so the chain goes on. A method that C calls cannot be in a generic type, so these are in a class beside it. The trial made the one of `bindings/extension-test` with its library in C: a value, an event, an error with its line, and the end of the instance. To follow a signal, what the user does against older values, internal events and the release of handlers (section 11) were not tried. The description needs a key for the name of the package, such as `csharp = "Acme.Gauge"`, as it has `go`. The pen of the canvas is written by hand, as in Python and Go.
+`Stepper` is made with `new`, as another package can add no method to `Ui`. It inherits what each host has from `Extension<Stepper>`, whose methods return a `Stepper`, so the chain goes on. A method that C calls cannot be in a generic type, so these are in a class beside it. The trial made the one of `bindings/extension-test` with its library in C: a value, an event, an error with its line, and the end of the instance. To follow a signal, what the user does against older values, internal events and the release of handlers (section 11) were not tried. The description needs a key for the namespace, such as `csharp = "AcmeGauge"`, as it has `go`. No kind may have the name of a word of it: with `Acme.Gauge`, code in the namespace `Acme.Dashboard` could not write `new Gauge(ui)`. The pen of the canvas is written by hand, as in Python and Go.
 
 ## Packages
 

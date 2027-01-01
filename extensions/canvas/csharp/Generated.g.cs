@@ -10,7 +10,7 @@ using System.Threading.Tasks;
 using Nativane;
 using Nativane.Extensions;
 
-namespace Nativane.Canvas;
+namespace Nativane.Drawing;
 
 /// <summary>A drawing of a <c>Canvas</c>.</summary>
 /// <remarks>Each method adds a shape on top of those before. A new one is empty.</remarks>
@@ -145,7 +145,7 @@ public sealed unsafe partial class Canvas : Extension<Canvas>
 
     /// <summary>Makes a <c>Canvas</c>.</summary>
     internal Canvas(Ui ui, [CallerFilePath] string file = "", [CallerLineNumber] int line = 0)
-        : base(ui, kind, file, line)
+        : base(ui, ExtensionLibrary.Frame, static () => kind, file, line)
     {
     }
 
@@ -308,7 +308,7 @@ public sealed unsafe partial class Canvas : Extension<Canvas>
 internal static unsafe partial class Native
 {
     internal static readonly ExtensionLibrary library = new(
-        "nativane_canvas", ExtensionLibrary.Frame, 0x00000001,
+        "nativane_canvas", 0x00000001,
         &nativane_canvas_version, &nativane_canvas_last_error);
 
     [LibraryImport("nativane_canvas")]

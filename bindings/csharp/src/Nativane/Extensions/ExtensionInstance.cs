@@ -237,6 +237,12 @@ public sealed unsafe class ExtensionInstance
     /// <returns>Its bytes in UTF-8.</returns>
     public static byte[] Encode(string text) => Utf8.Encode(text);
 
+    /// <summary>Why a text is none for the library, or null. It is looked at where it is, so this
+    /// is for one that is only passed on later.</summary>
+    /// <param name="text">The text.</param>
+    /// <returns>What is wrong with it.</returns>
+    public static string? ProblemOf(string text) => Utf8.ProblemOf(text);
+
     /// <summary>Reports what the application does wrong with something of an extension that is no
     /// property, event or call of a node, such as the pen of a drawing. Also once the node has
     /// ended.</summary>

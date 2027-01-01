@@ -285,7 +285,10 @@ internal static unsafe partial class Library
     }
 
     // The node with all that is in it, as the core has it.
-    internal static string Describe(Node node) => Text(nva_test_describe(node.Handle));
+    internal static string Describe(Node node) => Describe(node.Handle);
+
+    // Of one that has ended, that.
+    internal static string Describe(ulong node) => Text(nva_test_describe(node));
 
     // The parts that a NativeHost tells, asked for now: "a=text 0,0,20,10; b= 20.5,0,20,10".
     internal static string PartsOf(Node node) => Text(nva_test_parts(node.Handle));

@@ -14,7 +14,7 @@ internal static class GtkTests
     [Only(Platform.Gtk)]
     public static void The_host_owns_a_widget_that_nobody_else_does()
     {
-        Drawing? second = null, kept = null;
+        DrawingArea? second = null, kept = null;
         Run(Shows);
         // The end gives the references back.
         Check.That(!second!.IsAlive);
@@ -24,7 +24,7 @@ internal static class GtkTests
 
         IEnumerable Shows(Ui ui)
         {
-            var first = new Drawing();
+            var first = new DrawingArea();
             (second, kept) = (new(), new());
             var (host, other) = (ui.NativeHost(), ui.NativeHost());
             ui.Window().Child(ui.Column().Children(host, other));
@@ -70,7 +70,7 @@ internal static class GtkTests
 
         IEnumerable Refuses(Ui ui)
         {
-            var (shown, refused) = (new Drawing(), new Drawing());
+            var (shown, refused) = (new DrawingArea(), new DrawingArea());
             var (host, gone) = (ui.NativeHost().Content(shown.Address), ui.NativeHost());
             gone.Destroy();
             ui.Window().Child(host);

@@ -22,6 +22,17 @@ public sealed class ExtensionDrawing
     // Why it cannot be shown: the first text that is none.
     internal string? Wrong { get; private set; }
 
+    /// <summary>How many numbers it has, and how many bytes its texts.</summary>
+    public (int Numbers, int Bytes) Size => (numbers.Count, text.Count);
+
+    /// <summary>Makes room, for a drawing that will be about as large as the one before.</summary>
+    /// <param name="size">The <see cref="Size"/> of that.</param>
+    public void Reserve((int Numbers, int Bytes) size)
+    {
+        numbers.EnsureCapacity(size.Numbers);
+        text.EnsureCapacity(size.Bytes);
+    }
+
     /// <summary>Adds numbers.</summary>
     /// <param name="all">The numbers.</param>
     public void Add(params ReadOnlySpan<double> all) => numbers.AddRange(all);
