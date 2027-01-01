@@ -220,6 +220,10 @@ main {
     top: calc(var(--bar) + 52px);
     align-self: start;
   }
+  /* The contents are beside it, so it follows the title. */
+  h1 + .contents + .prose {
+    margin-top: 14px;
+  }
   main > .contents ul {
     display: block;
   }

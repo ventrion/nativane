@@ -73,7 +73,7 @@ axe-core (MPL 2.0) is a tool for the check and not part of the site.
 | | At most, as sent |
 |---|---|
 | A page of text (HTML and CSS) | 40 KB |
-| A whole document on one page: a reference, the architecture, a guide with code for each platform | 100 KB |
+| A whole document on one page: a reference, the architecture, a guide with code for each platform | 120 KB |
 | Fonts, all of the site, two families | 60 KB |
 | Scripts on any page | 15 KB |
 | Pictures of the front page | 200 KB before the reader scrolls, 1,000 KB in all, on a screen with one pixel for a point |
