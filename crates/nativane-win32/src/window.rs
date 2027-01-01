@@ -345,7 +345,11 @@ impl Shared {
             Message::Entered => self.signal(node, Signal::Submit),
             Message::Composing(composition) => self.set_composition(node, composition),
             Message::Erase(context) => {
-                let (width, height) = sys::client_size(handle);
+                // One that is minimized has no size for Windows, and is drawn as it was.
+                let (width, height) = self
+                    .with_window(node, Window::size)
+                    .filter(|_| sys::is_minimized(handle))
+                    .unwrap_or_else(|| sys::client_size(handle));
                 let all = Area {
                     width,
                     height,

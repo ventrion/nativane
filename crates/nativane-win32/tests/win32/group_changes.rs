@@ -264,54 +264,6 @@ fn differing(one: &[Vec<[u8; 3]>], other: &[Vec<[u8; 3]>]) -> Option<[usize; 4]>
 }
 
 #[test]
-fn trial_minimized() {
-    for (case, with_size, grouped) in [(0, false, false), (1, true, false), (2, true, true)] {
-        let ui = Ui::new();
-        let (window, _) = if grouped {
-            let (window, _) = crowded(&ui);
-            (window, ())
-        } else {
-            let (window, _, _) = crate::common::resize::wrapping(&ui);
-            if with_size {
-                ui.length(window, PropertyId::Height, 120.0);
-            }
-            (window, ())
-        };
-        ui.settle();
-        move_the_pointer_away();
-        let (_, on_screen) = seen(&ui, window, &[]);
-        // SAFETY: takes a handle.
-        let _ = unsafe { wm::ShowWindow(ui.handle(window), wm::SW_MINIMIZE) };
-        let (_, before) = seen(&ui, window, &[]);
-        let count = |picture: &[Vec<[u8; 3]>]| {
-            let mut all = std::collections::BTreeMap::new();
-            for pixel in picture.iter().flatten() {
-                *all.entry(*pixel).or_insert(0) += 1;
-            }
-            let mut all: Vec<_> = all.into_iter().collect();
-            all.sort_by_key(|(_, count)| -count);
-            all.truncate(5);
-            format!("{}x{} {all:?}", picture[0].len(), picture.len())
-        };
-        println!(
-            "TRIAL {case} {:?}\n  {}\n  {}",
-            differing(&before, &on_screen),
-            count(&on_screen),
-            count(&before)
-        );
-        let mut region = nativane_win32::windows::Win32::Foundation::RECT::default();
-        // SAFETY: takes a handle and a place.
-        let kind = unsafe {
-            nativane_win32::windows::Win32::Graphics::Gdi::GetWindowRgnBox(
-                ui.handle(window),
-                &mut region,
-            )
-        };
-        println!("  {kind:?} {region:?}");
-    }
-}
-
-#[test]
 fn a_minimized_window_shows_its_groups_as_before() {
     let ui = Ui::new();
     let (window, nodes) = crowded(&ui);
