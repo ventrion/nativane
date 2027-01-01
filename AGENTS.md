@@ -61,7 +61,7 @@ The job `macos` runs `scripts/check.sh macos`, which does the same with `nativan
 
 The format of the inspection protocol has snapshots and a published schema. After an intended change, run `INSTA_UPDATE=always UPDATE_SCHEMA=1 cargo test -p nativane-inspect` and read the difference.
 
-**Pictures for the website.** `site/gallery` shows each kind of the spec in the states that tell something and takes its picture on every platform: `scripts/site-pictures.sh` for GTK4 and the web, `gh workflow run site-pictures.yml` for Windows and macOS. `gallery.json` in `target/site-pictures/` lists the files; they are not committed. A new kind needs a shot in `src/catalogue.rs` and its interface in `src/scenes.rs`, or `core` fails.
+**Pictures for the website.** `site/gallery` shows each kind of the spec in the states that tell something and takes its picture on every platform: `scripts/site-pictures.sh` for GTK4 and the web, `gh workflow run site-pictures.yml` for Windows and macOS. The Macs of GitHub do not show Message and the dialogs for files, so these pictures come from the Mac of a person, with `scripts/site-dialogs-macos.sh`: keep them when the others are taken again. `gallery.json` in `target/site-pictures/` lists the files; they are not committed. A new kind needs a shot in `src/catalogue.rs` and its interface in `src/scenes.rs`, or `core` fails.
 
 Keep the test suites quick. No test may sleep for a fixed time; wait for a condition with a timeout.
 
