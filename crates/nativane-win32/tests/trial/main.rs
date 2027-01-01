@@ -380,7 +380,7 @@ fn said(object: &IAccessible, child: i32) -> String {
             .map(|state| i32::try_from(&state));
         let state = state.ok().and_then(|state| state.ok()).unwrap_or(-1);
         format!(
-            "role {role} {:?} of {}",
+            "role {role} state {state:x} {:?} of {}",
             name.unwrap_or_default(),
             class(of)
         )
@@ -922,7 +922,7 @@ fn way_3_a_window_for_a_group() {
     // Three ways to say that a group is disabled.
     unsafe {
         let object = wm::OBJID_CLIENT.0 as u32;
-        let state = VARIANT::from(STATE_SYSTEM_UNAVAILABLE as i32);
+        let state = VARIANT::from(1_i32);
         services
             .SetHwndProp(inner, object, 0, PROPID_ACC_STATE, &state)
             .unwrap();
