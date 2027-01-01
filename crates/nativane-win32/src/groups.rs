@@ -85,9 +85,7 @@ fn is_group(entry: &Node) -> bool {
         entry.kind,
         WidgetKind::Column | WidgetKind::Row | WidgetKind::Grid
     );
-    is_container
-        && (std::env::var_os("NATIVANE_ALL_GROUPS").is_some()
-            || !(entry.label.is_empty() && entry.description.is_empty()))
+    is_container && !(entry.label.is_empty() && entry.description.is_empty())
 }
 
 /// The part of a place that is in the room, or nothing at its edge.

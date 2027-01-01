@@ -461,7 +461,7 @@ impl Win32Backend {
             embedded: RefCell::default(),
             emptied: RefCell::default(),
             is_outdated: Cell::new(false),
-            is_looked_at: Cell::new(std::env::var_os("NATIVANE_ALL_GROUPS").is_some()),
+            is_looked_at: Cell::new(false),
             is_ungrouped: Cell::new(false),
             is_unordered: Cell::new(false),
             is_losing: Cell::new(false),
