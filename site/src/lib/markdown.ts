@@ -203,6 +203,12 @@ export function byLanguage(text: string): string {
   );
 }
 
+/** For who has chosen a language in which an extension does not exist yet: TypeScript has none. */
+export function withoutExtension(what: string): string {
+  const { id, name } = languages.find((language) => language.id === 'typescript')!;
+  return `<p class="in-language not-here" data-lang="${id}">${what} has no package for ${name} yet.</p>\n\n`;
+}
+
 /** Code below a line such as "In Python, with the package:", for who has chosen that language. */
 export function codeOf(text: string): string {
   const names = languages.map((l) => l.name.replaceAll('+', '\\+')).join('|');

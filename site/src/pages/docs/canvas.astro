@@ -4,17 +4,11 @@
 import Page from '../../layouts/Page.astro';
 import Pictures from '../../components/Pictures.astro';
 import Contents from '../../components/Contents.astro';
-import languages from '../../data/languages.json';
-import { codeOf, markdown } from '../../lib/markdown.ts';
+import { codeOf, markdown, withoutExtension } from '../../lib/markdown.ts';
 import { document } from '../../lib/repo.ts';
 
 const about = document('docs/canvas.md');
 const making = document('extensions/canvas/skills/nativane-canvas/making.md');
-// Nobody has to look for a package that is not there.
-const without = ['typescript']
-  .map((id) => languages.find((language) => language.id === id)!)
-  .map(({ id, name }) => `<p class="in-language not-here" data-lang="${id}">The canvas has no package for ${name} yet.</p>\n\n`)
-  .join('');
 // The page for agents has all languages one after the other: here the reader has chosen one.
 const languageOf = (body: string) =>
   codeOf(body)
@@ -23,7 +17,7 @@ const languageOf = (body: string) =>
 const parts = await Promise.all(
   [
     { text: about.body.replace(/<!--[\s\S]*?-->/g, ''), from: about.file },
-    { text: `## ${making.title}\n\n${without}${languageOf(making.body).replace(/^## /gm, '### ')}`, from: making.file },
+    { text: `## ${making.title}\n\n${withoutExtension('The canvas')}${languageOf(making.body).replace(/^## /gm, '### ')}`, from: making.file },
   ].map(({ text, from }) => markdown(text, { from })),
 );
 const headings = parts.flatMap((part) => part.headings).filter((heading) => heading.depth === 2);
