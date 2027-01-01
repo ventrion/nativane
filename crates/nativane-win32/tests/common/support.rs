@@ -307,16 +307,3 @@ pub fn thread() -> u32 {
     // SAFETY: takes nothing.
     unsafe { nativane_win32::windows::Win32::System::Threading::GetCurrentThreadId() }
 }
-
-pub fn past_groups(mut window: HWND) -> HWND {
-    loop {
-        let mut class = [0; 80];
-        // SAFETY: takes a handle and a place for the answer.
-        let length = unsafe { wm::GetClassNameW(window, &mut class) } as usize;
-        if String::from_utf16_lossy(&class[..length]) != "Nativane.Group" {
-            return window;
-        }
-        // SAFETY: takes a handle.
-        window = unsafe { wm::GetAncestor(window, wm::GA_PARENT) };
-    }
-}
