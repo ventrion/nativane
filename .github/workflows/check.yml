@@ -207,6 +207,21 @@ jobs:
         if: "!cancelled()"
         timeout-minutes: 5
         run: cargo test --locked --no-fail-fast -p nativane --features inspect
+      - name: All groups, nativane-win32
+        if: "!cancelled()"
+        timeout-minutes: 8
+        env: {NATIVANE_ALL_GROUPS: "1"}
+        run: cargo test --locked --no-fail-fast -p nativane-win32
+      - name: All groups, conformance
+        if: "!cancelled()"
+        timeout-minutes: 5
+        env: {NATIVANE_ALL_GROUPS: "1"}
+        run: cargo test --locked --no-fail-fast -p nativane-conformance --test conformance
+      - name: All groups, examples
+        if: "!cancelled()"
+        timeout-minutes: 5
+        env: {NATIVANE_ALL_GROUPS: "1"}
+        run: cargo test --locked --no-fail-fast -p nativane --features inspect
       # Its program in Rust, too. Those in the other languages are in the job for bindings.
       - name: Test the sample of an extension
         if: "!cancelled()"
