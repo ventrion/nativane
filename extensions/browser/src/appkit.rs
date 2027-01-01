@@ -135,12 +135,21 @@ define_class!(
     }
 );
 
+/// What a view of WebKit keeps.
+struct Engine {
+    from: Rc<FromView>,
+    /// WebKit does not hold it. Without one, it decides itself: it gives a link of a page that
+    /// was given up, and is still busy, to the program that is installed for it. So this is
+    /// there as long as the view is, and refuses everything then.
+    delegate: OnceCell<Retained<Delegate>>,
+}
+
 define_class!(
     /// That of WebKit, which tells when the user does something.
     // SAFETY: `WKWebView` may have subclasses, all methods go on to it, and there is no `Drop`.
     #[unsafe(super = WKWebView)]
     #[thread_kind = MainThreadOnly]
-    #[ivars = Rc<FromView>]
+    #[ivars = Engine]
     #[name = "NativaneBrowserPage"]
     struct Web;
 
@@ -207,11 +216,12 @@ define_class!(
 
 impl Web {
     fn is_shown(&self) -> bool {
-        self.ivars().now().is_some_and(|page| page.is_shown())
+        let page = self.ivars().from.now();
+        page.is_some_and(|page| page.is_shown())
     }
 
     fn used(&self) {
-        if let Some(page) = self.ivars().now() {
+        if let Some(page) = self.ivars().from.now() {
             page.used();
         }
     }
@@ -841,8 +851,7 @@ impl Shown {
         let main = view.main;
         let from = Rc::new(FromView::new(page));
         // SAFETY: all of it is on the main thread, with values of the types that WebKit wants.
-        // The view holds neither of its delegates, but this one is there as long as it is, and
-        // `end` takes all of it back.
+        // The delegate is there as long as the view.
         unsafe {
             let configuration = WKWebViewConfiguration::new(main);
             configuration.setWebsiteDataStore(&view.store);
@@ -851,7 +860,10 @@ impl Shown {
             preferences.setJavaScriptCanOpenWindowsAutomatically(false);
             preferences.setElementFullscreenEnabled(false);
             not_in_headers::take_devices_away(&preferences);
-            let web = Web::alloc(main).set_ivars(Rc::clone(&from));
+            let web = Web::alloc(main).set_ivars(Engine {
+                from: Rc::clone(&from),
+                delegate: OnceCell::new(),
+            });
             let bounds = view.frame.bounds();
             let web: Retained<Web> =
                 msg_send![super(web), initWithFrame: bounds, configuration: &*configuration];
@@ -863,6 +875,7 @@ impl Shown {
             let delegate: Retained<Delegate> = msg_send![super(delegate), init];
             web.setNavigationDelegate(Some(ProtocolObject::from_ref(&*delegate)));
             web.setUIDelegate(Some(ProtocolObject::from_ref(&*delegate)));
+            let _ = web.ivars().delegate.set(delegate.clone());
             for key in [ns_string!("title"), ns_string!("URL")] {
                 let nothing = NSKeyValueObservingOptions::empty();
                 web.addObserver_forKeyPath_options_context(&delegate, key, nothing, null_mut());
@@ -899,8 +912,8 @@ impl Shown {
         }
     }
 
-    /// Takes the page away for good. From here on nobody hears of it, and nothing of it is
-    /// asked.
+    /// Takes the page away for good. From here on nobody hears of it. WebKit still asks for
+    /// it, until its process has ended, and everything is refused.
     fn end(&self) {
         self.close_panel();
         self.web.removeFromSuperview();
@@ -909,8 +922,6 @@ impl Shown {
             for key in [ns_string!("title"), ns_string!("URL")] {
                 self.web.removeObserver_forKeyPath(&self.delegate, key);
             }
-            self.web.setNavigationDelegate(None);
-            self.web.setUIDelegate(None);
             self.web.stopLoading();
             self.contents.removeAllUserScripts();
             self.contents

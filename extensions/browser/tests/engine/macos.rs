@@ -8,7 +8,8 @@ use std::sync::{Arc, Mutex};
 use objc2::ffi::method_setImplementation;
 use objc2::rc::Retained;
 use objc2::runtime::{AnyObject, Imp, Sel};
-use objc2::{class, msg_send, sel};
+use objc2::{MainThreadOnly, class, msg_send, sel};
+use objc2_app_kit::{NSApplication, NSApplicationActivationPolicy};
 use objc2_foundation::{NSBundle, NSInteger, ns_string};
 
 use super::*;
@@ -93,7 +94,16 @@ fn no_page_can_ask_for_the_screen() {
     all.browser.set_address(&server.at("/page")).unwrap();
     all.hears("title Ready");
     all.click();
-    wait_until("what the page finds", || server.asked("/found").len() == 11);
+    let begin = Instant::now();
+    wait_until("what the page finds", || {
+        server.asked("/found").len() == 11 || begin.elapsed() > Duration::from_secs(5)
+    });
+    assert_eq!(
+        server.asked("/found").len(),
+        11,
+        "{:?}",
+        server.asked("/found")
+    );
     for one in server.asked("/found") {
         let one = one.replace("%20", " ");
         assert!(one.ends_with(": undefined, TypeError"), "{one}");
@@ -172,6 +182,10 @@ fn a_page_cannot_hear_the_user() {
         );
         server.html("/page", &page);
         let all = shown();
+        // macOS lets an application with a bundle rest as long as nobody sees its window.
+        let platform = NSApplication::sharedApplication(all.desk.window.mtm());
+        platform.setActivationPolicy(NSApplicationActivationPolicy::Regular);
+        all.desk.window.orderFrontRegardless();
         // SAFETY: the function has the type of the method, and calls the one before.
         unsafe {
             let web = all.widget.subviews().firstObject().unwrap();
