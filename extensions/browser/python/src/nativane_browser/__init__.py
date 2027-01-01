@@ -13,7 +13,7 @@ _INSTALL = (
     "The browser view needs WebKitGTK 6.0: install libwebkitgtk-6.0-4 on Debian and "
     "Ubuntu, or webkitgtk6.0 on Fedora"
 )
-# The two libraries of WebKitGTK, of which the loader names the one that it misses first.
+# The two libraries of WebKitGTK. The loader names the one that it misses first.
 _LIBRARY.missing = {"libwebkitgtk-6.0": _INSTALL, "libjavascriptcoregtk-6.0": _INSTALL}
 
 __all__ = ["Browser", "browser"]

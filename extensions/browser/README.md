@@ -38,6 +38,17 @@ On macOS nothing: WKWebView is part of the system. On Linux it needs GTK 4.14 an
 
 Nothing else of Nativane needs WebKitGTK.
 
+**Ubuntu 24.04 needs one thing more: an AppArmor profile for your application.** The sandbox of the engine needs user namespaces, which Ubuntu 24.04 gives only to a program whose profile says so. Without one the application ends at its first view, with `bwrap: setting up uid map: Permission denied`, also while you develop it. This file, say `/etc/apparmor.d/my-application`, allows it to the program that it names, and `sudo apparmor_parser -r /etc/apparmor.d/my-application` loads it. The package of your application should bring it along:
+
+```text
+abi <abi/4.0>,
+profile my-application /opt/my-application/my-application flags=(unconfined) {
+  userns,
+}
+```
+
+In Python the program is the interpreter, such as that of a virtual environment of your application, at the place to which its link leads. Ubuntu 26.04 needed no profile when we tried it.
+
 **If the engine is missing** when an application runs:
 
 - A program in Rust, C++ or Go does not start. The loader of the system names the file: `error while loading shared libraries: libwebkitgtk-6.0.so.4: cannot open shared object file: No such file or directory`.

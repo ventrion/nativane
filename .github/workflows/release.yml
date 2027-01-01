@@ -151,6 +151,15 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends libgtk-4-dev libwebkitgtk-6.0-dev xvfb dbus
+      # Ubuntu 24.04 lets a program make the namespaces for the sandbox of WebKitGTK only if
+      # an AppArmor profile says so. These programs have one, as an application with the
+      # browser view has to (extensions/browser/README.md).
+      - if: startsWith(matrix.os, 'ubuntu-24.04')
+        run: |
+          printf '%s\n' 'abi <abi/4.0>,' \
+              'profile nativane-try /{home,tmp}/** flags=(unconfined) {' '  userns,' '}' |
+              sudo tee /etc/apparmor.d/nativane-try
+          sudo apparmor_parser -r /etc/apparmor.d/nativane-try
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version: "1.26"
