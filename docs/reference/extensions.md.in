@@ -109,6 +109,8 @@ The commands of this page are for Linux. On macOS the libraries end in `.dylib` 
 
 In each language, the commands of step 4 print the same.
 
+What you write by hand beside the generated files, as the canvas does for its pen, has these of the binding for Go, and no application needs them: `ExtensionHear` and `ExtensionHearEvent` set the function of an event that your package hears itself, which runs at once, within your library, and only computes; `NewComputed` makes a function of the application that you run when you choose, with the value of a signal; `ExtensionHere` is the place of the call that is under way, and `ExtensionReport` reports what the application has done wrong there; `ExtensionSize` is the size that the layout of Nativane has given the node.
+
 ## 9. Make the packages
 
 To give your extension to others, run this in its directory, in Git Bash on Windows:
