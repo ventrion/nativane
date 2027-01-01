@@ -1,0 +1,71 @@
+# The browser view: section 3 of docs/proposals/m5-extensions.md. `cargo xtask gen` makes
+# the files from it.
+[extension]
+name = "nativane-browser"
+doc = "A page of the web, or HTML of the application, shown by the engine of the platform. Experimental: its functions may change. The library shows a page only once your application knows its address, and we test that hard. Do not rest a decision that matters on it alone, such as whether somebody may enter a password: a page of others is a page of others."
+version = { major = 0, minor = 1 }
+go = "github.com/ventrion/nativane/extensions/browser/go"
+
+[[property]]
+name = "address"
+type = "string"
+default = ""
+keeps = true
+doc = "The page, which begins with http:// or https://. Empty while there is none, or HTML of the application."
+
+[[property]]
+name = "html"
+type = "string"
+default = ""
+doc = "HTML to show instead of a page. Its scripts have nativane.send(text) and nativane.onmessage = (text) => {}."
+
+[[event]]
+name = "address"
+doc = "Another page is there, because the user has followed a link for example. It is shown once this was handled; a program in C says so with address_heard after each event. The address is empty for HTML of the application."
+
+[[event]]
+name = "title"
+doc = "The page has another title."
+
+[[event]]
+name = "error"
+doc = "A page cannot be loaded or shown."
+
+[[event]]
+name = "new_window"
+doc = "The user wants a page in a new window. None opens."
+
+[[event]]
+name = "message"
+doc = "A script in the HTML of the application has called nativane.send."
+
+[[call]]
+name = "back"
+doc = "Shows the page before this one, if there is one."
+
+[[call]]
+name = "forward"
+doc = "Shows the page from which the user has gone back, if there is one."
+
+[[call]]
+name = "reload"
+doc = "Loads the page again, also after an error, or shows the HTML of the application again."
+
+[[call]]
+name = "send"
+doc = "Gives a text to nativane.onmessage in the HTML of the application. If the user has left that for another page, nobody gets it."
+parameters = [{ name = "text", type = "string", doc = "The text." }]
+
+[[kind]]
+name = "Browser"
+doc = "A page of the web, or HTML of the application."
+properties = ["address", "html"]
+events = [
+  { name = "address", property = "address", heard = true },
+  { name = "title", payload = { name = "title", type = "string", doc = "The title, which may be empty." } },
+  { name = "error", payload = { name = "text", type = "string", doc = "Why, for people." } },
+  { name = "new_window", payload = { name = "address", type = "string", doc = "The page, which begins with http:// or https://." } },
+  { name = "message", payload = { name = "text", type = "string", doc = "What it has sent." } },
+]
+calls = ["back", "forward", "reload", "send"]
+value = "address"

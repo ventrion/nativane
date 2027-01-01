@@ -1,0 +1,112 @@
+//! The example as an agent operates it, with pages of a server on the loopback address.
+#![cfg(target_os = "linux")]
+#![allow(clippy::unwrap_used)]
+
+use std::process::{Child, Command};
+use std::time::{Duration, Instant};
+
+use nativane_inspect::client::{self, Client};
+use nativane_inspect::protocol::{
+    ActionKind, ActionParams, ActionResult, Argument, Call, Issues, Node, NodeParams, PropertyValue,
+};
+
+// The tests of the engine need more of it.
+#[allow(dead_code)]
+#[path = "engine/server.rs"]
+mod server;
+
+struct Program {
+    process: Child,
+    client: Client,
+}
+
+impl Drop for Program {
+    fn drop(&mut self) {
+        let _ = self.process.kill();
+        let _ = self.process.wait();
+    }
+}
+
+fn soon<T>(mut ask: impl FnMut() -> Option<T>) -> T {
+    let deadline = Instant::now() + Duration::from_secs(30);
+    loop {
+        if let Some(answer) = ask() {
+            return answer;
+        }
+        assert!(Instant::now() < deadline, "it has not happened in time");
+        std::thread::yield_now();
+    }
+}
+
+impl Program {
+    fn start(place: &std::path::Path, address: &str) -> Program {
+        let test = std::env::current_exe().unwrap();
+        let program = test.ancestors().nth(2).unwrap().join("examples/browser");
+        let mut process = Command::new(program)
+            .arg(address)
+            .env("NATIVANE_INSPECT", "1")
+            .env("NATIVANE_BACKGROUND", "1")
+            .env("XDG_RUNTIME_DIR", place)
+            .spawn()
+            .unwrap();
+        let client = soon(|| {
+            assert!(process.try_wait().unwrap().is_none(), "it has ended");
+            client::connect(&place.join("nativane"), Some(process.id())).ok()
+        });
+        Program { process, client }
+    }
+
+    fn act(&mut self, target: &str, action: ActionKind, value: Option<&str>) {
+        let action = Call::Action(ActionParams {
+            target: target.into(),
+            action,
+            value: value.map(|text| Argument::String(text.into())),
+        });
+        let result: ActionResult = self.client.call(action).unwrap().read().unwrap();
+        assert_eq!(result.turn_error, None);
+    }
+
+    fn text(&mut self, target: &str, property: &str) -> String {
+        let node = Call::Node(NodeParams {
+            target: target.into(),
+            rows: None,
+        });
+        let mut node: Node = self.client.call(node).unwrap().read().unwrap();
+        match node.properties.remove(property) {
+            Some(PropertyValue::String(text)) => text,
+            _ => String::new(),
+        }
+    }
+
+    /// Waits for a page: its title, and its address in the text field and as the value.
+    fn shows(&mut self, title: &str, address: &str) {
+        soon(|| (self.text("main", "title") == title).then_some(()));
+        soon(|| (self.text("page", "value") == address).then_some(()));
+        assert_eq!(self.text("address", "value"), address);
+    }
+}
+
+#[test]
+fn an_agent_goes_from_page_to_page() {
+    let server = server::Server::start();
+    server.html("/one", "<title>One</title>One");
+    server.html("/two", "<title>Two</title>Two");
+    let place = tempfile::tempdir().unwrap();
+    let mut program = Program::start(place.path(), &server.at("/one"));
+    program.shows("One", &server.at("/one"));
+    assert_eq!(program.text("page", "kind_name"), "Browser");
+    program.act("page", ActionKind::SetValue, Some(&server.at("/two")));
+    program.shows("Two", &server.at("/two"));
+    program.act("back", ActionKind::Click, None);
+    program.shows("One", &server.at("/one"));
+    program.act("notes", ActionKind::Click, None);
+    program.shows("Notes", "");
+    let issues: Issues = program.client.call(Call::Issues).unwrap().read().unwrap();
+    assert_eq!(issues.issues, vec![]);
+    program.act("page", ActionKind::SetValue, Some("http://127.0.0.1:1/"));
+    let problem = soon(|| Some(program.text("problem", "text")).filter(|text| !text.is_empty()));
+    assert!(!problem.is_empty());
+    program.act("main", ActionKind::Close, None);
+    let status = soon(|| program.process.try_wait().unwrap());
+    assert!(status.success(), "{status}");
+}

@@ -143,11 +143,11 @@ name = "Stepper"
 doc = "A number that the user changes with two buttons."
 properties = ["amount", "wraps", "unit", "tone"]
 events = [
-  { name = "change", property = "amount" },
+  { name = "change", property = "amount", heard = true },
   { name = "wraps_change", property = "wraps" },
   { name = "unit_change", property = "unit" },
   { name = "tone_change", property = "tone" },
-  { name = "limit" },
+  { name = "limit", heard = true },
 ]
 calls = ["reset", "wrap", "rename", "paint", "step", "find", "count"]
 shapes = ["clear", "dot", "panel", "sign"]

@@ -240,17 +240,17 @@ fn class(out: &mut String, extension: &Extension, kind: &ExtensionKind) {
         );
     }
     for event in &kind.events {
-        let Some(payload) = &event.payload else {
-            continue;
-        };
-        let property = payload.property.as_ref();
+        let method = string(&format!("on_{}", event.name));
+        let payload = event.payload.as_ref();
+        let ty = payload.map_or("None", |payload| python_type(&payload.ty));
+        let property = payload.and_then(|payload| payload.property.as_ref());
         if let Some(property) = property.and_then(|key| extension.property(key)) {
-            let arguments = [
-                string(&property.name),
-                string(&format!("on_{}", event.name)),
-                python_type(&payload.ty).to_owned(),
-            ];
+            let arguments = [string(&property.name), method.clone(), ty.to_owned()];
             call(out, "self._edits", &arguments);
+        }
+        if event.heard {
+            let heard = string(&format!("{}_heard", event.name));
+            call(out, "self._heard", &[method, ty.to_owned(), heard]);
         }
     }
     if kind.parts {
@@ -289,7 +289,7 @@ fn class(out: &mut String, extension: &Extension, kind: &ExtensionKind) {
             ty.unwrap_or("None").to_owned(),
             "handler".to_owned(),
         ];
-        let on = match kind.is_heard(event) {
+        let on = match kind.is_answered(event) {
             true => "return self._hear",
             false => "return self._on",
         };

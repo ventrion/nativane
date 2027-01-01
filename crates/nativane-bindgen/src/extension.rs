@@ -155,7 +155,7 @@ impl ExtensionKind {
 
     /// Whether the package answers this event at once. One that names a property waits for
     /// its turn, also if it is internal.
-    pub fn is_heard(&self, event: &KindEvent) -> bool {
+    pub fn is_answered(&self, event: &KindEvent) -> bool {
         let payload = event.payload.as_ref();
         self.is_internal(&event.name) && payload.is_none_or(|one| one.property.is_none())
     }
@@ -520,7 +520,7 @@ impl Extension {
         known.extend(events.iter().map(|event| event.name.as_str()));
         known.extend(raw.calls.iter().map(String::as_str));
         references(entry, "event or call", &raw.internal, &known)?;
-        Ok(ExtensionKind {
+        let kind = ExtensionKind {
             name: raw.name,
             doc: raw.doc,
             properties: raw.properties,
@@ -530,7 +530,15 @@ impl Extension {
             value: raw.value,
             parts: raw.parts,
             internal: raw.internal,
-        })
+        };
+        // The library knows when the package has answered: its call has returned.
+        let mut events = kind.events.iter();
+        match events.find(|event| event.heard && kind.is_answered(event)) {
+            Some(event) => Err(SpecError::InvalidHeard {
+                entry: format!("{entry}, event \"{}\"", event.name),
+            }),
+            None => Ok(kind),
+        }
     }
 }
 

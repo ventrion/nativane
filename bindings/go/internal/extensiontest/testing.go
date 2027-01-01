@@ -30,6 +30,16 @@ func Count() int { return int(C.nativane_extension_test_test_count()) }
 // Step is what the user does with the buttons.
 func Step(by float64) { C.nativane_extension_test_test_step(C.double(by)) }
 
+// Heard is what the application has handled since the last NewStepper: each event with the
+// number of that moment, such as "change 3;limit 100;".
+func Heard() string { return C.GoString(C.nativane_extension_test_test_heard()) }
+
+// WhenHeard has the user press a button the next time that the library learns of that, or the
+// library refuse it.
+func WhenHeard(step float64, refuses bool) {
+	C.nativane_extension_test_test_when_heard(C.double(step), flag_(refuses))
+}
+
 // Lead is that the widget goes from the number that it was given on to this one, and keeps it
 // when it is given the former one again.
 func Lead(to float64) { C.nativane_extension_test_test_lead(C.double(to)) }
