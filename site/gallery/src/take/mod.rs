@@ -78,10 +78,12 @@ pub fn run(arguments: &[String]) -> Result<()> {
             Ok(())
         }
         ["merge", directory] => merge(Path::new(directory)),
+        ["update", new, directory] => update(Path::new(new), Path::new(directory)),
         _ => Err(
             "usage: nativane-gallery take <platform> <directory> [<id>...] \
                   | showcase <platform> <directory> [<id>...] \
-                  | record <platform> <directory> [light|dark] | catalogue | merge <directory>"
+                  | record <platform> <directory> [light|dark] | catalogue | merge <directory> \
+                  | update <new directory> <directory>"
                 .into(),
         ),
     }
@@ -312,7 +314,10 @@ fn picture(
             }
             // The bar is on top of the screen and the window in its middle:
             // the picture has the one above the other.
-            Some(bar) if shot.take == Take::Example => {
+            // Those of the canvas and of the embedded page have no menus of their own.
+            Some(bar)
+                if shot.take == Take::Example && !matches!(shot.state, "chart" | "embedded") =>
+            {
                 let top = Rect { w: shown.w, ..bar };
                 Picture::stack(&screen.cut(top, &[bar]), &screen.cut(shown, &keep))
             }
@@ -413,36 +418,119 @@ fn fill(app: &App, name: &str) -> Result<()> {
                 app.call(&["click", "increment"])?;
             }
         }
+        // They start as they are to be seen.
+        "chart" | "embedded" => {}
         other => return Err(format!("no steps for the example {other}").into()),
     }
     Ok(())
 }
 
-/// One `gallery.json` of the lists of the platforms that are there.
+/// Puts the pictures of a run that has taken only some of them, or those of one
+/// platform, among the others. What the run lacks stays as it was.
+fn update(new: &Path, directory: &Path) -> Result<()> {
+    merge(new)?;
+    let (from, all) = (gallery(new)?, gallery(directory)?);
+    let from = from.ok_or("the run has no pictures")?;
+    let all = all.ok_or("there is no gallery.json to put them into")?;
+    for picture in entries(&from, "pictures") {
+        let file = picture["file"].as_str().ok_or("a picture has no file")?;
+        let to = directory.join(file);
+        std::fs::create_dir_all(to.parent().ok_or("no directory")?)?;
+        std::fs::copy(new.join(file), to)?;
+    }
+    // `gallery.json` says what is there: the lists of the platforms may be older
+    // than it, or missing, as in the branch `site-media`.
+    for platform in PLATFORMS {
+        let (taken, mut list) = (of_platform(&from, platform), of_platform(&all, platform));
+        let (pictures, missing) = (entries(&taken, "pictures"), entries(&taken, "missing"));
+        let is_new = |old: &Value| pictures.iter().any(|one| one["file"] == old["file"]);
+        let has = |list: &[Value], one: &Value| {
+            let place = ["kind", "state"];
+            list.iter()
+                .any(|other| place.iter().all(|key| one[*key] == other[*key]))
+        };
+        let mut shown = entries(&list, "pictures");
+        shown.retain(|old| !is_new(old));
+        shown.extend(pictures.iter().cloned());
+        let mut absent = entries(&list, "missing");
+        absent.extend(missing);
+        let mut kept: Vec<Value> = Vec::new();
+        for one in absent {
+            if !has(&shown, &one) && !has(&kept, &one) {
+                kept.push(one);
+            }
+        }
+        list["pictures"] = shown.into();
+        list["missing"] = kept.into();
+        if !entries(&list, "pictures").is_empty() {
+            write_json(&directory.join(format!("gallery.{platform}.json")), &list)?;
+        }
+    }
+    println!("{} new", entries(&from, "pictures").len());
+    merge(directory)
+}
+
+/// One `gallery.json` of the lists of the platforms. Of a platform without a list
+/// it keeps what it had.
 fn merge(directory: &Path) -> Result<()> {
+    let before = gallery(directory)?;
     let (mut pictures, mut absent, mut failed) = (Vec::new(), Vec::new(), Vec::new());
     let mut platforms = Vec::new();
     for platform in PLATFORMS {
         let file = directory.join(format!("gallery.{platform}.json"));
-        let Ok(text) = std::fs::read_to_string(&file) else {
+        let list: Value = match (std::fs::read_to_string(&file), &before) {
+            (Ok(text), _) => serde_json::from_str(&text)?,
+            (Err(_), Some(before)) => of_platform(before, platform),
+            (Err(_), None) => Value::Null,
+        };
+        // A run in which all have failed is told of too.
+        if entries(&list, "pictures").is_empty() && entries(&list, "failed").is_empty() {
             println!("no pictures of {platform}");
             continue;
-        };
-        let mut list: Value = serde_json::from_str(&text)?;
-        for (key, all) in [("pictures", &mut pictures), ("missing", &mut absent)] {
-            all.append(list[key].as_array_mut().ok_or("a list is not one")?);
         }
-        failed.append(list["failed"].as_array_mut().ok_or("a list is not one")?);
+        pictures.append(&mut entries(&list, "pictures"));
+        absent.append(&mut entries(&list, "missing"));
+        failed.append(&mut entries(&list, "failed"));
         platforms.push(platform);
     }
     let gallery = json!({
         "platforms": platforms, "pictures": pictures,
         "missing": absent, "failed": failed,
     });
-    std::fs::write(
-        directory.join("gallery.json"),
-        serde_json::to_string_pretty(&gallery)?,
-    )?;
+    write_json(&directory.join("gallery.json"), &gallery)?;
     println!("{} pictures of {platforms:?}", pictures.len());
     Ok(())
+}
+
+/// The `gallery.json` of a directory, if it has one.
+fn gallery(directory: &Path) -> Result<Option<Value>> {
+    match std::fs::read_to_string(directory.join("gallery.json")) {
+        Ok(text) => Ok(Some(serde_json::from_str(&text)?)),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(None),
+        Err(error) => Err(error.into()),
+    }
+}
+
+fn entries(list: &Value, key: &str) -> Vec<Value> {
+    list[key].as_array().cloned().unwrap_or_default()
+}
+
+/// The part of a `gallery.json` that is the list of one platform.
+fn of_platform(all: &Value, platform: &str) -> Value {
+    let of = |key| {
+        let mut list = entries(all, key);
+        list.retain(|one| one["platform"] == platform);
+        list
+    };
+    // A failure is a text, which begins with the file.
+    let mut failed = entries(all, "failed");
+    failed.retain(|one| {
+        let text = one.as_str().unwrap_or_default();
+        text.starts_with(&format!("{platform}/"))
+    });
+    json!({ "pictures": of("pictures"), "missing": of("missing"), "failed": failed })
+}
+
+fn write_json(file: &Path, value: &Value) -> Result<()> {
+    Ok(std::fs::write(file, serde_json::to_string_pretty(value)?)?)
 }

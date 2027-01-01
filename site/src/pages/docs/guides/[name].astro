@@ -1,5 +1,6 @@
 ---
 import Page from '../../../layouts/Page.astro';
+import Pictures from '../../../components/Pictures.astro';
 import Contents from '../../../components/Contents.astro';
 import { guidePictures, guides as allGuides } from '../../../lib/data.ts';
 import { byLanguage, byPlatform, forLanguages, markdown } from '../../../lib/markdown.ts';
@@ -9,9 +10,12 @@ export async function getStaticPaths() {
     .map((guide) => ({ params: { name: guide.file.split('/').at(-1).replace('.md', '') }, props: { guide } }));
 }
 const { guide } = Astro.props;
+// A drawing in letters stands for the pictures of an application, where nobody has them.
+const drawing = /<!-- picture: (\w+) main -->\n\n```text\n[\s\S]*?\n```\n/;
+const application = drawing.exec(guide.body)?.[1];
 const pictures = guidePictures(guide.file.split('/').at(-1).replace('.md', ''));
 // What is left of the comments are marks for other readers of the guide.
-const { html, headings } = await markdown(forLanguages(byLanguage(byPlatform(guide.body))).replace(/<!--[\s\S]*?-->/g, ''), {
+const { html, headings } = await markdown(forLanguages(byLanguage(byPlatform(guide.body.replace(drawing, '')))).replace(/<!--[\s\S]*?-->/g, ''), {
   from: guide.file,
 });
 ---
@@ -41,6 +45,7 @@ const { html, headings } = await markdown(forLanguages(byLanguage(byPlatform(gui
       </div>
     )
   }
+  {application && <Pictures kind="Application" state={application} taken />}
   <div class="prose" set:html={html} />
   <p><a href="/docs/guides/">All guides</a></p>
 </Page>

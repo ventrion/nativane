@@ -175,6 +175,15 @@ export function byLanguage(text: string): string {
   );
 }
 
+/** Code below a line such as "In Python, with the package:", for who has chosen that language. */
+export function codeOf(text: string): string {
+  const names = languages.map((l) => l.name.replaceAll('+', '\\+')).join('|');
+  return text.replace(
+    new RegExp(`^In (${names})[^\\n]*:\\n\\n(\`\`\`[\\s\\S]*?\\n\`\`\`)$`, 'gm'),
+    (block, name) => `<div class="in-language" data-lang="${languages.find((l) => l.name === name)!.id}">\n\n${block}\n\n</div>`,
+  );
+}
+
 /**
  * The code that a guide has for each platform, in one `<details>` for each
  * between two comments, as blocks that the choice of the platform shows.
