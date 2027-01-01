@@ -92,6 +92,42 @@ test('an agent operates the stars', async ({ page }) => {
   await hasNoFault(page, 'light');
 });
 
+// A page cannot make the input of a user, so an agent is told where to click.
+test('the place that the refusal of a press gives is right for page.mouse', async ({ page }) => {
+  await start(page, 'stars');
+  await shows(page, 'rating', '3', '3 stars');
+  const refused = async (action, value) => {
+    const { error } = await act(page, 'rating', action, value);
+    expect(error, error?.message).toMatchObject({ code: -32003, data: { reason: 'unsupported' } });
+    return error.message;
+  };
+  // Elsewhere in the page than its corner, as in the page of somebody else, and scrolled.
+  await page.evaluate(() => {
+    document.body.style.padding = '900px 0 900px 37px';
+    window.scrollTo(0, 850);
+  });
+  const placeOf = async (value) => {
+    const message = await refused('press', value);
+    const place = message.match(/page\.mouse\.click\((-?[\d.]+), (-?[\d.]+)\)/);
+    expect(place, message).toBeTruthy();
+    return place.slice(1).map(Number);
+  };
+  await page.mouse.click(...await placeOf('5'));
+  await shows(page, 'rating', '5', '5 stars');
+  // By a place in the host, which is that of the part.
+  const [x, y, width, height] = (await parts(page, 'rating')).find((part) => part.name === '2').frame;
+  await page.mouse.click(...await placeOf(`${x + width / 2},${y + height / 2}`));
+  await shows(page, 'rating', '2', '2 stars');
+  // Scrolled, it is elsewhere, and the next answer says where.
+  await page.evaluate(() => window.scrollTo(0, 0));
+  expect(await refused('press', '4')).toContain('scroll to it and ask again');
+  await page.evaluate(() => window.scrollTo(0, 850));
+  await page.mouse.click(...await placeOf('4'));
+  await shows(page, 'rating', '4', '4 stars');
+  // The keys have no place.
+  expect(await refused('key', 'Right')).toContain('page.keyboard.press');
+});
+
 test('a user operates the chart with the mouse and the keys', async ({ page }) => {
   await start(page, 'chart');
   await shows(page, 'sales', 'Mar', 'Mar: 82');

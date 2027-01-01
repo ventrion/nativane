@@ -36,7 +36,9 @@ fn the_backend_says_what_it_can() {
                 Capability::Screenshot,
                 Capability::NativeHost,
                 Capability::Menus,
-                Capability::FileDialogs
+                Capability::FileDialogs,
+                #[cfg(feature = "host-input")]
+                Capability::HostInput,
             ]
         );
     });

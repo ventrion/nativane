@@ -98,6 +98,23 @@ impl Application {
         Ok(self.inner.tree.borrow().node(host)?.tells_value)
     }
 
+    /// The part with this name, or an error that says which there are.
+    pub(crate) fn part_named(&self, host: NodeId, name: &str) -> Result<Part, ActionError> {
+        let told = self.parts(host).ok().flatten().unwrap_or_default().parts;
+        let names: Vec<_> = told.iter().take(12).map(|part| part.name.clone()).collect();
+        let more = if told.len() > 12 { ", ..." } else { "" };
+        let found = told.into_iter().find(|part| part.name == name);
+        found.ok_or_else(|| {
+            ActionError::Failed(match names.is_empty() {
+                true => "the widget has no parts now".to_owned(),
+                false => {
+                    let there = names.join(", ");
+                    format!("there is no part {name:?}, only: {there}{more}")
+                }
+            })
+        })
+    }
+
     /// What an agent asks of the widget in a host goes to the application, as only that
     /// knows what the widget does with it. The answer comes with the next turn.
     pub(crate) fn ask_host(&self, host: NodeId, action: &Action) -> Result<(), ActionError> {
@@ -110,19 +127,7 @@ impl Application {
             return Err(ActionError::Unsupported);
         }
         if event == EventKind::ClickPart {
-            let told = self.parts(host).ok().flatten().unwrap_or_default().parts;
-            if !told.iter().any(|part| part.name == *text) {
-                let names: Vec<_> = told.iter().take(12).map(|part| &*part.name).collect();
-                let more = if told.len() > 12 { ", ..." } else { "" };
-                let reason = match names.is_empty() {
-                    true => "the widget has no parts now".to_owned(),
-                    false => {
-                        let there = names.join(", ");
-                        format!("there is no part {text:?}, only: {there}{more}")
-                    }
-                };
-                return Err(ActionError::Failed(reason));
-            }
+            self.part_named(host, text)?;
         }
         self.inner.enqueue(Work::Input {
             event: InputEvent::Ask {

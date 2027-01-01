@@ -5,6 +5,7 @@
 mod actions;
 mod drawing;
 mod format;
+mod host_input;
 mod issues;
 mod list;
 mod parts;

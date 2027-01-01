@@ -31,6 +31,6 @@ This is an alpha: the API still changes, and a new version may break an applicat
 
 ## Next
 
-- Keys and the pointer in the inspection, so that an agent can try a control that you have written.
+- Keys and the pointer of an agent for a control that you have written, which GTK4 has already, on Windows and macOS.
 - Names of Columns and Rows for screen readers on Windows and macOS.
 - The texts of menu entries such as Copy and Quit in the language of the user, with GTK4.
