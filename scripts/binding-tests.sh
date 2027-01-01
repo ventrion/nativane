@@ -756,7 +756,10 @@ test_typescript() {
     local flags=() tests=() beside=()
     headers=$(node_files) || return 1
     cd "$files"
-    npm ci --no-audit --no-fund
+    # On somebody's Mac nothing is fetched without them: what is there has to do.
+    if [[ ! $is_macos || -n ${CI:-} || ! -d node_modules ]]; then
+        npm ci --no-audit --no-fund
+    fi
     local sources=(native/calls.c native/loop.c native/nested.c native/generated.c)
     flags=(-DNATIVANE_TEST_SUPPORT "-DNATIVANE_TEST_$(tr 'a-z' 'A-Z' <<< "$backend")"
         -I "$files/node_modules/node-api-headers/include" -I "$root/crates/nativane-ffi/include")

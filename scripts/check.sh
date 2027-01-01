@@ -697,10 +697,16 @@ macos_go() {
     step go-binding-headless scripts/binding-tests.sh go headless
 }
 macos_typescript() {
-    # Nothing is installed for it on the Mac of somebody.
-    if [[ -z ${CI:-} ]] && ! command -v node > /dev/null; then
-        echo "[$part] typescript-binding: skipped, as there is no Node"
-        return
+    # On the Mac of somebody nothing is installed for it, and nothing fetched from npm.
+    if [[ -z ${CI:-} ]]; then
+        local lacks=''
+        [[ -d bindings/typescript/node_modules ]] ||
+            lacks="its packages, which \`npm ci\` in bindings/typescript would fetch"
+        command -v node > /dev/null || lacks=Node
+        if [[ $lacks ]]; then
+            echo "[$part] typescript-binding: skipped, as this Mac does not have $lacks"
+            return
+        fi
     fi
     step typescript-binding scripts/binding-tests.sh typescript appkit
     step typescript-binding-headless scripts/binding-tests.sh typescript headless
