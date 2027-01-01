@@ -383,7 +383,7 @@ impl Driver {
     /// Expects that an action is refused for this reason, and does nothing.
     #[track_caller]
     pub fn expect_refused(&mut self, target: &str, action: ActionKind, reason: Refusal) {
-        let what = format!("{} on {target}", action_name(action));
+        let what = format!("{} on {target}", action.name());
         let value = match action {
             // A number that no slider allows by default, so that one that is
             // refused for no other reason is refused for its limits.
@@ -435,7 +435,7 @@ impl Driver {
         let kind = self.node(target).kind;
         let result: ActionResult = self.call(action_call(target, action, value));
         if let Some(error) = &result.turn_error {
-            self.fail(format!("{} on {target}: {error}", action_name(action)));
+            self.fail(format!("{} on {target}: {error}", action.name()));
         }
         self.coverage.action(&kind, action);
         result
@@ -974,11 +974,7 @@ fn issue_line(id: &str, path: &str, issue: &Issue) -> String {
 }
 
 fn action_call(target: &str, action: ActionKind, value: Option<Argument>) -> Call {
-    Call::Action(ActionParams {
-        target: target.into(),
-        action,
-        value,
-    })
+    Call::Action(ActionParams::new(target, action, value))
 }
 
 fn keys_argument(keys: &[&str]) -> Argument {

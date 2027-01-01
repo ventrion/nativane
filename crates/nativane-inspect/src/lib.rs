@@ -17,6 +17,7 @@
 
 #[cfg(feature = "application")]
 mod handle;
+mod host_input;
 #[cfg(feature = "application")]
 mod issues;
 pub mod limits;

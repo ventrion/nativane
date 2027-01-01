@@ -149,11 +149,7 @@ impl Drop for CloseLater {
 }
 
 fn act(target: &str, action: ActionKind) -> Call {
-    Call::Action(ActionParams {
-        target: target.into(),
-        action,
-        value: None,
-    })
+    Call::Action(ActionParams::new(target, action, None))
 }
 
 fn connect(directory: &Path) -> Client {

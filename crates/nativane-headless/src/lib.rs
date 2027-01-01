@@ -66,7 +66,8 @@
 //!
 //! The backend has the capability `multiple_windows`, but neither `screenshot`
 //! nor `native_host`: a NativeHost can only be given a stand-in, for tests that
-//! need something with a size and a type name in it. [`Headless::run`] runs the turns that were requested, and
+//! need something with a size and a type name in it. That takes the pointer and keys too, which
+//! [`Headless::take_inputs`] tells. [`Headless::run`] runs the turns that were requested, and
 //! [`Headless::run_until_finished`] is a loop for an application that is
 //! operated from outside, through inspection for example.
 //!
@@ -90,10 +91,11 @@ use std::time::Duration;
 
 use nativane_core::{
     Action, ActionError, Application, Around, Backend, BackendError, BackendInfo, Capability,
-    CaptureError, Children, CopyRequest, EnumValue, Image, ImageFileError, InputEvent, InputSink,
-    Insets, Key, LayoutMode, ListRows, MAX_LENGTH, MeasureRequest, MenuRole, NodeId, Observed, Op,
-    PasteRequest, PropertyId, Rect, Scale, ScrollAxis, Shortcut, Size, TableRows, TurnError,
-    UsageError, Value, View, WidgetKind, column_widths, positions_to_show,
+    CaptureError, Children, CopyRequest, EnumValue, HostKey, Image, ImageFileError, InputEvent,
+    InputRequest, InputSink, InputStep, Insets, Key, LayoutMode, ListRows, MAX_LENGTH,
+    MeasureRequest, MenuRole, Modifiers, NodeId, Observed, Op, PasteRequest, PropertyId, Rect,
+    Scale, ScrollAxis, Shortcut, Size, TableRows, TurnError, UsageError, Value, View, WidgetKind,
+    column_widths, positions_to_show,
 };
 
 use drawing::Drawing;
@@ -138,6 +140,10 @@ struct Platform {
     controls: RefCell<HashMap<NodeId, Control>>,
     /// What is in the NativeHosts, also in those that have no control yet.
     contents: RefCell<HashMap<NodeId, StandIn>>,
+    /// What the stand-ins have got of the pointer and of keys.
+    inputs: RefCell<Vec<(NodeId, InputStep, Modifiers)>>,
+    is_input_late: Cell<bool>,
+    inputs_asked: RefCell<Vec<(NodeId, InputRequest)>>,
     focus: Cell<Option<NodeId>>,
     /// The TextInput or TextArea whose text is selected.
     selected: Cell<Option<NodeId>>,
@@ -269,6 +275,9 @@ impl HeadlessBackend {
             thread: thread::current(),
             controls: RefCell::default(),
             contents: RefCell::default(),
+            inputs: RefCell::default(),
+            is_input_late: Cell::new(false),
+            inputs_asked: RefCell::default(),
             focus: Cell::new(None),
             selected: Cell::new(None),
             clipboard: RefCell::default(),
@@ -608,6 +617,56 @@ impl Headless {
         let content = self.0.contents.borrow_mut().remove(&host);
         self.0.sink.invalidate_measurement(host);
         Ok(content)
+    }
+
+    /// What the stand-ins have got of the pointer and of keys since this was called last, each
+    /// step with the host and the keys that were held.
+    pub fn take_inputs(&self) -> Vec<(NodeId, InputStep, Modifiers)> {
+        self.0.inputs.take()
+    }
+
+    /// Whether input for a stand-in is on its way until [`input_arrives`](Self::input_arrives),
+    /// as on a platform, where it takes some turns of the loop.
+    pub fn input_later(&self, is_late: bool) {
+        self.0.is_input_late.set(is_late);
+    }
+
+    /// The stand-ins get the input that is on its way.
+    pub fn input_arrives(&self) {
+        for (host, request) in self.0.inputs_asked.take() {
+            self.give_input(host, request);
+        }
+    }
+
+    /// A stand-in takes the focus when it is pressed, and Tab takes it out again.
+    fn give_input(&self, host: NodeId, request: InputRequest) {
+        let takes_focus = {
+            let contents = self.0.contents.borrow();
+            contents.get(&host).map(|content| content.takes_focus)
+        };
+        let Some(takes_focus) = takes_focus else {
+            let reason = "the widget is no longer in the NativeHost";
+            return request.answer(Err(ActionError::Failed(reason.into())));
+        };
+        for (sent, step) in request.steps().iter().enumerate() {
+            let mut with = request.with();
+            match step {
+                InputStep::Key(key) => {
+                    if self.0.focus.get() != Some(host) {
+                        let error = request.focus_is_elsewhere(sent);
+                        return request.answer(Err(error));
+                    }
+                    with = key.with;
+                    if key.key == HostKey::Tab {
+                        self.0.focus.set(None);
+                    }
+                }
+                InputStep::Down(_) if takes_focus => self.0.focus.set(Some(host)),
+                _ => {}
+            }
+            self.0.inputs.borrow_mut().push((host, *step, with));
+        }
+        request.answer(Ok(()));
     }
 
     /// The control of a node, if the backend has one.
@@ -1621,6 +1680,7 @@ impl Backend for HeadlessBackend {
                 Capability::MultipleWindows,
                 Capability::Menus,
                 Capability::FileDialogs,
+                Capability::HostInput,
             ],
             layout: LayoutMode::Core,
         }
@@ -1832,6 +1892,14 @@ impl Backend for HeadlessBackend {
             _ => return Err(ActionError::Unsupported),
         }
         Ok(())
+    }
+
+    fn input(&mut self, node: NodeId, request: InputRequest) {
+        self.0.outdate(node);
+        match self.0.0.is_input_late.get() {
+            true => self.0.0.inputs_asked.borrow_mut().push((node, request)),
+            false => self.0.give_input(node, request),
+        }
     }
 
     fn copy_text(&mut self, request: CopyRequest) {

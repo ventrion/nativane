@@ -146,12 +146,53 @@ pub struct ActionParams {
     /// `click` needs the button: `confirm`, `reject` or `cancel`. No other action takes one.
     /// For an OpenDialog, `set_value` takes the full path that the user is to have chosen, or
     /// a list of them, and for a SaveDialog one path. Whether it exists is not checked.
+    ///
+    /// The actions for the widget in a NativeHost need one. A place is `x,y` in logical pixels
+    /// from the top left corner of the host, or the name of a part, whose middle it is then:
+    /// `hover` and `press` take one place, `drag` a list of two or more, and `wheel` a list of a
+    /// place and the notches to turn, such as `3`, or `-3` for up. `key` takes a key or a list
+    /// of them, such as `Right` or `Ctrl+Shift+End`, and `type` the text.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub value: Option<Argument>,
+    /// For `press` and `drag`, the keys that are held: `Shift`, `Ctrl` or `Alt`, joined with
+    /// `+`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub with: Option<String>,
+    /// For `press` and `drag`, the button of the pointer. Left out, it is the left one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub button: Option<Button>,
+    /// For `press`: whether it is a double click.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub double: Option<bool>,
 }
 
-/// Says in the schema that `set_value` and `resize` need a `value` and that no
-/// other action but `scroll_to` and `click` takes one. A null value is none.
+impl ActionParams {
+    /// An action without the members that only `press` and `drag` have.
+    pub fn new(target: impl Into<String>, action: ActionKind, value: Option<Argument>) -> Self {
+        ActionParams {
+            target: target.into(),
+            action,
+            value,
+            with: None,
+            button: None,
+            double: None,
+        }
+    }
+}
+
+/// A button of the pointer.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum Button {
+    /// The left one.
+    Left,
+    /// The right one.
+    Right,
+}
+
+/// Says in the schema that `set_value`, `resize` and the actions for the widget in a
+/// NativeHost need a `value` and that no other action but `scroll_to` and `click` takes one. A
+/// null value is none.
 fn value_for_set_value(schema: &mut Schema) {
     let of_actions = |names: &[&str]| json!({ "properties": { "action": { "enum": names } }, "required": ["action"] });
     let needed = json!({
@@ -159,7 +200,19 @@ fn value_for_set_value(schema: &mut Schema) {
         "required": ["value"]
     });
     let none = json!({ "properties": { "value": { "type": "null" } } });
-    schema.insert("if".into(), of_actions(&["set_value", "resize"]));
+    schema.insert(
+        "if".into(),
+        of_actions(&[
+            "set_value",
+            "resize",
+            "hover",
+            "press",
+            "drag",
+            "wheel",
+            "key",
+            "type",
+        ]),
+    );
     schema.insert("then".into(), needed);
     let otherwise = json!({ "if": { "not": of_actions(&["scroll_to", "click"]) }, "then": none });
     schema.insert("else".into(), otherwise);
@@ -197,6 +250,55 @@ pub enum ActionKind {
     /// Change the size of the content area of a window, like dragging its
     /// border.
     Resize,
+    /// Move the pointer over the widget in a NativeHost, where it stays. This and the
+    /// following ones give the widget what a user would, and call no handler themselves.
+    Hover,
+    /// Press and release a button of the pointer in the widget in a NativeHost. `click` with a
+    /// part asks the application instead, and not the widget.
+    Press,
+    /// Press a button in the widget in a NativeHost, move and release it.
+    Drag,
+    /// Turn the wheel over the widget in a NativeHost.
+    Wheel,
+    /// Press keys, one after the other, while the focus is in a NativeHost.
+    Key,
+    /// Type a text, while the focus is in a NativeHost.
+    Type,
+}
+
+impl ActionKind {
+    /// Whether it is pointer or key input for the widget in a NativeHost.
+    pub const fn is_input(self) -> bool {
+        matches!(
+            self,
+            ActionKind::Hover
+                | ActionKind::Press
+                | ActionKind::Drag
+                | ActionKind::Wheel
+                | ActionKind::Key
+                | ActionKind::Type
+        )
+    }
+
+    /// How the protocol calls it.
+    pub const fn name(self) -> &'static str {
+        match self {
+            ActionKind::Click => "click",
+            ActionKind::SetValue => "set_value",
+            ActionKind::Toggle => "toggle",
+            ActionKind::Submit => "submit",
+            ActionKind::Focus => "focus",
+            ActionKind::ScrollTo => "scroll_to",
+            ActionKind::Close => "close",
+            ActionKind::Resize => "resize",
+            ActionKind::Hover => "hover",
+            ActionKind::Press => "press",
+            ActionKind::Drag => "drag",
+            ActionKind::Wheel => "wheel",
+            ActionKind::Key => "key",
+            ActionKind::Type => "type",
+        }
+    }
 }
 
 /// The most rows that `node` tells of at once.
@@ -330,7 +432,8 @@ pub enum Refusal {
     /// The node or an ancestor is invisible.
     Hidden,
     /// A Dialog, a Message or a dialog for files is in front of the window of the node, and
-    /// has to be closed or answered first.
+    /// has to be closed or answered first. For input to a NativeHost also: something else is on
+    /// top of it at the place.
     Covered,
     /// The node or an ancestor is disabled.
     Disabled,
@@ -880,13 +983,15 @@ fn parse_call(message: &[u8], id: &mut Option<Id>) -> Result<Call, Error> {
 }
 
 fn action_params(params: Json) -> Result<ActionParams, Error> {
-    let mut params = Params::read("action", &["target", "action", "value"], params)?;
+    let members = ["target", "action", "value", "with", "button", "double"];
+    let mut params = Params::read("action", &members, params)?;
     let target = params.string("target")?;
     let name = Json::String(params.string("action")?);
     let action: ActionKind = serde_json::from_value(name.clone()).map_err(|_| {
         invalid_params(format!(
             "\"action\" must be \"click\", \"set_value\", \"toggle\", \"submit\", \"focus\", \
-             \"scroll_to\", \"close\" or \"resize\", not {name}"
+             \"scroll_to\", \"close\", \"resize\", \"hover\", \"press\", \"drag\", \"wheel\", \"key\" or \
+             \"type\", not {name}"
         ))
     })?;
     let value = match params.optional("value") {
@@ -908,13 +1013,44 @@ fn action_params(params: Json) -> Result<ActionParams, Error> {
     };
     let is_needed = matches!(action, ActionKind::SetValue | ActionKind::Resize);
     let is_allowed = is_needed || matches!(action, ActionKind::ScrollTo | ActionKind::Click);
-    if is_needed && value.is_none() || !is_allowed && value.is_some() {
+    // What is missing for input, `host_input` says with an example.
+    let is_wrong = is_needed && value.is_none() || !is_allowed && value.is_some();
+    if is_wrong && !action.is_input() {
         return Err(invalid_params(VALUE_FOR_SET_VALUE.into()));
     }
+    let with = match params.optional("with") {
+        None => None,
+        Some(Json::String(with)) => Some(with),
+        Some(other) => {
+            let other = json_type(&other);
+            let message = format!("\"with\" must be a string such as \"Shift\", not {other}");
+            return Err(invalid_params(message));
+        }
+    };
+    let button = match params.optional("button") {
+        None => None,
+        Some(name) => Some(serde_json::from_value(name.clone()).map_err(|_| {
+            invalid_params(format!(
+                "\"button\" must be \"left\" or \"right\", not {name}"
+            ))
+        })?),
+    };
+    let double = match params.optional("double") {
+        None => None,
+        Some(Json::Bool(double)) => Some(double),
+        Some(other) => {
+            let other = json_type(&other);
+            let message = format!("\"double\" must be true or false, not {other}");
+            return Err(invalid_params(message));
+        }
+    };
     Ok(ActionParams {
         target,
         action,
         value,
+        with,
+        button,
+        double,
     })
 }
 

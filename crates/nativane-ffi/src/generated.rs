@@ -47,6 +47,7 @@ pub(crate) fn capability(code: i32) -> Option<Capability> {
         3 => Some(Capability::NativeHost),
         4 => Some(Capability::Menus),
         5 => Some(Capability::FileDialogs),
+        6 => Some(Capability::HostInput),
         _ => None,
     }
 }
