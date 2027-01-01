@@ -5,6 +5,7 @@
 
 const nativane_entry nativane_entries[] = {
     {"appDestroy", NATIVANE_NODE, {.node_ = nva_app_destroy}},
+    {"appQuit", NATIVANE_NODE, {.node_ = nva_app_quit}},
     {"nodeAppend", NATIVANE_OTHER, {.other_ = nva_node_append}},
     {"nodeInsert", NATIVANE_INSERT, {.insert_ = nva_node_insert}},
     {"nodeDetach", NATIVANE_NODE, {.node_ = nva_node_detach}},

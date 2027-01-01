@@ -41,6 +41,7 @@ const OF_NO_KIND: &[&str] = &[
     "nva_node_open",
     "nva_node_scroll_to",
     "nva_app_destroy",
+    "nva_app_quit",
     "nva_source_new",
     "nva_source_changed",
     "nva_value_set_bool",

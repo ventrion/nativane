@@ -740,9 +740,11 @@ test_typescript() {
     [[ ! $is_windows && ! $is_macos ]] || { echo "typescript runs on Linux only so far" >&2; return 1; }
     cd "$files"
     npm ci --no-audit --no-fund
+    # Its headers of libuv are those of the version that runs the tests.
     flags=(-std=c11 -Wall -Wextra -Werror -O2 -fPIC -shared -DNATIVANE_TEST_SUPPORT
-        -I "$files/node_modules/node-api-headers/include" -I "$root/crates/nativane-ffi/include")
-    "${CC:-cc}" "${flags[@]}" native/calls.c native/generated.c -o "$addon" \
+        -I "$files/node_modules/node-api-headers/include" -I "$root/crates/nativane-ffi/include"
+        -isystem "$(node -p 'path.resolve(process.execPath, "../../include/node")')")
+    "${CC:-cc}" "${flags[@]}" native/calls.c native/loop.c native/generated.c -o "$addon" \
         -L "$out" -lnativane_ffi -lm "-Wl,-rpath,$out"
     run 60 npm run check
     NATIVANE_ADDON=$addon run 60 npm test

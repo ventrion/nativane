@@ -131,6 +131,7 @@ const textStyleArguments = (value: TextStyle): [number] => [textStyleCodes[value
 /** The functions of the addon that call one of the library each. */
 export interface Functions {
   appDestroy: (node: bigint) => number;
+  appQuit: (node: bigint) => number;
   nodeAppend: (node: bigint, other: bigint) => number;
   nodeInsert: (node: bigint, other: bigint, index: number) => number;
   nodeDetach: (node: bigint) => number;

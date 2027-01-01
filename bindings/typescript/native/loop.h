@@ -1,0 +1,12 @@
+/* The loop of Node and that of the platform on one thread. See loop.c. */
+#ifndef NATIVANE_TYPESCRIPT_LOOP_H
+#define NATIVANE_TYPESCRIPT_LOOP_H
+
+#include <node_api.h>
+#include <stdbool.h>
+
+/* Adds `loopRun` to what the addon exports, and in a build for the tests what they
+   ask the loop. Returns false if Node could not. */
+bool nativane_add_loop(napi_env env, napi_value exports);
+
+#endif

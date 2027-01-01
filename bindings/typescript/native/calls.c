@@ -14,6 +14,7 @@
 #include <string.h>
 
 #include "calls.h"
+#include "loop.h"
 
 #ifdef _MSC_VER
 #define NATIVANE_THREAD __declspec(thread)
@@ -315,12 +316,21 @@ static void leave(running *now)
     napi_close_handle_scope(now->env, now->scope);
 }
 
+static void react(running *now, size_t count, const napi_value *arguments)
+{
+    napi_value global, result;
+    if (napi_get_global(now->env, &global) == napi_ok
+            && napi_make_callback(now->env, NULL, global, now->function, count, arguments, &result)
+                    == napi_pending_exception)
+        report(now->env);
+}
+
 static void on_task(void *user_data)
 {
     running now;
     if (!enter(user_data, &now))
         return;
-    call(&now, 0, NULL);
+    react(&now, 0, NULL);
     leave(&now);
 }
 
@@ -679,7 +689,8 @@ NAPI_MODULE_INIT()
 {
     bool is_good = add(env, exports, "appNew", app_new, NULL)
             && add(env, exports, "lastError", last_error, NULL)
-            && add(env, exports, "callbacks", callbacks, NULL);
+            && add(env, exports, "callbacks", callbacks, NULL)
+            && nativane_add_loop(env, exports);
 #ifdef NATIVANE_TEST_SUPPORT
     is_good = is_good && add(env, exports, "testRun", test_run, NULL)
             && add(env, exports, "testPost", test_post, NULL)

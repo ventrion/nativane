@@ -12,6 +12,9 @@ interface ByHand {
   appNew: (id: string) => bigint;
   /** What was wrong with the last call that has failed. */
   lastError: () => string;
+  /** Runs an application on the loop of Node. `ended` is called once: with 0, or with the
+   * status and the message of its error. */
+  loopRun: (app: bigint, ended: (status: number, message: string) => void) => void;
   /** How many functions of JavaScript the library holds. */
   callbacks: () => number;
 }
@@ -23,6 +26,11 @@ export interface ForTests {
   testQuit: (app: bigint) => number;
   testPerform: (node: bigint, action: string) => number;
   testProperty: (node: bigint, name: string) => string;
+  /** How many steps have run, how often Node has worked within one, and whether the addon
+   * knows what Node waits for. */
+  testLoop: () => { steps: number; roundsWithin: number; watches: boolean };
+  /** Has this thread do without that, if it has not run an application yet. */
+  testBlind: () => void;
 }
 
 const path = process.env["NATIVANE_ADDON"] ??
