@@ -78,7 +78,7 @@ pub mod library {
         /// HTML to show instead of a page. Its scripts have nativane.send(text) and nativane.onmessage = (text) => {}.
         fn set_html(&self, html: &str) -> Result<(), Error>;
 
-        /// Another page is shown, because the user has followed a link for example. The address is empty for HTML of the application.
+        /// Another page is there, because the user has followed a link for example. It is shown once this was handled; a program in C says so with address_heard after each event. The address is empty for HTML of the application.
         fn on_address(&self, tell: Box<dyn Fn(String)>) -> Result<(), Error>;
 
         /// Called once for each event that `on_address` has told, in their order, when the
@@ -201,7 +201,7 @@ mod binding {
                 *self
             }
 
-            /// Another page is shown, because the user has followed a link for example. The address is empty for HTML of the application.
+            /// Another page is there, because the user has followed a link for example. It is shown once this was handled; a program in C says so with address_heard after each event. The address is empty for HTML of the application.
             #[track_caller]
             pub fn on_address(&self, handler: impl FnMut(String) + 'static) -> Browser {
                 self.0.on("on_address", handler, Library_::on_address);

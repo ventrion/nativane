@@ -120,6 +120,14 @@ pub fn is_page_shown(widget: &Widget) -> bool {
     web.is_visible() && web.can_target()
 }
 
+/// Whether neither the pointer, the keys nor a screen reader reach the page.
+pub fn is_kept_from_input(widget: &Widget) -> bool {
+    let web = widget.first_child().unwrap();
+    let hidden = gtk4::AccessibleState::Hidden;
+    let is_hidden = gtk4::test_accessible_has_state(&web, hidden);
+    !web.is_mapped() || !web.can_target() && !web.can_focus() && is_hidden
+}
+
 /// Where the focus of a window is, seen from the view in it.
 pub fn focus(window: &gtk4::Window) -> &'static str {
     let focus = gtk4::prelude::GtkWindowExt::focus(window);
@@ -218,6 +226,16 @@ impl Desk {
     /// Drags an address from elsewhere into the middle of a view. The answer is whether that
     /// can be done here.
     pub fn drop_into(&self, view: &Widget, address: &str) -> bool {
+        self.drag(view, address, true);
+        true
+    }
+
+    /// The same where nothing takes it.
+    pub fn drag_over(&self, view: &Widget, address: &str) {
+        self.drag(view, address, false);
+    }
+
+    fn drag(&self, view: &Widget, address: &str, is_taken: bool) {
         let source = gtk4::Label::new(Some("Drag me"));
         self.all.prepend(&source);
         let bytes = glib::Bytes::from_owned(format!("{address}\r\n"));
@@ -272,13 +290,12 @@ impl Desk {
                 send(MOTION, 0, (left + turn / 20 % 3, top));
             }
             let drop = over.drop();
-            drop.is_some_and(|drop| !drop.actions().is_empty()) && turn > 100
+            drop.is_some_and(|drop| !is_taken || !drop.actions().is_empty()) && turn > 100
         });
         send(BUTTON_RELEASE, 1, (left, top));
         wait_until("the drag to end", || state.get() == "ended");
         view.remove_controller(&over);
         self.all.remove(&source);
-        true
     }
 
     /// Whether the user is asked for a file.

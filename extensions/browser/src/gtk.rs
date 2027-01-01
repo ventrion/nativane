@@ -118,12 +118,17 @@ struct Shown {
 }
 
 impl Shown {
-    /// Takes the page away for good. Nobody hears of it any more, as each signal asks
-    /// [`current`] first.
-    fn end(&self) {
+    /// What the user chooses there is for the page that has asked, which goes.
+    fn close_dialog(&self) {
         if let Some(dialog) = self.dialog.take() {
             dialog.cancel();
         }
+    }
+
+    /// Takes the page away for good. Nobody hears of it any more, as each signal asks
+    /// [`current`] first.
+    fn end(&self) {
+        self.close_dialog();
         self.web.unparent();
         if self.is_begun.get() {
             self.web.stop_loading();
@@ -349,6 +354,7 @@ impl View {
             self.frame.grab_focus();
         }
         if let Some(shown) = &*self.shown.borrow() {
+            shown.close_dialog();
             shown.web.set_visible(false);
             shown.web.set_is_muted(true);
         }

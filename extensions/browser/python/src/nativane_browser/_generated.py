@@ -48,8 +48,9 @@ class Browser(Extension):
         return self._set("html", builtins.str, html)
 
     def on_address(self, handler: Callable[[builtins.str], object]) -> Self:
-        """Another page is shown, because the user has followed a link for example. The
-        address is empty for HTML of the application."""
+        """Another page is there, because the user has followed a link for example. It
+        is shown once this was handled; a program in C says so with address_heard after
+        each event. The address is empty for HTML of the application."""
         return self._on("on_address", builtins.str, handler)
 
     def on_title(self, handler: Callable[[builtins.str], object]) -> Self:

@@ -62,7 +62,7 @@ fn a_page_is_shown_only_once_its_address_was_told() {
             .unwrap();
         // What the application takes for the address of the page.
         let mut believes = String::new();
-        let undoes = random.below(4) == 0;
+        let (undoes, mut is_mute) = (random.below(4) == 0, false);
         let (mut steps, mut hidden_for, mut was_covered) = (Vec::new(), Duration::ZERO, false);
         for _ in 0..8 + random.below(24) {
             let page = PAGES[random.below(PAGES.len())];
@@ -138,7 +138,8 @@ fn a_page_is_shown_only_once_its_address_was_told() {
                     false => "nothing",
                 },
                 17 => {
-                    view.answer_with(None);
+                    // Of a page that is there already the last address is then kept.
+                    is_mute |= view.answer_with(None);
                     "cannot answer"
                 }
                 18 => {
@@ -224,8 +225,27 @@ fn a_page_is_shown_only_once_its_address_was_told() {
                 "{sequence}: hidden for {hidden_for:?}: {steps:#?}"
             );
         }
-        // In the end nothing is under way and hidden, and who was not shown has an error.
         engine.cover(false);
+        // All answer and handle what they have. What the application takes for the address is
+        // then that of the page to the letter.
+        if random.below(2) == 0 {
+            for _ in 0..6 {
+                engine.pass(Duration::from_millis(100));
+                engine.view().answer();
+                for address in events.take() {
+                    believes = address;
+                    library.address_heard().unwrap();
+                }
+            }
+            let view = engine.view();
+            if view.seen() == Seen::Shown && !is_mute {
+                let here = Some(view.address()).filter(|one| !one.starts_with("nativane"));
+                let here = here.unwrap_or_default();
+                assert_eq!(believes, here, "{sequence}: {steps:#?}");
+                *kinds.entry("is known to the letter").or_default() += 1;
+            }
+        }
+        // In the end nothing is under way and hidden, and who was not shown has an error.
         let is_hidden = engine.view().seen() != Seen::Shown;
         let is_under_way = engine.view().coming().is_some() || engine.view().has_page();
         errors.take();
@@ -242,7 +262,13 @@ fn a_page_is_shown_only_once_its_address_was_told() {
             *kinds.entry("is taken away").or_default() += 1;
         }
     }
-    for kind in ["is shown", "is taken away", "steps", "handles"] {
+    for kind in [
+        "is shown",
+        "is taken away",
+        "is known to the letter",
+        "steps",
+        "handles",
+    ] {
         assert!(kinds[kind] > 5_000, "{kinds:?}");
     }
     println!("{kinds:?}");

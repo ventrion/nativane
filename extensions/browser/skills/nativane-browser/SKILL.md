@@ -72,7 +72,7 @@ To make one: `browser(ui)`, in C++ `nativane_browser::browser(ui)`, in Go `brows
 
 | Event | When |
 |---|---|
-| `on_address(handler)` | Another page is shown, because the user has followed a link for example. The address is empty for HTML of the application. The handler gets `address`, `string`. |
+| `on_address(handler)` | Another page is there, because the user has followed a link for example. It is shown once this was handled; a program in C says so with address_heard after each event. The address is empty for HTML of the application. The handler gets `address`, `string`. |
 | `on_title(handler)` | The page has another title. The handler gets `title`, `string`: The title, which may be empty. |
 | `on_error(handler)` | A page cannot be loaded or shown. The handler gets `text`, `string`: Why, for people. |
 | `on_new_window(handler)` | The user wants a page in a new window. None opens. The handler gets `address`, `string`: The page, which begins with http:// or https://. |

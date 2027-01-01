@@ -41,13 +41,12 @@ pub fn short(address: &str) -> String {
     }
 }
 
-/// The host of an address with its port, or all of one that has none, without a place in it.
-pub fn host(address: &str) -> &str {
-    let end = |text: &str, ends: &[char]| text.find(ends).unwrap_or(text.len());
+/// The host of an address with its port, or all of one that has none.
+fn host(address: &str) -> &str {
     let Some((_, rest)) = address.split_once("://") else {
-        return &address[..end(address, &['?', '#'])];
+        return address;
     };
-    let host = &rest[..end(rest, &['/', '?', '#'])];
+    let host = &rest[..rest.find(['/', '?', '#']).unwrap_or(rest.len())];
     host.rsplit_once('@').map_or(host, |(_, host)| host)
 }
 
