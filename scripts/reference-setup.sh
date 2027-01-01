@@ -4,7 +4,7 @@
 # command `nativane` and closes it. `cargo xtask gen` copies the steps between
 # the markers into the skill, so what it says is what is run here.
 #
-#   scripts/reference-setup.sh rust|cpp|python|go
+#   scripts/reference-setup.sh rust|cpp|python|go|typescript
 #
 # It needs GTK4 and a display, so it runs in the container of scripts/check.sh,
 # after the command has been built. On macOS it runs as it is, and follows the steps for
@@ -26,7 +26,7 @@ checkout=$work/nativane
 nativane=$target/debug/nativane
 
 usage() {
-    echo "usage: scripts/reference-setup.sh rust|cpp|python|go" >&2
+    echo "usage: scripts/reference-setup.sh rust|cpp|python|go|typescript" >&2
     exit 2
 }
 
@@ -138,6 +138,65 @@ run_go() {
     # snippet: go-run
     NATIVANE_INSPECT=1 go run .
     # end: go-run
+}
+
+# What the steps for TypeScript need, as far as the reader has it already.
+prepare_typescript() {
+    cp "$checkout/bindings/typescript/examples/tasks.ts" notes.ts
+    export npm_config_offline=true npm_config_audit=false npm_config_fund=false
+    # Some installations of Node come without its headers. Then those of nodejs.org, which
+    # scripts/binding-tests.sh fetches in the same way.
+    [[ -z ${NODE_HEADERS:-} ]] || return 0
+    local beside directory
+    beside=$(node -p 'path.resolve(process.execPath, "../../include/node")')
+    [[ ! -f $beside/uv.h ]] || return 0
+    directory=$target/node-files/$(node -p process.version)
+    if [[ ! -f $directory/uv.h ]]; then
+        rm -rf "$directory" "$directory.new"
+        mkdir -p "$directory.new"
+        node "$root/scripts/node-files.mjs" "$directory.new"
+        (cd "$directory.new" && tar -xzf headers.tar.gz --strip-components=3)
+        mv "$directory.new" "$directory"
+    fi
+    export NODE_HEADERS=$directory
+}
+
+build_typescript() {
+    prepare_typescript
+    # snippet: typescript-build
+    (cd ../nativane && cargo build -p nativane-ffi)
+    headers=${NODE_HEADERS:-$(node -p 'path.resolve(process.execPath, "../../include/node")')}
+    cc -shared -pthread -fPIC -O2 -o nativane.node ../nativane/bindings/typescript/native/*.c \
+        -isystem "$headers" -I ../nativane/crates/nativane-ffi/include \
+        -L ../nativane/target/debug -lnativane_ffi -lm -Wl,-rpath,"$PWD/../nativane/target/debug"
+    export NATIVANE_ADDON="$PWD/nativane.node"
+    npm init --yes
+    npm pkg set type=module
+    npm install ../nativane/bindings/typescript
+    # end: typescript-build
+}
+
+build_typescript_macos() {
+    prepare_typescript
+    # snippet: typescript-build-macos
+    (cd ../nativane && cargo build -p nativane-ffi)
+    headers=${NODE_HEADERS:-$(node -p 'path.resolve(process.execPath, "../../include/node")')}
+    cc -bundle -undefined dynamic_lookup -fPIC -O2 -o nativane.node \
+        ../nativane/bindings/typescript/native/*.c \
+        -isystem "$headers" -I ../nativane/crates/nativane-ffi/include \
+        -L ../nativane/target/debug -lnativane_ffi -framework CoreFoundation \
+        -Wl,-rpath,"$PWD/../nativane/target/debug"
+    export NATIVANE_ADDON="$PWD/nativane.node"
+    npm init --yes
+    npm pkg set type=module
+    npm install ../nativane/bindings/typescript
+    # end: typescript-build-macos
+}
+
+run_typescript() {
+    # snippet: typescript-run
+    NATIVANE_INSPECT=1 node notes.ts
+    # end: typescript-run
 }
 
 [[ -n $language && $(type -t "build_$language") == function ]] || usage

@@ -32,13 +32,13 @@ use thiserror::Error;
 
 use crate::rust::{pascal, snake};
 use crate::{Children, Enum, EnumValue, Kind, KindEvent, Property, Spec, Type};
-use crate::{cpp, go, notes, python, rust_binding};
+use crate::{cpp, go, notes, python, rust_binding, typescript};
 
 /// Where the templates are.
 pub const TEMPLATES: &str = "docs/reference";
 
 /// The template of each generated file, and the file.
-pub const FILES: [(&str, &str); 5] = [
+pub const FILES: [(&str, &str); 6] = [
     ("docs/reference/skill.md.in", "skills/nativane/SKILL.md"),
     (
         "docs/reference/rust.md.in",
@@ -53,6 +53,10 @@ pub const FILES: [(&str, &str); 5] = [
         "skills/nativane/reference/python.md",
     ),
     ("docs/reference/go.md.in", "skills/nativane/reference/go.md"),
+    (
+        "docs/reference/typescript.md.in",
+        "skills/nativane/reference/typescript.md",
+    ),
 ];
 
 /// The line that says that a file is generated.
@@ -104,8 +108,14 @@ pub fn generate(
     spec: &Spec,
     read: &dyn Fn(&str) -> io::Result<String>,
 ) -> Result<Vec<(&'static str, String)>, ReferenceError> {
-    let languages: [Option<&dyn Spelling>; 5] =
-        [None, Some(&Rust), Some(&Cpp), Some(&Python), Some(&Go)];
+    let languages: [Option<&dyn Spelling>; 6] = [
+        None,
+        Some(&Rust),
+        Some(&Cpp),
+        Some(&Python),
+        Some(&Go),
+        Some(&TypeScript),
+    ];
     FILES
         .into_iter()
         .zip(languages)
@@ -195,7 +205,8 @@ fn spell(spec: &Spec, language: &dyn Spelling, text: &str) -> Result<String, Str
             }
             Some(("do", method)) if METHODS.iter().any(|(m, _)| *m == method) => {
                 let call = language.method(method);
-                Some(call.split('(').next().unwrap_or(call).to_owned())
+                let call = call.split('(').next().unwrap_or(call);
+                language.has(method).then(|| call.to_owned())
             }
             _ => None,
         };
@@ -326,7 +337,8 @@ impl Page<'_> {
                 .collect();
             let _ = writeln!(out, "Shared properties: {}.\n", shared.join(", "));
             self.events(out, language, &kind.events)?;
-            let methods = methods_of(kind);
+            let mut methods = methods_of(kind);
+            methods.retain(|method| language.has(method));
             if !methods.is_empty() {
                 let names: Vec<_> = methods
                     .iter()
@@ -462,7 +474,7 @@ impl Page<'_> {
     fn methods(&self, out: &mut String) -> Result<(), ReferenceError> {
         let language = self.language()?;
         out.push_str("| Method | Kinds | What it does |\n|---|---|---|\n");
-        for (method, doc) in METHODS {
+        for (method, doc) in METHODS.iter().filter(|(method, _)| language.has(method)) {
             let kinds: Vec<_> = self
                 .spec
                 .kinds
@@ -536,6 +548,7 @@ pub(crate) fn fence(out: &mut String, path: &str, code: &str) {
         "cpp" | "hpp" => "cpp",
         "mm" => "objc++",
         "py" => "python",
+        "ts" => "ts",
         "go" => "go",
         "ts" => "ts",
         "sh" => "sh",
@@ -749,12 +762,17 @@ trait Spelling {
     fn value(&self, of: &Enum, value: &EnumValue) -> String;
     /// A method of [`METHODS`], as a call of it looks.
     fn method(&self, name: &str) -> &'static str;
+    /// Whether the binding has that method at all.
+    fn has(&self, _method: &str) -> bool {
+        true
+    }
 }
 
 struct Rust;
 struct Cpp;
 struct Python;
 struct Go;
+struct TypeScript;
 
 impl Spelling for Rust {
     fn id(&self) -> &'static str {
@@ -1038,6 +1056,79 @@ impl Spelling for Go {
     }
 }
 
+impl Spelling for TypeScript {
+    fn id(&self) -> &'static str {
+        "typescript"
+    }
+
+    fn event_name(&self, event: &str) -> String {
+        typescript::handler_name(event)
+    }
+
+    fn property_name(&self, property: &str) -> String {
+        typescript::name(property)
+    }
+
+    fn constructor(&self, kind: &Kind) -> String {
+        format!("ui.{}()", typescript::name(&kind.name))
+    }
+
+    fn handle(&self, kind: &Kind) -> String {
+        kind.name.clone()
+    }
+
+    fn setters(&self, property: &Property) -> Vec<String> {
+        vec![typescript::setter_signature(property)]
+    }
+
+    fn default(&self, property: &Property) -> String {
+        let value = typescript::default_value(property);
+        // The binding marks what is code, except numbers.
+        match value.parse::<f64>() {
+            Ok(_) => format!("`{value}`"),
+            Err(_) => value,
+        }
+    }
+
+    fn handler(&self, event: &KindEvent) -> (String, String) {
+        (
+            format!("{}(handler)", typescript::handler_name(&event.name)),
+            typescript::handler_type(event),
+        )
+    }
+
+    fn value(&self, _of: &Enum, value: &EnumValue) -> String {
+        format!("\"{}\"", typescript::kebab(&value.name))
+    }
+
+    fn method(&self, name: &str) -> &'static str {
+        match name {
+            "child" => "child(node)",
+            "children" => "children(first, second)",
+            "insert" => "insert(index, node)",
+            "clear" => "clear()",
+            "focus" => "focus()",
+            "scroll_into_view" => "scrollIntoView()",
+            "context_menu" => "contextMenu(menu)",
+            "remove_context_menu" => "removeContextMenu()",
+            "open" => "open(owner)",
+            "records" => "records(records, texts)",
+            "rows" => "records(records, row)",
+            "scroll_to" => "scrollTo(key)",
+            "close" => "close()",
+            "detach" => "detach()",
+            "destroy" => "destroy()",
+            "follow" => "follow(signal, show)",
+            _ => "parts(tell)",
+        }
+    }
+
+    // No widget of the platform can be in a NativeHost yet.
+    fn has(&self, method: &str) -> bool {
+        !matches!(method, "content" | "remove_content")
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1066,10 +1157,38 @@ mod tests {
     fn a_node_is_shown_without_a_signal_and_without_a_default_to_set() {
         let spec = Spec::parse(include_str!("../../../spec/nativane.toml")).unwrap();
         let names = spec.property("names").unwrap();
-        let languages: [&dyn Spelling; 4] = [&Rust, &Cpp, &Python, &Go];
+        let languages: [&dyn Spelling; 5] = [&Rust, &Cpp, &Python, &Go, &TypeScript];
         for language in languages {
             assert_eq!(language.setters(names).len(), 1);
             assert_eq!(language.default(names), "none");
+        }
+    }
+
+    #[test]
+    fn typescript_is_spelled_as_its_binding_declares_it() {
+        let spec = Spec::parse(include_str!("../../../spec/nativane.toml")).unwrap();
+        let binding = typescript::generate(&spec);
+        for kind in &spec.kinds {
+            let constructor = TypeScript.constructor(kind);
+            let method = constructor.strip_prefix("ui.").unwrap();
+            assert!(
+                binding.contains(&format!("  {method}: {}", kind.name)),
+                "{method}"
+            );
+            for property in spec.properties_of(kind) {
+                let setter = &TypeScript.setters(property)[0];
+                assert!(binding.contains(&format!("  {setter}: this")), "{setter}");
+            }
+            for event in &kind.events {
+                let (_, handler) = TypeScript.handler(event);
+                let name = TypeScript.event_name(&event.name);
+                let declared = format!("  {name}(handler: {handler}): this");
+                assert!(binding.contains(&declared), "{declared}");
+            }
+        }
+        for method in ["content", "remove_content"] {
+            assert!(!TypeScript.has(method));
+            assert!(spell(&spec, &TypeScript, &format!("{{do:{method}}}")).is_err());
         }
     }
 

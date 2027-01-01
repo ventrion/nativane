@@ -500,7 +500,7 @@ gtk_lane_address() {
 # language after the other, until the application is on the screen.
 gtk_lane_reference() {
     local language
-    for language in rust cpp python go; do
+    for language in rust cpp python go typescript; do
         step "reference-setup-$language" timeout --kill-after=10 300 scripts/reference-setup.sh "$language"
     done
 }
@@ -879,8 +879,15 @@ steps_macos() {
     # The skill says how to depend on Nativane from a checkout: follow it, one language
     # after the other, until the application is on the screen.
     step cli-build cargo build --locked -p nativane-cli
-    local language
-    for language in rust cpp python go; do
+    local language languages=(rust cpp python go)
+    local headers='path.resolve(process.execPath, "../../include/node/uv.h")'
+    # As for the tests of the binding, nothing is fetched on the Mac of somebody.
+    if [[ -n ${CI:-} || -f $(node -p "$headers" 2> /dev/null) ]]; then
+        languages+=(typescript)
+    else
+        echo "[$part] reference-setup-typescript: skipped, as this Mac does not have the headers of Node"
+    fi
+    for language in "${languages[@]}"; do
         step "reference-setup-$language" timeout --kill-after=10 300 \
             scripts/reference-setup.sh "$language"
     done
