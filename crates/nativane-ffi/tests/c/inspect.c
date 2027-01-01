@@ -75,13 +75,14 @@ static void start_inspecting(void *user_data)
 
 #ifdef __APPLE__
 
-enum { REQUESTS = 5000, LOOKERS = 2, HANDLES = 8 };
+enum { REQUESTS = 500, LOOKERS = 2, HANDLES = 8 };
 
 static atomic_int is_answered;
 
 /* Looks at what the application has open beside the connection, as `lsof` does from
    another process. A handle that is closed just then breaks the connection that it
-   belongs to, if there is another handle of it. */
+   belongs to, if there is another handle of it. With one for each request, the
+   connection did not last for more than 11 of them. */
 static void *look(void *connection)
 {
     struct socket_fdinfo info;
