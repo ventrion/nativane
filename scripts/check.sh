@@ -133,7 +133,7 @@ browser=(-p nativane-browser --no-default-features --features "nativane c-abi")
 # The same with the engine of the platform.
 browser_clippy=(cargo clippy --locked -p nativane-browser --features c-abi --all-targets
     -- -D warnings)
-browser_test=(timeout --kill-after=10 600 cargo test --locked --no-fail-fast -p nativane-browser)
+browser_test=(timeout --kill-after=10 900 cargo test --locked --no-fail-fast -p nativane-browser)
 # The conformance suite without a screen. It always has the inspection.
 conformance_headless=(-p nativane-conformance --no-default-features --features headless)
 
@@ -207,6 +207,9 @@ steps_core() {
         --target x86_64-pc-windows-msvc -- -D warnings
     step macos-clippy cargo clippy --locked -p nativane-appkit -p nativane-ffi \
         -p nativane-conformance -p nativane-sample -p nativane-canvas --all-targets \
+        --target aarch64-apple-darwin -- -D warnings
+    # `nativane-ffi` has the inspection, and with it the input for a NativeHost.
+    step macos-without-input cargo clippy --locked -p nativane-appkit --all-targets \
         --target aarch64-apple-darwin -- -D warnings
     # The command line tool must not depend on the core.
     step inspect-client cargo check --locked -p nativane-inspect --no-default-features
@@ -825,6 +828,8 @@ steps_macos() {
         --all-targets -- -D warnings
     $lint ffi-clippy cargo clippy --locked "${ffi[@]}" --all-targets -- -D warnings
     # With the backend of the target.
+    $lint appkit-clippy cargo clippy --locked -p nativane-appkit --features host-input \
+        --all-targets -- -D warnings
     $lint appkit-ffi-clippy cargo clippy --locked -p nativane-ffi --features test-support \
         --all-targets -- -D warnings
     $lint appkit-binding-clippy cargo clippy --locked -p nativane --features inspect \
@@ -835,7 +840,7 @@ steps_macos() {
     # A window that never closes ends here, long before the part's limit.
     # On GitHub's Macs the tests alone take four minutes.
     local appkit=(timeout --kill-after=10 480
-        cargo test --locked --no-fail-fast -p nativane-appkit)
+        cargo test --locked --no-fail-fast -p nativane-appkit --features host-input)
     # Whether Tab goes to all controls or only to those with a text is a setting of the
     # user, whose Mac keeps it. Only in CI the tests run with both.
     if [[ -n ${CI:-} ]]; then

@@ -14,6 +14,10 @@ categories = ["gui"]
 [package.metadata.docs.rs]
 targets = ["aarch64-apple-darwin"]
 
+[features]
+# The pointer and keys for the widget in a NativeHost, for the inspection: ADR 0040.
+host-input = []
+
 [lints]
 workspace = true
 
@@ -111,6 +115,7 @@ objc2-app-kit = { version = "0.3.2", default-features = false, features = [
     "NSLevelIndicatorCell",
     "NSOutlineView",
     "NSPopUpButton",
+    "NSPopover",
     "NSScroller",
     "NSSearchField",
     "NSSecureTextField",
@@ -119,10 +124,12 @@ objc2-app-kit = { version = "0.3.2", default-features = false, features = [
     "NSStackView",
     "NSStepper",
     "NSTrackingArea",
+    "NSViewController",
     "NSVisualEffectView",
 ] }
 objc2-core-foundation = { version = "0.3.2", default-features = false, features = [
     "std",
+    "CFArray",
     "CFData",
     "CFDate",
     "CFDictionary",
@@ -156,6 +163,7 @@ objc2-foundation = { version = "0.3.2", default-features = false, features = [
     "NSIndexSet",
     "NSNotification",
     "NSObject",
+    "NSOperation",
     "NSProcessInfo",
     "NSRange",
     "NSString",

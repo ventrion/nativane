@@ -241,7 +241,7 @@ fn an_agent_operates_the_stars() {
 }
 
 /// As a user would, and not as the application is asked above.
-#[cfg(all(windows, feature = "widget"))]
+#[cfg(all(any(target_os = "macos", windows), feature = "widget"))]
 #[test]
 fn an_agent_has_the_pointer_and_the_keys_for_the_chart() {
     let _alone = alone();
@@ -250,6 +250,10 @@ fn an_agent_has_the_pointer_and_the_keys_for_the_chart() {
     soon("a drawing", || {
         (!chart.parts("sales").is_empty()).then_some(())
     });
+    if cfg!(target_os = "macos") {
+        // A click gives it none there, as with a button of macOS.
+        chart.act("sales", ActionKind::Focus, None).unwrap();
+    }
     for (action, value, chosen) in [
         (ActionKind::Press, "Feb", "Feb: 65"),
         (ActionKind::Key, "Right", "Mar: 82"),

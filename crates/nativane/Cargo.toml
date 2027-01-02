@@ -42,6 +42,7 @@ inspect = [
     "dep:wasm-bindgen",
     "nativane-gtk?/host-input",
     "nativane-win32?/host-input",
+    "nativane-appkit?/host-input",
 ]
 
 [[test]]

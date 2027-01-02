@@ -965,7 +965,10 @@ fn the_guide_own_control_is_rated_by_an_agent_the_mouse_and_the_keys() {
     }
 
     // An agent has both for the control itself. GTK has it too, in the tests of its backend.
-    if cfg!(all(windows, feature = "win32")) {
+    if cfg!(any(
+        all(windows, feature = "win32"),
+        all(target_os = "macos", feature = "appkit")
+    )) {
         for (action, value, text) in [
             (ActionKind::Press, "100,12", "4 stars"),
             (ActionKind::Press, "1", "1 star"),
@@ -1112,7 +1115,10 @@ fn the_guide_3d_is_turned_by_nodes_by_the_user_and_by_itself() {
     }
 
     // An agent does so with its own.
-    if cfg!(all(windows, feature = "win32")) {
+    if cfg!(any(
+        all(windows, feature = "win32"),
+        all(target_os = "macos", feature = "appkit")
+    )) {
         let before = crystal.text("degrees");
         let way = ["100,100", "120,100", "140,110"].map(String::from);
         let way = Some(Argument::Strings(way.into()));

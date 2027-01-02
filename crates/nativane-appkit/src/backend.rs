@@ -244,6 +244,8 @@ pub(crate) struct Shared {
     pub windows_made: Cell<u64>,
     /// Where the next window goes. `None` before the first.
     pub next_place: Cell<Option<NSPoint>>,
+    #[cfg(feature = "host-input")]
+    pub host_input: crate::host_input::HostInput,
 }
 
 /// The views of nodes.
@@ -409,6 +411,8 @@ impl AppKitBackend {
                 has_failed: Cell::new(false),
                 windows_made: Cell::new(0),
                 next_place: Cell::new(None),
+                #[cfg(feature = "host-input")]
+                host_input: crate::host_input::HostInput::new(Weak::clone(shared)),
             })
         });
         BACKENDS.with_borrow_mut(|all| {
@@ -451,6 +455,8 @@ impl AppKitBackend {
 impl Drop for AppKitBackend {
     fn drop(&mut self) {
         autoreleasepool(|_| {
+            #[cfg(feature = "host-input")]
+            self.shared.host_input.end();
             self.shared.release_all();
             self.shared.opened.take();
             self.shared.take_sheets_down();
@@ -2194,6 +2200,8 @@ impl Backend for AppKitBackend {
                 Capability::Menus,
                 Capability::NativeHost,
                 Capability::Screenshot,
+                #[cfg(feature = "host-input")]
+                Capability::HostInput,
             ],
             layout: LayoutMode::Core,
         }
@@ -2269,10 +2277,15 @@ impl Backend for AppKitBackend {
         result
     }
 
-    fn input(&mut self, _: NodeId, request: InputRequest) {
-        let reason = "the backend for macOS has no pointer and no keys for a NativeHost yet; they \
-                      come with a later version";
-        request.answer(Err(ActionError::NotPossible(reason.into())));
+    fn input(&mut self, node: NodeId, request: InputRequest) {
+        #[cfg(feature = "host-input")]
+        self.shared.begin_input(node, request);
+        #[cfg(not(feature = "host-input"))]
+        {
+            let _ = node;
+            let reason = "the backend is built without the feature `host-input`";
+            request.answer(Err(ActionError::NotPossible(reason.into())));
+        }
     }
 
     fn copy_text(&mut self, request: CopyRequest) {

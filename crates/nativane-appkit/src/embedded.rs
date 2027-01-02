@@ -138,7 +138,7 @@ fn is_taken(event: &NSEvent) -> bool {
 
 /// Whether a modal window of the program keeps the user from this one, or from the window
 /// that it is a sheet of.
-fn is_behind_modal(main: MainThreadMarker, window: &NSWindow) -> bool {
+pub(crate) fn is_behind_modal(main: MainThreadMarker, window: &NSWindow) -> bool {
     let Some(modal) = NSApplication::sharedApplication(main).modalWindow() else {
         return false;
     };
