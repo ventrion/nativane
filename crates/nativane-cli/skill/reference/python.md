@@ -11,7 +11,7 @@ Contents: [Install it](#install-it), [A whole application](#a-whole-application)
 pip install nativane
 ```
 
-The wheel brings the library along. It needs Python 3.11 or later and no other package; on Linux also GTK 4.14 or later and glibc 2.39 or later, as in Ubuntu 24.04, Debian 13 and Fedora 40. On Windows it is for x86_64, on macOS for both processors. This is an alpha: a new version may break an application, so name the exact version in its requirements, `nativane==0.2.0`.
+The wheel brings the library along. It needs Python 3.11 or later and no other package; on Linux also GTK 4.14 or later and glibc 2.39 or later, as in Ubuntu 24.04, Debian 13 and Fedora 40. On Windows it is for x86_64, on macOS for both processors. This is an alpha: a new version may break an application, so name the exact version in its requirements, `nativane==0.3.0`.
 
 Start the application, here with the inspection switched on, which the library has by default:
 

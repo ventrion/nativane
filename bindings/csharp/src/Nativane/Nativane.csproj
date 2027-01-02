@@ -3,7 +3,7 @@
        scripts/release/library.sh makes the package, which has the library for all platforms. -->
   <PropertyGroup>
     <!-- The version of the workspace: `cargo xtask version` writes it. -->
-    <VersionPrefix>0.2.0</VersionPrefix>
+    <VersionPrefix>0.3.0</VersionPrefix>
     <!-- As long as the binding is experimental. The packages of extensions have it from here. -->
     <VersionSuffix>alpha</VersionSuffix>
     <Authors>Nativane</Authors>

@@ -12,35 +12,35 @@ The module stands on a shared library, which each release has in an archive. It 
 On Linux, for an ARM processor with `aarch64` in place of `x86_64`:
 
 ```sh
-curl -L https://github.com/ventrion/nativane/releases/download/v0.2.0/nativane-0.2.0-linux-x86_64.tar.gz | tar xz
+curl -L https://github.com/ventrion/nativane/releases/download/v0.3.0/nativane-0.3.0-linux-x86_64.tar.gz | tar xz
 ```
 
 On macOS, for both processors:
 
 ```sh
-curl -L https://github.com/ventrion/nativane/releases/download/v0.2.0/nativane-0.2.0-macos-universal.tar.gz | tar xz
+curl -L https://github.com/ventrion/nativane/releases/download/v0.3.0/nativane-0.3.0-macos-universal.tar.gz | tar xz
 ```
 
 On Windows, in PowerShell:
 
 ```powershell
-curl.exe -LO https://github.com/ventrion/nativane/releases/download/v0.2.0/nativane-0.2.0-windows-x86_64.zip
-Expand-Archive nativane-0.2.0-windows-x86_64.zip .
+curl.exe -LO https://github.com/ventrion/nativane/releases/download/v0.3.0/nativane-0.3.0-windows-x86_64.zip
+Expand-Archive nativane-0.3.0-windows-x86_64.zip .
 ```
 
 Then the module of the same version, and say where the library is, here for Linux:
 
 ```sh
-go get github.com/ventrion/nativane/bindings/go@v0.2.0
-lib=$PWD/nativane-0.2.0-linux-x86_64/lib
+go get github.com/ventrion/nativane/bindings/go@v0.3.0
+lib=$PWD/nativane-0.3.0-linux-x86_64/lib
 export CGO_LDFLAGS="'-L$lib' '-Wl,-rpath,$lib'"
 ```
 
 On macOS only the name of the directory differs. On Windows, where the program finds the library through `PATH`:
 
 ```powershell
-go get github.com/ventrion/nativane/bindings/go@v0.2.0
-$lib = "$PWD\nativane-0.2.0-windows-x86_64\bin"
+go get github.com/ventrion/nativane/bindings/go@v0.3.0
+$lib = "$PWD\nativane-0.3.0-windows-x86_64\bin"
 $env:CGO_LDFLAGS = "`"-L$lib`""
 $env:PATH = "$lib;$env:PATH"
 ```

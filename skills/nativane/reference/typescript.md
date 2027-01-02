@@ -10,7 +10,7 @@ Contents: [Install it](#install-it), [A whole application](#a-whole-application)
 ```sh
 npm init --yes
 npm pkg set type=module
-npm install --save-exact nativane@0.2.0
+npm install --save-exact nativane@0.3.0
 ```
 
 The package brings the library and the addon for the platform along, so no compiler is needed. It needs Node 24 or later; on Linux also GTK 4.14 or later and glibc 2.39 or later, as in Ubuntu 24.04, Debian 13 and Fedora 40. This is an alpha: a new version may break an application, so keep the exact version, as `--save-exact` does.

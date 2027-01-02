@@ -1,6 +1,6 @@
 {
   "name": "@nativane/sample",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "A number with two buttons",
   "private": true,
   "license": "Apache-2.0",
@@ -13,6 +13,6 @@
     "koffi": "3.6.0"
   },
   "peerDependencies": {
-    "nativane": "~0.2.0"
+    "nativane": "~0.3.0"
   }
 }

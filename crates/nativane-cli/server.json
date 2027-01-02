@@ -9,12 +9,12 @@
     "source": "github",
     "subfolder": "crates/nativane-cli"
   },
-  "version": "0.2.0",
+  "version": "0.3.0",
   "packages": [
     {
       "registryType": "cargo",
       "identifier": "nativane-cli",
-      "version": "0.2.0",
+      "version": "0.3.0",
       "transport": { "type": "stdio" },
       "packageArguments": [{ "type": "positional", "value": "mcp" }]
     }

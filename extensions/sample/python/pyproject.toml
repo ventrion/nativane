@@ -4,11 +4,11 @@ build-backend = "hatchling.build"
 
 [project]
 name = "nativane-sample"
-version = "0.2.0"
+version = "0.3.0"
 description = "A number with two buttons"
 license = "Apache-2.0"
 requires-python = ">=3.11"
-dependencies = ["nativane~=0.2.0"]
+dependencies = ["nativane~=0.3.0"]
 
 # scripts/release/extension.sh puts the library next to the package.
 [tool.hatch.build.targets.wheel]

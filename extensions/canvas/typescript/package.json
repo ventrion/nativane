@@ -1,6 +1,6 @@
 {
   "name": "@nativane/canvas",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "A drawing by the application, for Nativane: charts, ratings and diagrams",
   "homepage": "https://nativane.dev/docs/canvas/",
   "license": "Apache-2.0",
@@ -18,6 +18,6 @@
     "koffi": "3.6.0"
   },
   "peerDependencies": {
-    "nativane": "~0.2.0"
+    "nativane": "~0.3.0"
   }
 }
