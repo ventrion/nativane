@@ -1,24 +1,24 @@
 # Write an extension
 
-An extension is a library that makes a widget of the platform, and that applications in Rust, C++, Python and Go use like a kind of node of Nativane. Write one for a widget that several applications need. For one application, a [control of its own](guides/own-control.md) in a NativeHost is less work.
+An extension is a library that makes a widget of the platform, and that applications in Rust, C++, Python, Go and C# use like a kind of node of Nativane. Write one for a widget that several applications need. For one application, a [control of its own](guides/own-control.md) in a NativeHost is less work.
 
-This page goes from an empty directory to a control in all four languages. The control is a number with two buttons, and its files are those of [extensions/sample](../extensions/sample). The checks run these commands with these files on Linux. What holds for every extension is in [section 11 of the architecture document](architecture.md#11-extensions).
+This page goes from an empty directory to a control in all five languages. The control is a number with two buttons, and its files are those of [extensions/sample](../extensions/sample). The checks run these commands with these files on Linux. What holds for every extension is in [section 11 of the architecture document](architecture.md#11-extensions).
 
 **Before you begin:** you need what the [skill](../skills/nativane/SKILL.md) says for each language that you want to try, and the command `nativane`. A checkout of Nativane is in `../nativane`. The page shows the files of the sample; yours have other names, which you give once, in step 1.
 
 ## 1. Begin with the sample
 
-Make an empty directory next to `../nativane`, and in it run this with three names of your own: that of the package, such as `acme-gauge`, that of the kind, such as `Gauge`, and that of the module for Go. Names that begin with `nativane` are for this project.
+Make an empty directory next to `../nativane`, and in it run this with three names of your own: that of the package, such as `acme-gauge`, that of the kind, such as `Gauge`, and that of the module for Go. The package for C# gets its name from the first, here `AcmeGauge`. Names that begin with `nativane` are for this project.
 
 {{snippet scripts/extension-setup.sh copy}}
 
-It copies all that is written by hand, and writes your names where the sample has `nativane-sample`, `nativane_sample`, `NATIVANE_SAMPLE`, `Stepper`, `stepper` and its module for Go. No command below has a name in it.
+It copies all that is written by hand, and writes your names where the sample has `nativane-sample`, `nativane_sample`, `NATIVANE_SAMPLE`, `Stepper`, `stepper`, `Nativane.Sample` and its module for Go. No command below has a name in it.
 
 Everything that an application sees is in one file, `extension.toml`. Make it describe your widget:
 
 {{snippet extensions/sample/extension.toml description}}
 
-The types are `f64`, `bool`, `string` and enums of your own, which are written as in [this description](../bindings/extension-test/extension.toml). Name an event together with its `property` if it tells of a new value of that. `value` and `parts` are for agents, which then read and set the value, and click the parts. For a widget that shows a drawing of the application there are `[[shape]]`s, as in the same description.
+The types are `f64`, `bool`, `string` and enums of your own, which are written as in [this description](../bindings/extension-test/extension.toml). Name an event together with its `property` if it tells of a new value of that. `value` and `parts` are for agents, which then read and set the value, and click the parts. `go` and `csharp` are the names for these languages, the latter a namespace; without them nothing is made for the language. No part of the namespace may be the name of a kind or an enum, or C# would find the namespace where an application means the kind. For a widget that shows a drawing of the application there are `[[shape]]`s, as in the same description.
 
 ## 2. Generate
 
@@ -80,7 +80,7 @@ If `issues` finds something, or `set-value` does not change the number, correct 
 
 ## 5. Build the libraries
 
-C++, Python and Go load your extension as a shared library, next to that of Nativane:
+C++, Python, Go and C# load your extension as a shared library, next to that of Nativane:
 
 {{snippet scripts/extension-setup.sh libraries}}
 
@@ -108,11 +108,21 @@ The commands of this page are for Linux. On macOS the libraries end in `.dylib` 
 
 {{snippet scripts/extension-setup.sh go}}
 
+## 9. Show it in C#
+
+The binding for C# is experimental, and needs the SDK of .NET 10. `csharp/Nativane.Sample.csproj` is the project of the package, with the class of each kind in `csharp/Generated.g.cs`, and `csharp/examples/number` its program:
+
+{{snippet extensions/sample/csharp/examples/number/Program.cs program}}
+
+Build and start it:
+
+{{snippet scripts/extension-setup.sh csharp}}
+
 In each language, the commands of step 4 print the same.
 
-What you write by hand beside the generated files, as the canvas does for its pen, has these of the binding for Go, and no application needs them: `ExtensionHear` and `ExtensionHearEvent` set the function of an event that your package hears itself, which runs at once, within your library, and only computes; `NewComputed` makes a function of the application that you run when you choose, with the value of a signal; `ExtensionHere` is the place of the call that is under way, and `ExtensionReport` reports what the application has done wrong there; `ExtensionSize` is the size that the layout of Nativane has given the node.
+What you write by hand beside the generated files, as the canvas does for its pen, has these of the binding for Go, and no application needs them: `ExtensionHear` and `ExtensionHearEvent` set the function of an event that your package hears itself, which runs at once, within your library, and only computes; `NewComputed` makes a function of the application that you run when you choose, with the value of a signal; `ExtensionHere` is the place of the call that is under way, and `ExtensionReport` reports what the application has done wrong there; `ExtensionSize` is the size that the layout of Nativane has given the node. In C# they are `Hear`, `Report` and `Size` of the `Instance` of a handle, and `ExtensionComputed<T>`, in the namespace `Nativane.Extensions`.
 
-## 9. Make the packages
+## 10. Make the packages
 
 To give your extension to others, run this in its directory, in Git Bash on Windows:
 

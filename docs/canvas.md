@@ -18,5 +18,6 @@ The canvas is an extension, a package of its own next to Nativane's, in the same
 | C++ | the archive `nativane-canvas` of the release, with `find_package(nativane-canvas)` and the target `nativane-canvas::nativane-canvas` | `#include <nativane_canvas.hpp>`, after the header of the platform |
 | Python | `pip install nativane-canvas` | `from nativane_canvas import canvas` |
 | Go | `go get github.com/ventrion/nativane/extensions/canvas/go`, and the library from the archive | `canvas.New` |
+| C#, experimental | the package `Nativane.Canvas`, which is not on NuGet yet | `using Nativane.Drawing;`, `Canvas.Of` |
 
 A coding agent reads the skill of the canvas, [`nativane-canvas`](../extensions/canvas/skills/nativane-canvas/SKILL.md), next to the skill of Nativane.

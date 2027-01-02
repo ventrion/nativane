@@ -1,6 +1,6 @@
 # The steps of docs/extensions.md that differ on Windows, as scripts/extension-setup.sh has
-# them for Linux: begins an extension next to a checkout, and has a program in C++, Python and
-# Go show its control. `cargo xtask gen` copies what is between the markers into the page.
+# them for Linux: begins an extension next to a checkout, and has a program in C++, Python,
+# Go and C# show its control. `cargo xtask gen` copies what is between the markers into the page.
 #
 #   scripts/windows/extension-setup.ps1
 #
@@ -89,8 +89,15 @@ copy target\release\acme_gauge.dll lib
 $env:CGO_LDFLAGS = "`"-L$PWD\lib`""
 $env:PATH = "$PWD\lib;$env:PATH"
 # Run go -C go run ./examples/number
+
+# C#: both libraries beside the program.
+dotnet build csharp\examples\number -o build-csharp
+copy ..\nativane\target\debug\nativane_ffi.dll build-csharp
+copy target\release\acme_gauge.dll build-csharp
+# Run .\build-csharp\number.exe
 # end: windows
 
 Operate ".\build\Release\number.exe"
 Operate "python examples\number.py"
 Operate "go -C go run ./examples/number"
+Operate ".\build-csharp\number.exe"
