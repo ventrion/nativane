@@ -1129,7 +1129,9 @@ describe("the library of an extension", () => {
     }
   }
 
-  const declare = (name: string, version: [number, number], module = "file:///nobody/src/a.ts") =>
+  // Nothing is there. On Windows the path of a module has a drive.
+  const nowhere = pathToFileURL(join(tmpdir(), "nobody/src/a.ts")).href;
+  const declare = (name: string, version: [number, number], module = nowhere) =>
     new Library({ module, package: "@nobody/other", name, version, ffi });
 
   const why = (...libraries: Library[]) =>
