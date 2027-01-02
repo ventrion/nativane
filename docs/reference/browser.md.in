@@ -1,0 +1,46 @@
+# Use the browser view
+
+**Experimental:** its functions may change. The library shows a page only once your application knows its address, and we test that hard. Do not rest a decision that matters on it alone, such as whether somebody may enter a password: a page of others is a page of others.
+
+`browser(ui)` makes a node that shows a page of the web, or HTML of the application, with the engine of the platform: WebKitGTK on Linux, WKWebView on macOS. It is an extension, a package of its own next to Nativane's, in the same version.
+
+## Add it
+
+| Language | Package | It begins with |
+|---|---|---|
+| Rust | the crate `nativane-browser` | `use nativane_browser::browser;` |
+| C++ | the archive `nativane-browser` of the release, with `find_package(nativane-browser)` and the target `nativane-browser::nativane-browser` | `#include <nativane_browser.hpp>`, after the header of the platform |
+| Python | the package `nativane-browser` | `from nativane_browser import browser` |
+| Go | the module `github.com/ventrion/nativane/extensions/browser/go` | `import browser "github.com/ventrion/nativane/extensions/browser/go"` |
+
+{{section extensions/browser/README.md What it needs}}
+
+## A small browser
+
+An address, back and forward, and HTML of the application that sends what is typed in it. The imports of Nativane itself, and the function `main`, are as in every application.
+
+In Rust:
+
+{{snippet extensions/browser/examples/browser.rs program}}
+
+In C++:
+
+{{snippet extensions/browser/examples/browser.cpp program}}
+
+In Python:
+
+{{snippet extensions/browser/examples/browser.py program}}
+
+In Go:
+
+{{snippet extensions/browser/go/examples/browser/main.go program}}
+
+{{section extensions/browser/README.md What it does}}
+
+{{section extensions/browser/README.md Messages}}
+
+{{section extensions/browser/README.md What a page may not do}}
+
+{{section extensions/browser/README.md Where the platforms differ}}
+
+{{section extensions/browser/README.md Windows and the browser}}

@@ -88,7 +88,7 @@ impl InvalidShortcut {
 }
 
 impl Key {
-    fn parse(name: &str) -> Option<Key> {
+    pub(crate) fn parse(name: &str) -> Option<Key> {
         let mut characters = name.chars();
         if let (Some(only), None) = (characters.next(), characters.next()) {
             let is_key = only.is_ascii_alphanumeric();

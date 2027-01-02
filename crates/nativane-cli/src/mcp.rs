@@ -6,7 +6,7 @@ use std::sync::Arc;
 
 use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD;
-use nativane_inspect::protocol::ActionKind;
+use nativane_inspect::protocol::{ActionKind, Button};
 use rmcp::model::{
     CallToolRequestParams, CallToolResponse, CallToolResult, ContentBlock, Implementation,
     JsonObject, ListToolsResult, PaginatedRequestParams, ServerCapabilities, ServerConfig, Tool,
@@ -21,7 +21,7 @@ use serde_json::{Value, json};
 use tokio::sync::watch;
 
 use crate::order::{self, InOrder, Turn};
-use crate::{Cli, Command, Done, FAILED, Failure, Front, run, text};
+use crate::{Cli, Command, Done, FAILED, Failure, Front, Held, run, text};
 
 /// What a model is told about the server, in every conversation.
 const INSTRUCTIONS: &str = "Inspects and operates a running Nativane application, one that was \
@@ -184,6 +184,9 @@ struct OfAction {
     #[serde(deserialize_with = "either_spelling")]
     action: ActionKind,
     value: Option<Value>,
+    with: Option<String>,
+    button: Option<Button>,
+    double: Option<bool>,
     #[serde(default, deserialize_with = "whole")]
     pid: Option<u32>,
 }
@@ -247,15 +250,82 @@ impl Asked {
                 };
                 run(a.pid, command)
             }),
-            "action" => read::<OfAction>(arguments)
-                .and_then(|a| Ok(run(a.pid, action(a.target, a.action, a.value)?))),
+            "action" => read::<OfAction>(arguments).and_then(|a| Ok(run(a.pid, action(a)?))),
             _ => return None,
         })
     }
 }
 
 /// The subcommand that does an action.
-fn action(target: String, action: ActionKind, value: Option<Value>) -> Result<Command, String> {
+fn action(asked: OfAction) -> Result<Command, String> {
+    let OfAction {
+        target,
+        action,
+        value,
+        with,
+        button,
+        double,
+        pid: _,
+    } = asked;
+    let is_pointer = matches!(action, ActionKind::Press | ActionKind::Drag);
+    if !is_pointer && (with.is_some() || button.is_some())
+        || double.is_some() && action != ActionKind::Press
+    {
+        return Err("`with` and `button` are for press and drag only, `double` for press".into());
+    }
+    let held = Held { with, button };
+    if action.is_input() {
+        let mut texts = match value {
+            Some(Value::Array(texts)) => texts,
+            Some(text) => vec![text],
+            None => Vec::new(),
+        }
+        .into_iter()
+        .map(|text| match text {
+            Value::String(text) => Ok(text),
+            // The notches of a wheel, a digit to type, or a part that has a number.
+            Value::Number(number) => Ok(number.to_string()),
+            _ => Err("`value` is a string or a list of strings"),
+        })
+        .collect::<Result<Vec<String>, _>>()?;
+        let command = match (action, &mut texts[..]) {
+            (ActionKind::Drag, _) => Command::Drag {
+                target,
+                places: texts,
+                held,
+            },
+            (ActionKind::Key, _) => Command::Key {
+                target,
+                keys: texts,
+            },
+            (ActionKind::Wheel, [place, notches]) => Command::Wheel {
+                target,
+                place: std::mem::take(place),
+                notches: std::mem::take(notches),
+            },
+            (ActionKind::Wheel, _) => {
+                return Err("wheel needs a list as `value`: [\"92,12\", \"3\"]".into());
+            }
+            (_, [text]) => {
+                let text = std::mem::take(text);
+                match action {
+                    ActionKind::Hover => Command::Hover {
+                        target,
+                        place: text,
+                    },
+                    ActionKind::Type => Command::Type { target, text },
+                    _ => Command::Press {
+                        target,
+                        place: text,
+                        held,
+                        double: double == Some(true),
+                    },
+                }
+            }
+            _ => return Err(format!("{} needs one string as `value`", action.name())),
+        };
+        return Ok(command);
+    }
     let mut keys: Option<Vec<String>> = None;
     let value = match value {
         None => None,
@@ -301,6 +371,8 @@ fn action(target: String, action: ActionKind, value: Option<Value>) -> Result<Co
             target,
             size: value.ok_or("resize needs `value`")?,
         },
+        // Each is above.
+        _ => return Err(format!("{} is for a NativeHost", action.name())),
     })
 }
 
@@ -397,14 +469,17 @@ fn tools() -> Vec<Tool> {
                 "target": target,
                 "action": {
                     "type": "string",
-                    "enum": ["click", "set_value", "toggle", "submit", "focus", "scroll_to", "close", "resize"],
-                    "description": "submit is Enter in an input or a Table; close and resize are for a window"
+                    "enum": ["click", "set_value", "toggle", "submit", "focus", "scroll_to", "close", "resize", "hover", "press", "drag", "wheel", "key", "type"],
+                    "description": "submit is Enter in an input or a Table; close and resize are for a window; hover to type give a NativeHost real pointer and key events, to test your own widget"
                 },
                 "value": {
                     "type": ["string", "array"],
                     "items": { "type": "string" },
-                    "description": "set_value: one of the options for a Select or RadioGroup, \"true\" or \"false\" for a Checkbox or Toggle, a number for a Slider, a list of row keys for a Table, the full path or a list of them for an OpenDialog, one for a SaveDialog. scroll_to: a row key, for a Table or List only. click: the name of a part of a NativeHost, or confirm, reject or cancel for a Message. resize: \"400x300\", \"400x\" or \"x300\""
+                    "description": "set_value: one of the options for a Select or RadioGroup, \"true\" or \"false\" for a Checkbox or Toggle, a number for a Slider, a list of row keys for a Table, the full path or a list of them for an OpenDialog, one for a SaveDialog. scroll_to: a row key, for a Table or List only. click: a part of a NativeHost, which asks the application, or confirm, reject or cancel for a Message. resize: \"400x300\", \"400x\" or \"x300\". hover, press: a place, \"x,y\" in the host or a part; drag: a list of places; wheel: [place, notches]; key: \"Right\", \"Shift+End\" or a list; type: text"
                 },
+                "with": { "type": "string", "description": "held for press, drag: \"Ctrl+Shift\"" },
+                "button": { "type": "string", "enum": ["left", "right"] },
+                "double": { "type": "boolean" },
                 "pid": pid
             }),
             &["target", "action"],

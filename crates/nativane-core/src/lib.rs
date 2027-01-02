@@ -15,6 +15,7 @@ mod error;
 mod event;
 mod generated;
 pub mod grid;
+mod host_input;
 mod image_file;
 mod layout;
 mod list;
@@ -38,6 +39,10 @@ pub use clipboard::{CopyRequest, PasteRequest};
 pub use error::{ApplicationGone, InputError, TurnError, UsageError};
 pub use event::{Event, Files, InputEvent, InputSink};
 pub use generated::*;
+pub use host_input::{
+    Given, HostInput, HostKey, InputRequest, InputStep, Inputting, InvalidKey, KeyPress, Modifiers,
+    Place, PointerButton, clipboard_refused,
+};
 pub use image_file::{
     DecodedFile, FileShown, FilesShown, ImageFile, ImageFileError, Pictures, ShownFile,
 };

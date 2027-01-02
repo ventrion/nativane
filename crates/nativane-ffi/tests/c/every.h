@@ -497,6 +497,7 @@
     CODE(Capability, NativeHost, NVA_CAPABILITY_NATIVE_HOST) \
     CODE(Capability, Menus, NVA_CAPABILITY_MENUS) \
     CODE(Capability, FileDialogs, NVA_CAPABILITY_FILE_DIALOGS) \
+    CODE(Capability, HostInput, NVA_CAPABILITY_HOST_INPUT) \
     CODE(Align, Start, NVA_ALIGN_START) \
     CODE(Align, Center, NVA_ALIGN_CENTER) \
     CODE(Align, End, NVA_ALIGN_END) \

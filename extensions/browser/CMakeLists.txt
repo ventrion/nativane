@@ -7,6 +7,9 @@ project(nativane-browser LANGUAGES CXX)
 set(NATIVANE_BROWSER_LIBRARY
     "${CMAKE_CURRENT_SOURCE_DIR}/target/release/${CMAKE_SHARED_LIBRARY_PREFIX}nativane_browser${CMAKE_SHARED_LIBRARY_SUFFIX}"
     CACHE FILEPATH "The shared library that Cargo has made")
+if(WIN32)
+    message(FATAL_ERROR "The browser view does not run on Windows yet")
+endif()
 if(APPLE)
     set(platform appkit)
 else()

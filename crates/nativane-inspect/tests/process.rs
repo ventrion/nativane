@@ -105,11 +105,7 @@ fn another_process_operates_the_application() {
 
         let mut client = client::connect(&directory, None).unwrap();
         let mut act = |target: &str, action, value| {
-            let params = ActionParams {
-                target: target.into(),
-                action,
-                value,
-            };
+            let params = ActionParams::new(target, action, value);
             let reply = client.call(Call::Action(params)).unwrap();
             reply.read::<ActionResult>().unwrap().node
         };
@@ -160,11 +156,7 @@ fn clients_that_never_pause_do_not_disturb_the_application() {
         assert!(Instant::now() < deadline);
         std::thread::yield_now();
     }
-    let close = ActionParams {
-        target: "main".into(),
-        action: ActionKind::Close,
-        value: None,
-    };
+    let close = ActionParams::new("main", ActionKind::Close, None);
     let mut client = client::connect(&directory, None).unwrap();
     client.call(Call::Action(close)).unwrap();
     let status = loop {

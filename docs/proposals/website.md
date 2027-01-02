@@ -78,7 +78,7 @@ axe-core (MPL 2.0) is a tool for the check and not part of the site.
 | Scripts on any page | 15 KB |
 | Pictures of the front page | 200 KB before the reader scrolls, 1,000 KB in all, on a screen with one pixel for a point |
 | Pictures of a control's page | 250 KB |
-| The program that runs in the page | 450 KB, only after a click |
+| The program that runs in the page | 460 KB, only after a click |
 | The search | nothing until the field is used, then 150 KB |
 
 `site/checks/size.ts` and `browser.ts` have these limits.

@@ -1100,6 +1100,22 @@ class Extensions(unittest.TestCase):
         )
         self.assertIn("NATIVANE_NOTHING_LIBRARY", errors[1].message)
 
+    def test_what_to_install_is_said_for_a_library_that_is_missing(self) -> None:
+        class Other(Extension):
+            __slots__ = ()
+
+        library = Library("nobody", "nativane_nothing", version=(0, 1))
+        library.missing = {"somewhat": "Not this.", "nativane_nothing": "Install it."}
+
+        def build(ui: Ui) -> None:
+            Other(ui, library, "stepper")
+
+        with self.assertRaises(InterfaceError) as raised:
+            App(ID).run(build)
+        errors = [e for e in raised.exception.exceptions if isinstance(e, Error)]
+        self.assertTrue(errors[0].message.endswith(". Install it."), errors[0].message)
+        self.assertNotIn("Not this.", errors[0].message)
+
     def test_an_agent_enters_a_value_and_clicks_a_part(self) -> None:
         told: list[Error] = []
 

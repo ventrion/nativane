@@ -220,7 +220,7 @@ browser_program() {
         cargo test --locked -p nativane-browser --features c-abi --test program \
         | tee "$out/browser.log"
     unlock_builds
-    grep -q "^test result: ok. 1 passed" "$out/browser.log"
+    grep -q "^test result: ok. [1-9][0-9]* passed" "$out/browser.log"
 }
 
 # The library in whose hand a test has the clock of the canvas, for the tests of the pens.

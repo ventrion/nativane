@@ -7,8 +7,8 @@ use std::rc::Rc;
 
 use nativane_core::{
     Action, ActionError, Application, Backend, BackendError, BackendInfo, CaptureError,
-    CopyRequest, Image, ImageFileError, InputSink, Insets, MeasureRequest, NodeId, Observed, Op,
-    PasteRequest, PropertyId, Rect, Size, Value, WidgetKind,
+    CopyRequest, Image, ImageFileError, InputRequest, InputSink, Insets, MeasureRequest, NodeId,
+    Observed, Op, PasteRequest, PropertyId, Rect, Size, Value, WidgetKind,
 };
 use nativane_headless::{Headless, HeadlessBackend};
 
@@ -147,6 +147,10 @@ impl Backend for Tapped {
 
     fn copy_text(&mut self, request: CopyRequest) {
         self.backend.copy_text(request);
+    }
+
+    fn input(&mut self, node: NodeId, request: InputRequest) {
+        self.backend.input(node, request);
     }
 
     fn paste_text(&mut self, request: PasteRequest) {

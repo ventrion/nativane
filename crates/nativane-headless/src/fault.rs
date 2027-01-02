@@ -13,9 +13,9 @@ use std::rc::Rc;
 
 use nativane_core::{
     Action, ActionError, Application, Backend, BackendError, BackendInfo, CaptureError,
-    CopyRequest, EnumValue, Image, ImageFileError, Insets, LayoutMode, Length, ListRows,
-    MeasureRequest, NodeId, Observed, Op, PasteRequest, PropertyId, Rect, RowSource, SignalId,
-    Size, UsageError, Value, WidgetKind,
+    CopyRequest, EnumValue, Image, ImageFileError, InputRequest, Insets, LayoutMode, Length,
+    ListRows, MeasureRequest, NodeId, Observed, Op, PasteRequest, PropertyId, Rect, RowSource,
+    SignalId, Size, UsageError, Value, WidgetKind,
 };
 
 use crate::{Headless, HeadlessBackend};
@@ -367,6 +367,10 @@ impl Backend for FaultyBackend {
 
     fn copy_text(&mut self, request: CopyRequest) {
         self.controls.copy_text(request);
+    }
+
+    fn input(&mut self, node: NodeId, request: InputRequest) {
+        self.controls.input(node, request);
     }
 
     fn paste_text(&mut self, request: PasteRequest) {

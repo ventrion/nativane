@@ -142,6 +142,9 @@ typedef int32_t nva_capability;
 /* The backend shows an OpenDialog and a SaveDialog. Without it, each counts as
    cancelled when it is opened. */
 #define NVA_CAPABILITY_FILE_DIALOGS 5
+/* An agent can use the pointer and keys of a user on the widget in a
+   NativeHost. */
+#define NVA_CAPABILITY_HOST_INPUT 6
 
 /* How a container places its children on the cross axis. */
 typedef int32_t nva_align;

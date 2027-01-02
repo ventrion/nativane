@@ -62,6 +62,11 @@ name = "file_dialogs"
 code = 5
 doc = "The backend shows an OpenDialog and a SaveDialog. Without it, each counts as cancelled when it is opened."
 
+[[capability]]
+name = "host_input"
+code = 6
+doc = "An agent can use the pointer and keys of a user on the widget in a NativeHost."
+
 [[enum]]
 name = "Align"
 doc = "How a container places its children on the cross axis."

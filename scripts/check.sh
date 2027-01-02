@@ -367,14 +367,14 @@ on_own_display() {
 gtk_shards=(
     "table:: dialog:: tabs:: slider::"
     "menu:: list:: resize::"
-    "image:: files:: clipboard:: native_host:: radio::"
+    "image:: files:: clipboard:: native_host:: radio:: host_input::"
 )
 gtk_tests() {
-    local gtk=(cargo test --locked -p nativane-gtk --test gtk --) dir=$logs/gtk/test.shards
+    local gtk=(cargo test --locked -p nativane-gtk --features host-input --test gtk --) dir=$logs/gtk/test.shards
     local shard words filter skipped=() pids=() failed=() passed=()
     rm -rf "$dir"
     mkdir -p "$dir"
-    cargo test --locked -p nativane-gtk --lib --test ends || return
+    cargo test --locked -p nativane-gtk --features host-input --lib --test ends || return
     # A window that never closes ends here, long before the part's limit.
     for shard in "${!gtk_shards[@]}"; do
         read -ra words <<< "${gtk_shards[shard]}"
@@ -405,7 +405,7 @@ gtk_tests() {
     ran=$(awk '/^test result:/ { n += $4 + $6 + $8 } END { print n + 0 }' "$dir"/*.log)
     echo "$ran of the $listed tests of the program ran or were ignored"
     ((ran == listed)) || return 1
-    cargo test --locked -p nativane-gtk --doc
+    cargo test --locked -p nativane-gtk --features host-input --doc
 }
 
 # with_built_libraries <command...>: no script for a binding builds or takes a library
@@ -421,8 +421,8 @@ with_built_libraries() {
 # What is built before the tests run side by side: cargo builds one thing at a time, on
 # all processors.
 gtk_builds() {
-    step clippy cargo clippy --locked -p nativane-gtk --all-targets -- -D warnings
-    step test-build cargo test --locked -p nativane-gtk --no-run
+    step clippy cargo clippy --locked -p nativane-gtk --features host-input --all-targets -- -D warnings
+    step test-build cargo test --locked -p nativane-gtk --features host-input --no-run
     step binding-clippy cargo clippy --locked -p nativane --features inspect \
         --all-targets -- -D warnings
     # The command, for the sessions that the skill for agents shows.
@@ -461,6 +461,9 @@ gtk_lane_rust() {
     # The widget of GTK that the skill for agents shows.
     step widget-test timeout --kill-after=10 60 \
         cargo test --locked -p nativane --features inspect --test widget
+    # A program that ends by the input of an agent, as the command tells it.
+    step input-test timeout --kill-after=10 120 \
+        cargo test --locked -p nativane --features inspect --test input_that_ends
     # The handle of an extension, around a widget of a library in Rust.
     step extension-test timeout --kill-after=10 120 \
         cargo test --locked -p nativane-extension-test --features gtk --test extension_gtk

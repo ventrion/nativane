@@ -19,7 +19,14 @@ harness = false
 [lints]
 workspace = true
 
+[features]
+# The pointer and keys for the widget in a NativeHost, which the inspection asks for. ADR 0040.
+host-input = ["dep:libc"]
+
 [dependencies]
+# `dlsym`, for the functions of libwayland, Xlib and GDK that only some GTK have. glib
+# depends on it anyway.
+libc = { version = "0.2", optional = true }
 gtk4 = { version = "0.11", features = ["v4_14"] }
 thiserror.workspace = true
 nativane-core.workspace = true
