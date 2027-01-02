@@ -2,6 +2,27 @@
 
 Written on 2027-01-01 against .NET 10.0.16 and the branch `extensions`, and accepted by the owner on the same day. The [roadmap](../roadmap.md) has it as experimental at first. Terms are those of [CONTEXT.md](../../CONTEXT.md).
 
+## Where it stands
+
+On 2027-01-02. What holds is in section 10 and 11 of the [architecture](../architecture.md) and in [ADR 0042](../adr/0042-the-binding-for-csharp.md). The rest of this page is the proposal as it was accepted.
+
+**All ten parts are written.** All of it ran on Linux, without a screen and with GTK4. Parts 1 to 7, which are the binding, its tests, the suite, the examples and Windows Forms and WPF, also passed in the part `csharp` of `check.yml` on Windows Server 2025 and macOS 15 and 26.
+
+**On nuget.org** the organization `Nativane` has the package `Nativane` in version `0.0.1-alpha`. It is empty and keeps the name. Trusted publishing is set up.
+
+**Open, for the owner** ([how](../releasing.md#c)):
+
+- The prefix `Nativane.` is not reserved yet. Until then somebody else can take `Nativane.Canvas`.
+- The first release: the variable `PUBLISH_NUGET`. With it `published` in `site/src/data/packages.json` becomes `true`, and "has no packages yet" goes out of [docs/state.md](../state.md) and the [reference](../reference/csharp.md.in).
+
+**Open, of the [conditions](#what-it-costs) for "no longer experimental":**
+
+- 4: an embedded page in Windows Forms and WPF with one scale for each monitor. The work is on the branch `csharp-windows`.
+- 5: extensions, the canvas and the browser view in C# have not run on Windows and macOS yet.
+- 6: the packages on machines that did not build them. The jobs in `release.yml` are there and have not run yet.
+- 7: the steps of the skill and of the page for extensions have not run on Windows and macOS yet.
+- 8: a version that was out as `alpha`, and an application written from the documentation alone.
+
 ## In short
 
 **We build it, for .NET 10, as a binding like those for Python and Go.**

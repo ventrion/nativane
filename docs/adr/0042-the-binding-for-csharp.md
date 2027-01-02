@@ -28,6 +28,14 @@ The contract is section 10 of the architecture document. The trials before this,
 
 **F# uses the same package.** That gave the generator three rules: an overload with a plain `double` for lengths and insets, `params` with an array and not with a span, and no error without a line where F# passes none. One program in F# is in the tests, and more is not promised.
 
+**An extension gives its namespace, with the key `csharp`.** The name of its package says too little: that of the canvas is `Nativane.Canvas`, and a namespace of that name would hide the class `Canvas`. C# looks for a name in the namespaces around the code before it looks at `using`, so with `Acme.Gauge`, code in `Acme.Dashboard` could not write `new Gauge(ui)`. So `nativane-bindgen` refuses a namespace that has the name of a kind or an enum in it. Without the key nothing is made for C#, and descriptions from before it stay valid.
+
+**The class of a kind inherits from `Extension<TSelf>` and gives itself.** Its methods then return the class of the kind, and a chain goes on with the methods of the extension. What C calls cannot be in a generic type, so it is in classes beside it.
+
+**An extension says for which frame it was compiled.** Its package has the assembly of its author and meets the Nativane of the application, where a method that is missing ends in a `MissingMethodException` that helps nobody. `ExtensionLibrary.Frame` is a constant, so the compiler writes its value into the package. The constructor of `Extension<TSelf>` compares it before it calls anything of the package, and says which of the two is too old. That constructor must never change.
+
+**The library is beside the program,** as .NET does it for all packages, and there is no variable for another place as in Python. What is built from the source is copied there.
+
 **Experimental at first.** No part of `scripts/check.sh` runs it, and in `check.yml` it has a part of its own, which neither `all` nor a label starts. Its generated files are checked like all others, and the names in the spec have to suit it. The proposal says when it becomes a binding like the others.
 
 ## Consequences

@@ -34,11 +34,12 @@ The binding is experimental. Its packages have jobs of their own, `nuget` and `t
   2. Ask NuGet to reserve the prefix `Nativane.` for the organization, by e-mail to the address that [its page on prefixes](https://learn.microsoft.com/en-us/nuget/nuget-org/id-prefix-reservation) names. Until it is reserved or the package is there, somebody else can take `Nativane.Canvas`.
   3. Look at the artifact `nuget` of a run with the label `run-release`.
   4. `gh variable set PUBLISH_NUGET --repo ventrion/nativane --body true`. This is the switch: a variable of the repository, as one of the environment is not seen where the job is decided. From then on each tag publishes C# too, after the approval of the environment. `gh variable delete PUBLISH_NUGET --repo ventrion/nativane` turns it off.
+  5. Before its tag, take the sentence on the empty package out of `bindings/csharp/README.md`, which is the page of the package. After it, set `published` of the two packages in `site/src/data/packages.json` to `true`, take "has no packages yet" out of [docs/state.md](state.md), and put the package in place of the checkout in "Install it" of `docs/reference/csharp.md.in`.
 - **The first release of another extension** needs nothing new on nuget.org, as its name begins with `Nativane.` and the policy allows new packages.
 
 ## Extensions
 
-`scripts/release/extension.sh build` makes the packages of an extension, and `test` tries them ([docs/extensions.md](extensions.md#9-make-the-packages)). `release.yml` runs both for every directory of `extensions/` on each platform, with the label `run-release` or by hand, and keeps them as artifacts `extensions-<platform>`. It also does both with `acme-gauge`, which `scripts/extension-outside.sh` begins next to the checkout, as only there an extension is built as others build theirs. The sample is tried too and is never published.
+`scripts/release/extension.sh build` makes the packages of an extension, and `test` tries them ([docs/extensions.md](extensions.md#10-make-the-packages)). `release.yml` runs both for every directory of `extensions/` on each platform, with the label `run-release` or by hand, and keeps them as artifacts `extensions-<platform>`. It also does both with `acme-gauge`, which `scripts/extension-outside.sh` begins next to the checkout, as only there an extension is built as others build theirs. The sample is tried too and is never published.
 
 What is released is named in four places: `EXTENSIONS` in `release.yml`, by the directory, the list in `scripts/release/crates.sh`, no `publish = false` in the `Cargo.toml` of the extension, and `site/src/data/packages.json`. The check of the crates fails if the second and the third differ.
 
