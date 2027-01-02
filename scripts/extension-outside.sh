@@ -25,6 +25,9 @@ cd "$1"
 # The checkout above has a workspace.
 printf '\n[workspace]\n' >> Cargo.toml
 cp "$root/Cargo.lock" .
+# With what this extension needs in it, as after its first build: the packages for C# are made
+# where nothing of it was built.
+cargo update --workspace --quiet
 # Two licences and none that is called LICENSE, as many crates have it.
 echo "The licence of Apache." > LICENSE-APACHE
 echo "The licence of MIT." > LICENSE-MIT
