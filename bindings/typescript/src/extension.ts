@@ -287,6 +287,9 @@ export class Library {
     let versionOf: ForeignFunction | undefined;
     try {
       loaded = this.#ffi.open(path);
+      // koffi closes it when Node takes its environment down, and then its threads would run
+      // without their code, as those of WebKit do until the process ends.
+      native.keepLibrary(path);
       versionOf = loaded.function(`${this.name}_version`, "u32", []);
     } catch (error) {
       throw cannot(error instanceof Error ? error.message : String(error));
