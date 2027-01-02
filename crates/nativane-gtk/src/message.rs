@@ -85,7 +85,10 @@ pub(crate) fn create(shared: &Weak<Shared>, node: NodeId) -> Message {
     // Or the window is as wide as the longest word, or as the buttons.
     scrolled.set_propagate_natural_width(true);
     scrolled.set_max_content_height(MAX_SAID);
+    // Not only not focusable: a view in which nothing takes the focus would say
+    // that it has taken it, and Tab would lead to nowhere.
     scrolled.set_focusable(false);
+    scrolled.set_can_focus(false);
     scrolled.set_child(Some(&said));
 
     let row = gtk4::Box::new(gtk4::Orientation::Horizontal, 0);
@@ -124,6 +127,7 @@ pub(crate) fn create(shared: &Weak<Shared>, node: NodeId) -> Message {
             confirm.grab_focus();
         }
         view.set_focusable(is_long);
+        view.set_can_focus(is_long);
     });
 
     let actions = gtk4::Box::new(gtk4::Orientation::Horizontal, 0);
@@ -237,6 +241,11 @@ impl Message {
     /// Tells assistive technology the name and the description: those of the
     /// application, and without them the title and the text.
     pub fn name(&self, label: &str, description: &str) {
+        // The text itself: of a widget in `described-by`, GTK takes the
+        // description, which a Label has none of.
+        let text = self.text.text();
+        let description = Some(description).filter(|it| !it.is_empty());
+        let description = description.unwrap_or(&text);
         controls::describe_one(self.window.upcast_ref(), label, description);
         if label.is_empty() {
             let title: &gtk4::Accessible = self.title.upcast_ref();
@@ -245,14 +254,6 @@ impl Message {
         } else {
             self.window
                 .reset_relation(gtk4::AccessibleRelation::LabelledBy);
-        }
-        if description.is_empty() {
-            let text: &gtk4::Accessible = self.text.upcast_ref();
-            self.window
-                .update_relation(&[accessible::Relation::DescribedBy(&[text])]);
-        } else {
-            self.window
-                .reset_relation(gtk4::AccessibleRelation::DescribedBy);
         }
     }
 }

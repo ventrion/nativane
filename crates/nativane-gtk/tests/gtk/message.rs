@@ -215,8 +215,9 @@ fn a_message_is_a_modal_window_of_our_own_like_that_of_gtk() {
         // The title and the text are its name and description.
         let labelled =
             || gtk4::test_accessible_has_relation(&window, gtk4::AccessibleRelation::LabelledBy);
+        // What is read of the description is in `tests/reader.rs`.
         let described =
-            || gtk4::test_accessible_has_relation(&window, gtk4::AccessibleRelation::DescribedBy);
+            || gtk4::test_accessible_has_property(&window, gtk4::AccessibleProperty::Description);
         assert!(labelled() && described());
         scene
             .ui
@@ -226,7 +227,7 @@ fn a_message_is_a_modal_window_of_our_own_like_that_of_gtk() {
             .set(message, PropertyId::AccessibleDescription, "For good");
         scene.ui.set(message, PropertyId::Title, "Really?");
         scene.ui.settle();
-        assert!(!labelled() && !described());
+        assert!(!labelled() && described());
     });
 }
 
@@ -368,6 +369,48 @@ fn buttons_that_are_too_wide_side_by_side_are_one_below_the_other() {
         scene.ui.set(message, PropertyId::Confirm, "Delete");
         scene.ui.settle();
         are_side_by_side("Delete");
+    });
+}
+
+#[test]
+fn tab_and_shift_tab_go_around_the_buttons() {
+    gtk_test(|| {
+        let scene = Scene::new();
+        for buttons in [&[Answer::Reject, Answer::Cancel][..], &[Answer::Cancel]] {
+            let message = scene.message(buttons);
+            let window = scene.ui.gtk_window(message);
+            let user = User::at(&window);
+            let focus = || {
+                let focus = gtk4::prelude::GtkWindowExt::focus(&window);
+                focus.and_downcast::<gtk4::Button>()?.label()
+            };
+            let shown: Vec<_> = self::buttons(&window)
+                .iter()
+                .filter_map(|button| button.label())
+                .collect();
+            let first = focus().unwrap();
+            let start = shown.iter().position(|label| *label == first).unwrap();
+            for (step, back) in [(1, false), (shown.len() - 1, true)] {
+                gtk4::prelude::GtkWindowExt::set_focus(
+                    &window,
+                    Some(&self::button(&window, &first)),
+                );
+                let mut at = start;
+                for _ in 0..=shown.len() {
+                    at = (at + step) % shown.len();
+                    if back {
+                        user.shift_press(TAB);
+                    } else {
+                        user.press(TAB);
+                    }
+                    wait_until("the focus on the next button", || {
+                        focus().as_ref() == Some(&shown[at])
+                    });
+                }
+            }
+            user.press(ESCAPE);
+            scene.wait_for(message, EventKind::Cancel);
+        }
     });
 }
 
