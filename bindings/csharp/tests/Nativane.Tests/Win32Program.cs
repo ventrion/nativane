@@ -121,7 +121,8 @@ internal static unsafe partial class Win32Program
     {
         var keys = stackalloc byte[256];
         Check.That(GetKeyboardState(keys) != 0);
-        keys[0x10] = (byte)(isHeld ? 0x80 : 0);
+        // VK_SHIFT, and VK_LSHIFT, which is the one that WPF looks at.
+        keys[0x10] = keys[0xA0] = (byte)(isHeld ? 0x80 : 0);
         Check.That(SetKeyboardState(keys) != 0);
     }
 

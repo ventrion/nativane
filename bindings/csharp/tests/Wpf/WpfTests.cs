@@ -2,6 +2,7 @@
 using System;
 using System.Collections;
 using System.Collections.Generic;
+using System.Linq;
 using System.Runtime.ExceptionServices;
 using System.Threading;
 using System.Threading.Tasks;
@@ -152,6 +153,47 @@ internal static class WpfTests
             other.Close();
             window.Activate();
             await Comes("Button", Where);
+        });
+    }
+
+    // Where a List has the focus, and what is in its row, the library decides with every Tab.
+    public static void Tab_finds_the_ends_of_a_page_with_a_list() =>
+        AroundList(ui => ui.Column().Align(Align.Stretch).Children(
+            ui.TextInput().AccessibleLabel("Name"), ListOf(ui)), ["Edit", "Nativane.List", "Button"]);
+
+    public static void Tab_finds_the_ends_of_a_page_that_is_a_list() =>
+        AroundList(ui => ui.Column().Align(Align.Stretch).Children(ListOf(ui)),
+            ["Nativane.List", "Button"]);
+
+    private static List ListOf(Ui ui) =>
+        ui.List().AccessibleLabel("Tasks").RowHeight(30).Height(90)
+            .Records(ui.Records(new[] { "Write" }, task => task), task => ui.Checkbox().Text(task));
+
+    private static void AroundList(Func<Ui, Column> build, string[] stops)
+    {
+        var panel = new StackPanel();
+        var (before, after) = (new TextBox { Name = "Before" }, new TextBox { Name = "After" });
+        var place = new WpfPage(
+            new App("org.example.Lists"), ui => ui.Window().Child(build(ui)));
+        panel.Children.Add(before);
+        panel.Children.Add(place);
+        panel.Children.Add(after);
+        Run(panel, async window =>
+        {
+            await Until(() => Find(place.Handle, "Button") != 0);
+            window.Activate();
+            before.Focus();
+            await Comes("Before", Where);
+            foreach (var stop in stops)
+            {
+                await Tab(false, stop, Where);
+            }
+            await Tab(false, "After", Where);
+            foreach (var stop in stops.Reverse())
+            {
+                await Tab(true, stop, Where);
+            }
+            await Tab(true, "Before", Where);
         });
     }
 
