@@ -2088,14 +2088,22 @@ fn a_key_is_looked_at_when_the_window_gets_it() {
     view.addSubview(&secret);
     let (ui, window, host) = form(&view);
     let native = ui.native(window);
+    // How often the focus has still to move, which each key asks for as it goes up.
+    let left = Rc::new(Cell::new(0));
     for moves_late in [false, true] {
         native.makeFirstResponder(Some(&view));
         view.take();
         let to = secret.clone();
+        let own = Rc::clone(&left);
         view.on(move |view, line| {
             if line.starts_with("key up") {
                 let (window, to) = (view.window().unwrap(), to.clone());
-                let act = move || assert!(window.makeFirstResponder(Some(&to)));
+                let left = Rc::clone(&own);
+                left.set(left.get() + 1);
+                let act = move || {
+                    left.set(left.get() - 1);
+                    assert!(window.makeFirstResponder(Some(&to)));
+                };
                 if moves_late {
                     when_the_loop_goes_on(act);
                 } else {
@@ -2120,6 +2128,8 @@ fn a_key_is_looked_at_when_the_window_gets_it() {
             assert!(why.starts_with("after 1 of 2 keys: "), "{why}");
             assert!(why.contains("password"), "{why}");
         }
+        // A timer that is late would move the focus in what comes next.
+        ui.wait_for("the focus has moved", || left.get() == 0);
     }
     // In the middle of a key: by its Shift.
     native.makeFirstResponder(Some(&view));
