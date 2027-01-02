@@ -66,7 +66,10 @@ fn run_one((name, test): Case, reason: &Path) -> Result<(), String> {
 
 fn run_all(all: &[Case]) {
     if let Ok(one) = std::env::var(ONE) {
-        note_panics(std::env::var_os(REASON).unwrap().into());
+        // `scripts/macos/speech.sh` runs one without a file.
+        if let Some(file) = std::env::var_os(REASON) {
+            note_panics(file.into());
+        }
         desk::start();
         let all = all.iter().filter(|(name, _)| *name == one);
         return all.for_each(|(_, test)| test());
