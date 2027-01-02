@@ -11,7 +11,7 @@ use crate::sys;
 
 /// Where Tab goes from a place where the focus was.
 pub(crate) enum TabWay {
-    /// To this control.
+    /// To this control, which may be one of the program around an embedded Window.
     To(HWND),
     /// Nothing comes in the tree any more, so Windows is to do what it does from this
     /// control, the last one in that direction: it goes around, or on in the window around
@@ -42,7 +42,15 @@ impl Shared {
         let is_back = sys::is_shift_held();
         let mut nodes = order.onward(is_back).into_iter();
         let stop = nodes.find_map(|node| self.stop_of(node, is_back));
-        let end = || sys::tab_stop_in(window, !is_back).map(TabWay::OnFrom);
+        let end = || {
+            let end = sys::tab_stop_in(window, !is_back)?;
+            if message.is_tab_for_dialog(end) {
+                return Some(TabWay::OnFrom(end));
+            }
+            // It would take the key for itself, as a field does in which Tab is typed.
+            let next = sys::next_tab_stop(sys::top(window), end, is_back);
+            Some(TabWay::To(next.unwrap_or(end)))
+        };
         stop.map(TabWay::To).or_else(end)
     }
 

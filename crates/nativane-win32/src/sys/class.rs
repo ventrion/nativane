@@ -133,8 +133,8 @@ pub(crate) enum Message<'a> {
     /// nothing with that: along which axis, and how many steps of the wheel
     /// forwards, or back if it is negative.
     Wheel(ScrollAxis, f64),
-    /// The focus goes from the window itself to another.
-    Unfocused,
+    /// The focus goes from the window itself to another one, if there is one.
+    Unfocused(HWND),
     /// A key of a Slider was pressed, which is the backend's to carry out.
     Step(SliderMove),
     /// Somebody asks a window or a control what it is, as screen readers do.
@@ -651,7 +651,7 @@ unsafe fn read<'a>(message: u32, wparam: WPARAM, lparam: LPARAM) -> Option<Messa
             wm::WM_ACTIVATE if low == wm::WA_INACTIVE => Message::Deactivating,
             wm::WM_ACTIVATE => Message::Activated,
             wm::WM_SETFOCUS => Message::Focused,
-            wm::WM_KILLFOCUS => Message::Unfocused,
+            wm::WM_KILLFOCUS => Message::Unfocused(HWND(wparam.0 as *mut _)),
             wm::WM_COMMAND if lparam.0 != 0 => Message::Notified(HWND(lparam.0 as *mut _), high),
             wm::WM_COMMAND if high == 0 => Message::Command(low),
             // Not the menu of its icon.

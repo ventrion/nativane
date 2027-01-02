@@ -1347,6 +1347,46 @@ fn it_moves_to_another_window_and_looks_as_it_is_there() {
     });
 }
 
+/// Two Windows are in one window of a program. The application takes the focus from one to
+/// the other, where it is lost.
+#[test]
+fn tab_goes_on_in_the_tree_that_had_the_focus_last() {
+    gtk_test(|| {
+        let (window, place) = around();
+        let page = page(|widget| place.append(widget));
+        let [first, second] = [(); 2].map(|()| page.input());
+        let root = page.app.create(WidgetKind::Window).unwrap();
+        let column = page.app.create(WidgetKind::Column).unwrap();
+        page.app.append(root, column).unwrap();
+        let [third, fourth] = [(); 2].map(|()| {
+            let node = page.app.create(WidgetKind::TextInput).unwrap();
+            page.app.append(column, node).unwrap();
+            node
+        });
+        place.append(&nativane_gtk::widget(&page.app, root).unwrap());
+        window.present();
+        page.wait_shown(first);
+        wait_until("the other to be shown", || page.is_shown(fourth));
+        for (from, lost, next) in [(first, third, fourth), (third, first, second)] {
+            for node in [from, lost] {
+                page.app.focus(node).unwrap();
+                wait_until("the focus", || page.has_focus(node));
+            }
+            page.app.set(lost, PropertyId::Enabled, false).unwrap();
+            wait_until("nobody to have it", || {
+                gtk4::prelude::GtkWindowExt::focus(&window).is_none()
+            });
+            User::at(&window).press(TAB);
+            wait_until("the focus", || {
+                gtk4::prelude::GtkWindowExt::focus(&window).is_some()
+            });
+            assert!(page.has_focus(next));
+            page.app.set(lost, PropertyId::Enabled, true).unwrap();
+        }
+        window.destroy();
+    });
+}
+
 #[test]
 fn two_applications_and_two_windows_of_one_live_side_by_side() {
     gtk_test(|| {

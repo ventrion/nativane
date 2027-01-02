@@ -413,9 +413,9 @@ impl InputSink {
     }
 
     /// Something has got the focus in the window that a root is in, so the place of
-    /// [`tab_order`](Self::tab_order) counts no more. The core asks itself before each
-    /// batch. Needed only for a root with other controls around it, those of the
-    /// application that it is embedded in, which may lose the focus without the core.
+    /// [`tab_order`](Self::tab_order) counts no more. The core asks itself before and after
+    /// each batch what has it in the root. This is for a focus that may come and go between
+    /// two of them, as in a NativeHost, or around an embedded root, also in another one there.
     pub fn focus_gained(&self, root: NodeId) {
         if let Some(app) = self.application() {
             app.forget_place(root);

@@ -17,7 +17,6 @@ use objc2_app_kit::{NSAccessibility, NSApplication, NSColor, NSEvent, NSScreen, 
 use objc2_foundation::{NSPoint, NSRect, NSSize};
 
 use crate::backend::{Shared, all_backends};
-use crate::focus::has_keys_itself;
 use crate::host::find;
 use crate::presence;
 use crate::scale::Scale;
@@ -196,11 +195,6 @@ impl Shared {
                     shared.finish_tab();
                 }
             });
-            if !has_keys_itself(window) {
-                // In the tree, or in the program, where it may go without the core.
-                roots.iter().for_each(|root| self.sink.focus_gained(*root));
-                return false;
-            }
             let mut asked = roots.iter();
             return asked.any(|root| self.tab_from_place(*root, window, event));
         }

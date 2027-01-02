@@ -2258,6 +2258,8 @@ impl Backend for AppKitBackend {
 
     fn focused(&self, root: NodeId) -> Option<NodeId> {
         let shared = &self.shared;
+        // A turn may give the focus to another embedded Window, and then take it from there.
+        shared.end_places();
         shared.busy(|| shared.focused_in(root))
     }
 

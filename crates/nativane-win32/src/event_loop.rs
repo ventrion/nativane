@@ -280,8 +280,10 @@ fn is_key_handled(message: &sys::Taken, backends: &[std::rc::Rc<Shared>]) -> boo
 }
 
 /// What any loop of the thread has taken out of the queue, before it gets it. Returns whether
-/// that was all. Else the program goes on with what is in `message` then. Most programs have a loop of their own, which knows nothing of the keys of an
-/// embedded Window, nor of those of the Dialogs over it.
+/// that was all. Else the program goes on with what is in `message` then: it may be addressed
+/// to another control, from which Tab leads out of an embedded Window. Most programs have a
+/// loop of their own, which knows nothing of the keys of an embedded Window, nor of those of
+/// the Dialogs over it.
 pub(crate) fn is_taken(message: &mut sys::Taken) -> bool {
     let Some(target) = message.input_target() else {
         return false;

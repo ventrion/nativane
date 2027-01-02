@@ -28,6 +28,16 @@ impl Shared {
         (node != root && Self::top(&self.nodes.borrow(), node) == Some(root)).then_some(node)
     }
 
+    /// Where something has the focus, Tab does not go on from where it was before. AppKit
+    /// gives it to the views of the application, and to those of a program around embedded
+    /// Windows, without the core. So this is looked at before the loop sleeps, and when the
+    /// core asks.
+    pub fn end_places(&self) {
+        let windows = self.windows().into_iter();
+        let focused = windows.filter(|(_, window)| !has_keys_itself(window));
+        focused.for_each(|(root, _)| self.sink.focus_gained(root));
+    }
+
     /// Does what Tab does while nothing in the window of a root has the focus. Returns
     /// whether that was all.
     pub fn tab_from_place(&self, root: NodeId, window: &NSWindow, event: &NSEvent) -> bool {
@@ -62,7 +72,7 @@ impl Shared {
 }
 
 /// Whether nothing in a window has the focus.
-pub(crate) fn has_keys_itself(window: &NSWindow) -> bool {
+fn has_keys_itself(window: &NSWindow) -> bool {
     let focus = window.firstResponder();
     focus.is_none_or(|focus| sys::number(&focus) == sys::number(window))
 }

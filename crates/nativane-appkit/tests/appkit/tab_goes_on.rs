@@ -13,6 +13,7 @@ crate::tests![
     every_kind_of_neighbour_is_entered_at_the_right_end,
     in_a_list_it_goes_on_in_the_rows_in_view,
     a_dialog_gives_the_place_back,
+    a_view_in_a_native_host_that_had_the_focus_ends_the_place,
 ];
 
 /// A window with fields, and between them a group that comes and goes.
@@ -327,4 +328,29 @@ fn a_dialog_gives_the_place_back() {
     ui.settle();
     assert_eq!(scene.focused(), "nobody");
     assert_eq!(scene.tab(false), "after");
+}
+
+/// The user goes into a view of the application, of which the core learns nothing, and the
+/// application takes that away.
+fn a_view_in_a_native_host_that_had_the_focus_ends_the_place() {
+    let scene = Scene::new();
+    let ui = &scene.ui;
+    let host = ui.node(WidgetKind::NativeHost, &[]);
+    handled(ui.app.append(scene.column, host));
+    let (around, inner) = two_fields();
+    nativane_appkit::attach(&ui.app, host, &around).unwrap();
+    ui.settle();
+    let before = scene.fields[1].1;
+    handled(ui.app.focus(before));
+    ui.settle();
+    ui.set(before, PropertyId::Enabled, false);
+    ui.settle();
+    assert_eq!(scene.focused(), "nobody");
+    ui.native(scene.window).makeFirstResponder(Some(&inner[0]));
+    ui.pass();
+    assert!(inner[0].currentEditor().is_some());
+    around.removeFromSuperview();
+    ui.settle();
+    assert_eq!(scene.focused(), "nobody");
+    assert_eq!(scene.tab(false), "first");
 }

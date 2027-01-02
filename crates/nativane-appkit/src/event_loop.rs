@@ -134,6 +134,7 @@ impl Shared {
 
     /// Returns whether it was not refused, as within another one.
     fn run_requested_turn(&self) -> bool {
+        self.end_places();
         if !self.requests.take() {
             return true;
         }

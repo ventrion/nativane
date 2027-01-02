@@ -7,9 +7,9 @@ use nativane_win32::windows::Win32::UI::Input::KeyboardAndMouse::{VK_SHIFT, VK_T
 use crate::around::focus;
 use crate::common::list::scene;
 use crate::common::scrolling::px;
-use crate::native_host::two_fields;
-use crate::support::{Ui, handled};
-use crate::user::{bring_to_front, press};
+use crate::native_host::{destroy, tab_field, two_fields};
+use crate::support::{Ui, content, handled};
+use crate::user::{bring_to_front, click, press};
 
 /// A window with fields, and between them a group that comes and goes.
 struct Scene {
@@ -344,4 +344,72 @@ fn a_dialog_gives_the_place_back() {
     ui.settle();
     assert_eq!(scene.focused(), "nobody");
     assert_eq!(scene.tab(false), "after");
+}
+
+/// The last control that Tab stops at takes that key for itself, and is not the one that the
+/// user has pressed it in.
+#[test]
+fn a_field_at_the_end_in_which_tab_is_typed_does_not_get_the_key() {
+    for is_back in [false, true] {
+        let ui = Ui::new();
+        let other = ui.text(WidgetKind::Button, "Other");
+        let host = ui.node(WidgetKind::NativeHost, &[]);
+        let save = ui.text(WidgetKind::Button, "Save");
+        let (window, column) = ui.window(&match is_back {
+            false => [other, host, save],
+            true => [save, host, other],
+        });
+        let field = tab_field("text");
+        nativane_win32::attach(&ui.app, host, field).unwrap();
+        ui.settle();
+        bring_to_front(&ui, window);
+        let lose = || {
+            handled(ui.app.focus(save));
+            ui.settle();
+            assert!(ui.is_focused(save));
+            ui.set(save, PropertyId::Enabled, false);
+            ui.settle();
+        };
+        // Around, to the other end.
+        lose();
+        tab(&ui, window, is_back);
+        assert_eq!(
+            (ui.is_focused(other), content(field)),
+            (true, "text".into())
+        );
+        // There it is the only one.
+        ui.set(save, PropertyId::Enabled, true);
+        handled(ui.app.detach(other));
+        lose();
+        tab(&ui, window, is_back);
+        assert_eq!((focus(), content(field)), (field, "text".into()));
+        // The application needs it no more.
+        handled(ui.app.append(column, other));
+        ui.settle();
+    }
+}
+
+/// The user goes into a window of the application, of which the core learns nothing, and the
+/// application takes that away.
+#[test]
+fn a_click_into_a_native_host_ends_the_place() {
+    let scene = Scene::new();
+    let ui = &scene.ui;
+    let host = ui.node(WidgetKind::NativeHost, &[]);
+    handled(ui.app.append(scene.column, host));
+    let (around, inner) = two_fields();
+    nativane_win32::attach(&ui.app, host, around).unwrap();
+    ui.settle();
+    bring_to_front(ui, scene.window);
+    let before = scene.fields[1].1;
+    handled(ui.app.focus(before));
+    ui.settle();
+    ui.set(before, PropertyId::Enabled, false);
+    ui.settle();
+    assert_eq!(scene.focused(), "nobody");
+    click(inner[0], 1);
+    ui.wait_for("the focus in the host", || focus() == inner[0]);
+    destroy(around);
+    ui.settle();
+    assert_eq!(scene.tab(false), "first");
 }
