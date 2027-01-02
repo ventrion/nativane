@@ -226,7 +226,8 @@ impl Select {
             select.imp().value.replace(chosen);
             select.tell_value();
             // The empty item has had its day. Not from inside of the signal of
-            // the model.
+            // the model. It may wait while the loop is never idle: the value has
+            // been told, and the item only shows in the list.
             let later = select.downgrade();
             glib::idle_add_local_once(move || {
                 if let Some(select) = later.upgrade() {
