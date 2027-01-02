@@ -1300,6 +1300,22 @@ In a browser, which has no threads, a future sends in the same way, for example 
 - **A signal as a condition** or in a text is no error, as nothing in JavaScript can notice it. In a text it shows as `<State 1>`.
 - There is no `content` and no `start` yet.
 
+**In C#** (ADR 0042) the binding is the project in `bindings/csharp`, for .NET 10 and later; its generators are `nativane_bindgen::csharp`, which writes the typed handles and the functions of the C ABI, and, for the interface `every`, `csharp_every`. It is experimental: no part of `scripts/check.sh` runs its tests. It differs where the language does:
+
+- `new App(id).Run(build)` blocks. `await` works in a handler all the same: what follows it is on the thread of the application, in a turn, unless the program says `ConfigureAwait(false)`. Several applications can run on threads of their own where the platform lets them.
+- **Handlers may be `async`:** those of events, posted functions, those of `PasteText` and `Follow`, but not the handler for errors. An exception after an `await`, and a task that was cancelled, is an error like an exception of the handler, with the line where the handler was given.
+- **A function that computes cannot be `async`,** nor the one that builds the interface. The compiler refuses it.
+- **After the end** what follows an `await` still runs, on another thread, one piece after the other. Calls do nothing there and say nothing, and an exception is printed. A process that ends does not wait for it.
+- **With `App.Start`** an `await` goes on where the context of the program says, if its thread has one, as with Windows Forms and WPF. Without one it is in a turn, and after the page has ended on another thread. It returns a `Running`, with `Quit` and `IsRunning`; the page goes on if nobody keeps it.
+- Ctrl-C calls `quit`, and the exit code is 130 unless the program sets another. If the program sets `Cancel` in `Console.CancelKeyPress`, that alone counts. A second Ctrl-C, or one while the interface is built, ends the process. With `Start` it is left to the program.
+- **A state has `Value`,** with a setter in place of `set` and `update`; `Set` is there to be given to an event. Two values are the same if `Equals` says so, except for one object, or the same bytes, set again: that is a change.
+- **What is thrown.** An `InterfaceException` has all wrong calls of the interface in `InnerExceptions`, and after them what the function that builds it has thrown; without a wrong call that comes out as it is. Otherwise only reading a signal without a value throws, and the method that was given a function which throws: `Map` and `Combine` the first time, `Update`, a key and an order.
+- **An error** is a `NativaneException`, with `Method`, such as `"Column.Gap"`, `Reason`, `File` and `Line`, and what a function has thrown as its `InnerException`.
+- **Values.** A value of an enum is one of an enum of C#, a length is a number or `Length.Auto`, and insets are a number or `new Insets(Top: 4, Left: 2)`.
+- **Who keeps a signal** is as in TypeScript: the library has only a weak reference to what computes it. Finalizers release the handles, on the thread of the application.
+- **Records** are made with `ui.Records(items, key)` and are an `IReadOnlyList`. A loop goes through those that were there when it began. `SortBy` and `SortByDescending` take a key, `Sort` a comparison, and `KeepSorted` either.
+- **Widgets of the platform** are addresses, `nint`, with the methods of the namespaces `Nativane.Gtk`, `Nativane.Win32` and `Nativane.AppKit`. An error of `Control` names `Ui.Control`.
+
 **In Blood** (ADR 0033) the binding is the package in `bindings/blood`; its generators are `nativane_bindgen::blood` and, for the interface `every`, `blood_every`. It is experimental: it works with one version of Blood, not on Windows, and no part of `scripts/check.sh` runs its tests. Blood cannot keep a function with what it has captured, so there are no handlers and no signals:
 
 - An application has one state, `ui.state`, and messages, an enum of its own. `run(id, state, build, on)` calls `build` once to make the interface, and `on` with each message.
