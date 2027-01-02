@@ -104,7 +104,7 @@ The commands: `tree`, `node <target>`, `issues`, `click`, `set-value <target> <v
 
 What is not obvious about the actions:
 
-- A MenuItem is a node: `click` it without opening its menu, also in a context menu. No action presses keys, so no shortcut.
+- A MenuItem is a node: `click` it without opening its menu, also in a context menu. No action presses a shortcut: `key` is only for what is in a NativeHost.
 - A Table prints each row in view, with its key and texts; `node <target> --rows 500-599` prints others. `set-value <target> <key>...` selects the rows with these keys as the user would (several need `multiple`), `submit` is Enter on them, `scroll-to <target> <key>` brings a row into view, and `click` on a TableColumn is a click on its header. The nodes in the rows of a List are operated like any other; `scroll-to <list> <key>` brings a row into view.
 - A Message is answered with its button: `click <target> confirm`, `reject` or `cancel`. What is behind a Message or a Dialog is refused as `covered`.
 - An OpenDialog or a SaveDialog is answered with `set-value <target> <path>...` and full paths, as if the user had chosen them, or with `close`, which cancels. Do that also where a person could see the dialog: nothing else here reaches it, and it is in no screenshot.
@@ -114,6 +114,38 @@ What is not obvious about the actions:
 - An action on a node out of view in a ScrollView scrolls there first; `scroll-to` does only that.
 - No command reads the clipboard: to check a copy, paste in the application and look.
 - `resize` is refused in a browser: change the viewport there.
+
+## Try a control of your own
+
+What you draw or put into a `NativeHost` has to be tried with a pointer and keys. A handler that is wrong there passes every other test, and may end the program at the first drag.
+
+`click <host> <part>` asks your application: it runs your handler for the part (`on_click_part`), not your control. `press` gives the pointer to the control, as a user does. The other way round, `press` is refused for a node of Nativane: operate that with `click` and the commands above.
+
+| Command | What the control gets |
+|---|---|
+| `press <host> <place>` | a click; `--double`, `--button right`, `--with Shift` |
+| `drag <host> <from> <to>` | press, move, release; more places make a way with corners |
+| `hover <host> <place>` | the pointer stays there |
+| `wheel <host> <place> <notches>` | the wheel turns down; `-3` turns up |
+| `key <host> Right Shift+End` | keys, one after the other |
+| `type <host> "12.5"` | a text |
+
+A place is `x,y` from the top left corner of the host, in the pixels of `tree`, or the name of a part (its middle). `key` and `type` need the focus in the host: `focus` or `press` first. Nothing stays pressed.
+
+1. `tree`: find the host and its parts.
+2. `screenshot <host> --output before.png`: look where things are.
+3. `press`, `drag` or `key`.
+4. `node` of what should have changed, and `screenshot` again: compare.
+
+A refused command says why and exits with 3:
+
+- `covered`: a menu, popover or Dialog is in front. Close it (`key <host> Escape` closes a popover of your control) and try again.
+- The person holds a button or a key, or uses another window of your application: wait and try again. Do not work around it.
+- `unsupported`: the message says why, such as the keys for copy and paste. Do not replace a `press` with a `click`: that does not try your control.
+- `after 2 of 4 keys`: those have arrived, so send only the rest.
+- The connection ends or the application may have ended: your handler has probably crashed it. Read the stderr of the application.
+
+In a browser these are refused: use the mouse and keyboard of what drives the page, such as `page.mouse` of Playwright; the refusal of a `press` says where the place is in the page.
 
 | Issue | What to do |
 |---|---|
