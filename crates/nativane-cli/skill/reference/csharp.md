@@ -3,19 +3,25 @@
 
 The API of Nativane for applications in C#, on Linux with GTK4, and on Windows and macOS with their own controls. [SKILL.md](../SKILL.md) has what holds for every language: the layout rules, and how to look at and operate a running application. `nativane skill install` puts this skill into your project; `cargo install --locked nativane-cli` installs the command.
 
-**The binding for C# is experimental.** Its names may still change, and its package is not on NuGet yet: for now you build it from a checkout.
+**The binding for C# is experimental.** Its names may still change, and its packages on NuGet are alpha.
 
 Contents: [Install it](#install-it), [A whole application](#a-whole-application), [How it works](#how-it-works), [States and signals](#states-and-signals), [Rows that come and go](#rows-that-come-and-go), [Many records](#many-records), [Menus and shortcuts](#menus-and-shortcuts), [The clipboard](#the-clipboard), [async and other threads](#async-and-other-threads), [Errors](#errors), [Quitting](#quitting), [Widgets of the platform](#widgets-of-the-platform), [In an application that you have](#in-an-application-that-you-have), [F#](#f), [Node kinds](#node-kinds), [Shared properties](#shared-properties), [Other methods](#other-methods), [Enums](#enums).
 
 ## Install it
 
-It needs the SDK of .NET 10 or later, and no other package:
+It needs the SDK of .NET 10 or later. In the directory of the project, this installs Nativane, with the library for all platforms:
+
+```sh
+dotnet add package Nativane --prerelease
+```
+
+The program then needs no other package, and on the computer:
 
 - On Linux, on x64 or ARM64, GTK 4.14 or later and glibc 2.39 or later, as in Ubuntu 24.04, Debian 13 and Fedora 40. Systems with musl, such as Alpine, do not work.
 - On Windows, on x64, the runtime of Visual C++ (`vcruntime140.dll`), which most computers have and the "Visual C++ Redistributable" brings. Windows on ARM64 runs a program that was built with `-r win-x64`.
 - macOS 14 or later, on both processors.
 
-Use a checkout of the repository, here in `../nativane`, and build the library with Rust 1.92 or later. That needs on Linux the development files of GTK (`libgtk-4-dev` on Debian), on Windows the build tools of Visual Studio, and on macOS the command line tools of Xcode (`xcode-select --install`). The project of the application, `Notes.csproj`:
+**From a checkout instead of the package:** use a checkout of the repository, here in `../nativane`, and build the library with Rust 1.92 or later. That needs on Linux the development files of GTK (`libgtk-4-dev` on Debian), on Windows the build tools of Visual Studio, and on macOS the command line tools of Xcode (`xcode-select --install`). The project of the application, `Notes.csproj`:
 
 ```xml
 <Project Sdk="Microsoft.NET.Sdk">
@@ -59,8 +65,6 @@ NATIVANE_INSPECT=1 dotnet run
 $env:NATIVANE_INSPECT = 1
 dotnet run
 ```
-
-From version 0.3.0 on this installs it, with the library for all platforms: `dotnet add package Nativane --prerelease`. The two kinds of reference in the project go then, and Rust is not needed. Until then NuGet has an empty package, which only keeps the name.
 
 - On Windows, `<OutputType>WinExe</OutputType>` leaves out the console that opens beside the application, where printed errors are seen.
 - `PublishTrimmed` and `PublishAot` work. One file without AOT needs `IncludeNativeLibrariesForSelfExtract` as well, or the library stays beside it.

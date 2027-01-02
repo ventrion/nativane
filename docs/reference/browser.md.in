@@ -13,12 +13,7 @@
 | Python | the package `nativane-browser` | `from nativane_browser import browser` |
 | Go | the module `github.com/ventrion/nativane/extensions/browser/go` | `import browser "github.com/ventrion/nativane/extensions/browser/go"` |
 | TypeScript | the package `@nativane/browser` | `import { browser } from "@nativane/browser"` |
-| C#, experimental | `Nativane.Browsing`, for now from a checkout, see below | `using Nativane.Browsing;`, `new Browser(ui)` |
-
-**C# from a checkout:** the package is not on NuGet yet. Set up the project as the [reference](https://nativane.dev/docs/reference/csharp/#install-it) says, and build the library of the browser view in the checkout: `cargo build -p nativane-browser --lib --no-default-features --features "c-abi widget"`. On Linux that needs the development files of WebKitGTK too, such as `libwebkitgtk-6.0-dev`. Then add to the project, beside the lines for Nativane:
-
-- a `ProjectReference` to `../nativane/extensions/browser/csharp/Nativane.Browsing.csproj`,
-- a line `None` like that for `*nativane_ffi`, which copies `../nativane/target/debug/*nativane_browser.so` beside the program. The file ends with `.dylib` on macOS.
+| C#, experimental | the package `Nativane.Browsing` | `using Nativane.Browsing;`, `new Browser(ui)` |
 
 {{section extensions/browser/README.md What it needs}}
 

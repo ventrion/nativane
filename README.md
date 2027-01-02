@@ -44,7 +44,7 @@ What takes time, a download for example, runs in a thread of its own and sends i
 - The canvas, the extension `nativane-canvas`, draws charts, ratings and diagrams with parts that the user chooses with the mouse, the keyboard or a screen reader, with GTK4, Win32, AppKit and in the browser: [The canvas](docs/canvas.md).
 - The browser view, the extension `nativane-browser`, is experimental: its functions may change. It shows a page of the web, or HTML of the application, with GTK4 and on macOS: [The browser view](extensions/browser/README.md).
 - One command, `nativane skill install`, puts the skill for coding agents into the project of an application, and `nativane skill` says when that one is older than the command.
-- Packages: [crates.io](https://crates.io/crates/nativane), [PyPI](https://pypi.org/project/nativane/), a module for Go, and with each [release](https://github.com/ventrion/nativane/releases) an archive for C, C++ and Go. Those for TypeScript on npm, those for C# on NuGet, and those of the browser view begin with version 0.3.0.
+- Packages: [crates.io](https://crates.io/crates/nativane), [PyPI](https://pypi.org/project/nativane/), [npm](https://www.npmjs.com/package/nativane), [NuGet](https://www.nuget.org/packages/Nativane) (alpha, as C# is experimental), a module for Go, and with each [release](https://github.com/ventrion/nativane/releases) an archive for C, C++ and Go.
 
 **Not there:**
 
@@ -94,11 +94,11 @@ A session of Plasma, X11 desktops with a window manager, braille, screen readers
 | Rust | `cargo add nativane` |
 | Python | `pip install nativane` |
 | Go | `go get github.com/ventrion/nativane/bindings/go`, and the library from the archive of the [release](https://github.com/ventrion/nativane/releases) |
-| TypeScript | `npm install nativane`, from version 0.3.0 on |
-| C#, experimental | `dotnet add package Nativane --prerelease`, from version 0.3.0 on |
+| TypeScript | `npm install nativane` |
+| C#, experimental | `dotnet add package Nativane --prerelease` |
 | C++ and C | the same archive, with `find_package(nativane)` |
 
-The canvas for charts and drawings is a package of its own, [`nativane-canvas`](docs/canvas.md), and so is the [browser view](extensions/browser/README.md) for web pages, `nativane-browser`, experimental and on crates.io, PyPI, npm and NuGet from version 0.3.0 on.
+The canvas for charts and drawings is a package of its own, [`nativane-canvas`](docs/canvas.md), and so is the [browser view](extensions/browser/README.md) for web pages, `nativane-browser`, experimental.
 
 [Setting up an application](https://nativane.dev/docs/) has the steps for each language and platform, and the guides, among them [how to put Nativane into an application that you have](docs/guides/embedding.md).
 

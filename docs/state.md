@@ -14,7 +14,7 @@ What works, what is not there, what was not tried and what comes next. The READM
 - The canvas, the extension `nativane-canvas`, draws charts, ratings and diagrams with parts that the user chooses with the mouse, the keyboard or a screen reader, with GTK4, Win32, AppKit and in the browser: [The canvas](canvas.md).
 - The browser view, the extension `nativane-browser`, is experimental: its functions may change. It shows a page of the web, or HTML of the application, with GTK4 and on macOS: [The browser view](../extensions/browser/README.md).
 - One command, `nativane skill install`, puts the skill for coding agents into the project of an application, and `nativane skill` says when that one is older than the command.
-- Packages: [crates.io](https://crates.io/crates/nativane), [PyPI](https://pypi.org/project/nativane/), a module for Go, and with each [release](https://github.com/ventrion/nativane/releases) an archive for C, C++ and Go. Those for TypeScript on npm, those for C# on NuGet, and those of the browser view begin with version 0.3.0.
+- Packages: [crates.io](https://crates.io/crates/nativane), [PyPI](https://pypi.org/project/nativane/), [npm](https://www.npmjs.com/package/nativane), [NuGet](https://www.nuget.org/packages/Nativane) (alpha, as C# is experimental), a module for Go, and with each [release](https://github.com/ventrion/nativane/releases) an archive for C, C++ and Go.
 
 ## Not there
 

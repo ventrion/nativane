@@ -18,12 +18,7 @@ The canvas is an extension, a package of its own next to Nativane's, in the same
 | C++ | the archive `nativane-canvas` of the release, with `find_package(nativane-canvas)` and the target `nativane-canvas::nativane-canvas` | `#include <nativane_canvas.hpp>`, after the header of the platform |
 | Python | `pip install nativane-canvas` | `from nativane_canvas import canvas` |
 | Go | `go get github.com/ventrion/nativane/extensions/canvas/go`, and the library from the archive | `canvas.New` |
-| TypeScript | the package `@nativane/canvas`, which comes to npm with the next release | `import { canvas } from "@nativane/canvas"` |
-| C#, experimental | `Nativane.Drawing`, for now from a checkout, see below | `using Nativane.Drawing;`, `Canvas.Of` |
-
-**C# from a checkout:** the package is not on NuGet yet. Set up the project as the [reference](../skills/nativane/reference/csharp.md#install-it) says, and build the library of the canvas in the checkout: `cargo build -p nativane-canvas --lib --no-default-features --features "c-abi widget"`. Then add to the project, beside the lines for Nativane:
-
-- a `ProjectReference` to `../nativane/extensions/canvas/csharp/Nativane.Drawing.csproj`,
-- a line `None` like that for `*nativane_ffi`, which copies `../nativane/target/debug/*nativane_canvas.so` beside the program. The file ends with `.dylib` on macOS and with `.dll` on Windows.
+| TypeScript | the package `@nativane/canvas` | `import { canvas } from "@nativane/canvas"` |
+| C#, experimental | the package `Nativane.Drawing`: `dotnet add package Nativane.Drawing --prerelease` | `using Nativane.Drawing;`, `Canvas.Of` |
 
 A coding agent reads the skill of the canvas, [`nativane-canvas`](../extensions/canvas/skills/nativane-canvas/SKILL.md), next to the skill of Nativane.
