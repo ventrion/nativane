@@ -29,6 +29,7 @@ mod scrolling;
 mod select;
 mod slider;
 mod support;
+mod tab_goes_on;
 mod table;
 mod tabs;
 mod text_area;
