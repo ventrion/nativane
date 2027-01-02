@@ -1,41 +1,91 @@
-say sanity: Notepad
+# What the job `nvda` does by itself: Notepad first, to see that NVDA speaks,
+# then the examples that show the most. README.md says what the words mean.
+say Notepad, to see that NVDA speaks
 run notepad.exe
 type hello
 key nvda+tab
 close
-say plain Win32
-run python extra/plain.py
-shot plain
-key nvda+tab
-key tab x14
-key shift+tab x2
-say contacts
+
+say contacts: the Table, the form, Tabs, menus, the context menu, a Message
 run target/debug/examples/contacts.exe
-shot contacts
-tree
+key tab
+key down x3
+key end
+key home
+key control+alt+right
 key nvda+tab
-key tab x16
-say signup
+key enter
+key tab x8
+key shift+tab x8
+key tab x2
+key down
+key alt+down
+key enter
+key tab x2
+key right
+key tab
+key space x2
+key shift+tab x4
+key right
+key tab x2
+key shift+tab x2
+key right
+key tab
+type hi
+key alt
+key down
+key right
+key escape x2
+key shift+tab x3
+key shift+f10
+key down
+key escape
+key alt+f4
+shot message
+key nvda+tab
+key tab x3
+key escape
+
+say contacts: object navigation
+run target/debug/examples/contacts.exe
+key tab
+key down
+key enter
+key nvda+numpadminus
+key nvda+numpad8
+key nvda+numpad2
+key nvda+numpad6 x12
+
+say signup: a status that appears
 run target/debug/examples/signup.exe
-key tab x5
-say progress
-run target/debug/examples/progress.exe
-key tab x2
+type Bo
+key tab
 key space
-wait 5
-say dialogs
-run python extra/dialogs.py
-shot dialogs
-tree
+key tab x2
+key enter
+wait 3
+key nvda+numpadminus
+key nvda+numpad6
+
+say progress: a button that disables itself, work that goes on
+run target/debug/examples/progress.exe
+key tab
+key space
+wait 4
 key nvda+tab
-key tab x12
-say chart
+
+say canvas: chart
 run target/debug/examples/chart.exe
-shot chart
-key tab x2
-key right x2
-say stars
+key tab
+key left x2
+key space
+key tab
+key space
+key tab
+key nvda+tab
+
+say canvas: stars
 run target/debug/examples/stars.exe
-shot stars
-key tab x2
-key right x2
+key tab
+key left x2
+key nvda+tab
