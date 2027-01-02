@@ -41,8 +41,7 @@ Known from that trial, with GTK4:
 
 Known from a trial with the screen reader NVDA 2026.3 on Windows Server 2025 ([how](../scripts/windows/nvda/README.md)):
 
-- NVDA does not read the text in a Dialog as it opens, only its title and the control with the focus.
-- NVDA does not say the place of an option, a tab or a row of a List, and a List that has the focus is silent as the arrows scroll it.
+- NVDA does not say the place of an option or a tab.
 - NVDA says nothing when a status or the error at a field changes: there is no way yet to announce it.
 
 A session of Plasma, X11 desktops, braille and screen readers other than Orca 48 on GNOME and NVDA on Windows have not been tried, and of input methods only those of Windows for Chinese and Korean and those of macOS for Chinese, Japanese and Korean.
