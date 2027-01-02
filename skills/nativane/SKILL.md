@@ -1,6 +1,6 @@
 ---
 name: nativane
-description: Writing and debugging applications with Nativane, a UI toolkit for native applications written as code in Rust, C++, Python or Go (GTK4 controls on Linux, those of Win32 on Windows and of AppKit on macOS, and for Rust HTML controls in a browser). Use when creating or changing a window, form or list with Nativane, when code imports or depends on nativane, or when looking at and operating a running Nativane application with the `nativane` command or its MCP tools.
+description: Writing and debugging applications with Nativane, a UI toolkit for native applications written as code in Rust, C++, Python, Go or TypeScript (GTK4 controls on Linux, those of Win32 on Windows and of AppKit on macOS, and for Rust HTML controls in a browser). Use when creating or changing a window, form or list with Nativane, when code imports or depends on nativane, or when looking at and operating a running Nativane application with the `nativane` command or its MCP tools.
 metadata:
   version: "0.2.0"
 ---
@@ -16,16 +16,17 @@ Read the reference of your language before you write code: how to depend on Nati
 - [C++20](reference/cpp.md): Linux with GTK4, Windows, and macOS
 - [Python 3.11+](reference/python.md): Linux with GTK4, Windows, and macOS
 - [Go 1.24+](reference/go.md): Linux with GTK4, Windows, and macOS
+- [TypeScript on Node 24+](reference/typescript.md): Linux with GTK4, Windows, and macOS
 
-`nativane skill install` puts this skill into the project of an application, `nativane skill` says whether that one is older than the command, and `--language rust|cpp|python|go` adds the reference of a language that is missing here.
+`nativane skill install` puts this skill into the project of an application, `nativane skill` says whether that one is older than the command, and `--language rust|cpp|python|go|typescript` adds the reference of a language that is missing here.
 
 ## What there is
 
-The kinds of node are `Window`, `Dialog`, `Message`, `OpenDialog`, `SaveDialog`, `Column`, `Row`, `Grid`, `ScrollView`, `Tabs`, `Tab`, `Label`, `Button`, `TextInput`, `TextArea`, `Checkbox`, `Toggle`, `Slider`, `ProgressBar`, `Image`, `Select`, `RadioGroup`, `Table`, `TableColumn`, `Separator`, `Menu`, `MenuItem`, `List`, `NativeHost`. All else is a platform widget in a `NativeHost`; to write one that draws itself, read `reference/own-control-<language>.md`. A widget for many applications can be an extension, a library that is used like a kind in every language: [how to write one](https://github.com/ventrion/nativane/blob/main/docs/extensions.md).
+The kinds of node are `Window`, `Dialog`, `Message`, `OpenDialog`, `SaveDialog`, `Column`, `Row`, `Grid`, `ScrollView`, `Tabs`, `Tab`, `Label`, `Button`, `TextInput`, `TextArea`, `Checkbox`, `Toggle`, `Slider`, `ProgressBar`, `Image`, `Select`, `RadioGroup`, `Table`, `TableColumn`, `Separator`, `Menu`, `MenuItem`, `List`, `NativeHost`. All else is a platform widget in a `NativeHost`; to write one that draws itself, read `reference/own-control-<language>.md`. TypeScript has no function for a widget of the platform yet. A widget for many applications can be an extension, a library that is used like a kind in every language but TypeScript, which has no packages of extensions yet: [how to write one](https://github.com/ventrion/nativane/blob/main/docs/extensions.md).
 
 A chart, a rating or a diagram that the application draws, with parts that the user chooses, is the canvas, the extension `nativane-canvas` with a package of its own: read [its skill](https://github.com/ventrion/nativane/tree/main/extensions/canvas/skills/nativane-canvas) before you draw.
 
-A program of GTK, Win32 or AppKit that exists already can show a page of Nativane in its own window: see "In an application that you have" in your reference.
+A program of GTK, Win32 or AppKit that exists already can show a page of Nativane in its own window: see "In an application that you have" in your reference; not yet from TypeScript.
 
 ## What there is not
 
@@ -36,6 +37,7 @@ Do not search for these, they do not exist yet:
 - No styling of controls: no fonts, colors or borders of your own. Controls look as the platform draws them; what you draw yourself goes on a canvas.
 - The browser has only Rust, and shows no Menus, context menus or dialogs for files (Rust can ask for both): it runs without them, so give what matters a Button too.
 - The browser view does not run on Windows or in the browser, and has no packages yet: they are made and tried for Linux and macOS, and the next release publishes them.
+- TypeScript cannot yet show a widget of the platform in a NativeHost, a page in a program that exists already, or an extension, the canvas and the browser view among them. Its package comes to npm with the next release.
 - C++ packages are not in the registries of vcpkg and Conan: the repository has [recipes for both](https://nativane.dev/docs/install-cpp/), and each release an archive.
 
 ## How an application is written
@@ -47,7 +49,7 @@ Do not search for these, they do not exist yet:
 5. Give every node that is operated, or whose value you want to check, an `id` of its own. In a list, put the number of the entry into the id, such as `remove-3`.
 6. Give every control without a `text` of its own, such as a TextInput, Select, Table or ProgressBar, a name. If there is a Label beside it, that names it: `names` of the Label takes the control. If not, set `accessible_label`. A placeholder is not a name.
 7. A wrong call does not fail where it is made. The errors of the build function come out of the start together, later ones go to an error handler or stderr. Read them.
-8. Handlers run on the thread of the application, one after the other. Another thread hands its results over (`sender` in Rust, `post` elsewhere).
+8. Handlers run on the thread of the application, one after the other. Another thread hands its results over (`sender` in Rust, a message of a worker in TypeScript, `post` elsewhere).
 
 ## Which control
 

@@ -5,7 +5,7 @@ import { createCssVariablesTheme } from 'shiki';
 import languages from '../data/languages.json';
 import packages from '../data/packages.json';
 import platforms from '../data/platforms.json';
-import { isPlanned } from './packages.ts';
+import { isPlanned, unpublished } from './packages.ts';
 import { resolve } from './routes.ts';
 
 type Node = {
@@ -56,11 +56,15 @@ function decisions(node: Node, parent: Node, index: number) {
   parent.children!.splice(index, 1, ...parts, text(node.value!.slice(end)));
 }
 
+const textOf = (node: Node): string => node.value ?? (node.children ?? []).map(textOf).join('');
+
 /** The command for a package that is not published yet is a mark, as on the page "Start". */
 function planned(node: Node, parent: Node) {
-  const [text] = node.children ?? [];
-  if (node.tagName !== 'code' || parent.tagName === 'pre' || !isPlanned(text?.value ?? '', packages)) return;
-  node.tagName = 'span';
+  const isOne = node.tagName === 'code' && parent.tagName !== 'pre' && isPlanned(textOf(node), packages);
+  // A block with one goes as a whole: what stands around it is of no use alone.
+  const isBlock = node.tagName === 'pre' && unpublished(textOf(node), packages).length > 0;
+  if (!isOne && !isBlock) return;
+  node.tagName = isBlock ? 'p' : 'span';
   node.properties = { className: ['planned'] };
   node.children = [{ type: 'text', value: 'Not published yet' }];
 }
@@ -176,6 +180,15 @@ function blocks(text: string): { html: string; found: string[] } {
   return { html, found };
 }
 
+/** For who has chosen a language that is not among those found: what `says` says, and which there are. */
+function missing(found: string[], says: (name: string) => string): string {
+  const there = [...new Set(found)].map((id) => languages.find((l) => l.id === id)!.name);
+  return languages
+    .filter((l) => !found.includes(l.id))
+    .map((l) => `<p class="in-language not-here" data-lang="${l.id}">${says(l.name)}. It has some in ${list(there)}.</p>\n\n`)
+    .join('');
+}
+
 /**
  * The code of a guide, which stands for the languages one after the other
  * between two comments, as blocks that the choice of the language shows.
@@ -183,8 +196,17 @@ function blocks(text: string): { html: string; found: string[] } {
 export function byLanguage(text: string): string {
   return text.replace(
     /<!-- code: [^>]*-->\n([\s\S]*?)<!-- end code -->/g,
-    (_, block: string) => blocks(block).html,
+    (_, block: string) => {
+      const { html, found } = blocks(block);
+      return html + missing(found, (name) => `This guide has no code in ${name} yet`);
+    },
   );
+}
+
+/** For who has chosen a language in which an extension does not exist yet: TypeScript has none. */
+export function withoutExtension(what: string): string {
+  const { id, name } = languages.find((language) => language.id === 'typescript')!;
+  return `<p class="in-language not-here" data-lang="${id}">${what} has no package for ${name} yet.</p>\n\n`;
 }
 
 /** Code below a line such as "In Python, with the package:", for who has chosen that language. */

@@ -33,9 +33,9 @@ pub(crate) struct List {
 pub(crate) struct Item {
     pub handle: HWND,
     /// The control of the List, or the hub.
-    inside: HWND,
+    pub inside: HWND,
     /// Whether it has its place among the others in the List.
-    is_ordered: bool,
+    pub is_ordered: bool,
     /// Whether the row is somewhere else, and nothing is in it.
     is_vacant: bool,
     /// Where it was put last.
@@ -55,6 +55,8 @@ pub(crate) enum Part {
     /// The one around this row.
     Item(NodeId),
     Ring,
+    /// That of this container with a name.
+    Group(NodeId),
 }
 
 impl Item {
@@ -84,10 +86,12 @@ impl Shared {
         lists.map(|(node, _)| *node).collect()
     }
 
-    fn make(&self, sort: Sort, part: Part, inside: HWND) -> Result<HWND, BackendError> {
+    pub fn make(&self, sort: Sort, part: Part, inside: HWND) -> Result<HWND, BackendError> {
         let made = sys::create_control(&self.styles, inside, sort, true);
         let handle = made.map_err(|error| {
-            BackendError::new(format!("Windows cannot make a part of a List: {error}"))
+            BackendError::new(format!(
+                "Windows cannot make a window for {part:?}: {error}"
+            ))
         })?;
         self.parts.borrow_mut().insert(handle.0 as isize, part);
         Ok(handle)
@@ -171,27 +175,21 @@ impl Shared {
         self.parts.borrow_mut().remove(&(part.0 as isize));
     }
 
-    /// Takes the windows of rows that have to last out of what is about to be destroyed,
-    /// and moves them into the hub: that of a detached row in a List that goes, and that
-    /// of a row that goes while a control lives that was made in it. Puts those that were
-    /// kept before among what is destroyed, once their last control is.
+    /// Takes the window of a row that goes while a control lives that was made in it out of
+    /// what is about to be destroyed, and moves it into the hub. Puts those that were kept
+    /// before among what is destroyed, once their last control is.
     pub fn keep_row_windows(&self, destroyed: &mut Vec<HWND>) {
         if destroyed.is_empty() {
             return;
         }
         let key = |window: &HWND| window.0 as isize;
-        let going: HashSet<isize> = destroyed.iter().map(key).collect();
-        let (mut moved, mut needed) = (Vec::new(), HashSet::new());
-        for entry in self.nodes.borrow_mut().values_mut() {
-            let made_in = entry.control.as_ref().and_then(|c| c.made_in_row);
-            needed.extend(made_in.as_ref().map(key));
-            let item = entry.item.as_mut();
-            if let Some(item) = item.filter(|item| going.contains(&key(&item.inside))) {
-                // It is hidden, as it has left its List.
-                (item.inside, item.is_ordered) = (self.hub, false);
-                moved.push(item.handle);
-            }
-        }
+        let needed: HashSet<isize> = {
+            let nodes = self.nodes.borrow();
+            let made_in = |entry: &Node| entry.control.as_ref()?.made_in_row;
+            let rows = nodes.values().filter_map(made_in);
+            rows.map(|row| key(&row)).collect()
+        };
+        let mut moved = Vec::new();
         let mut kept = self.kept_rows.take();
         kept.retain(|window| {
             let is_needed = needed.contains(&key(window));
@@ -449,17 +447,17 @@ impl Shared {
 
     // ------------------------------------------------------ the user -----
 
-    /// What the window around a row is told: most of it by the controls in it.
+    /// What the window around a row or of a group is told: most of it by the controls in it.
     pub fn handle_in_part(&self, part: Part, window: HWND, message: Message) -> Option<isize> {
         match (part, message) {
-            (Part::Item(row), message) => match message {
+            (Part::Item(node) | Part::Group(node), message) => match message {
                 // What had the focus in it is hidden, and it belongs to nobody then.
                 Message::Focused => {
                     sys::set_focus(self.window_of(window));
                     Some(0)
                 }
                 Message::CloseRequested => Some(0),
-                message => self.handle_in_window(row, window, message),
+                message => self.handle_in_window(node, window, message),
             },
             (Part::Ring, Message::Erase(context)) => {
                 let (width, height) = sys::client_size(window);

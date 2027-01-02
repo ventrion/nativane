@@ -6,7 +6,7 @@ At the end you have a window that lists the stock of a warehouse: 10,000 items i
 
 <!-- picture: guide_records main -->
 
-The program is `guide_records`. It is in [docs/guides/records](records) in Rust, C++, Python and Go. All four do the same and use the same ids. If you have not used Nativane yet, read [A form](form.md) first: it explains states and ids.
+The program is `guide_records`. It is in [docs/guides/records](records) in Rust, C++, Python, Go and TypeScript. All five do the same and use the same ids. If you have not used Nativane yet, read [A form](form.md) first: it explains states and ids.
 
 ## 1. The records
 
@@ -93,6 +93,26 @@ func stock() []Item {
 		items[n] = Item{Key: strconv.Itoa(n), Name: name, Count: n * 37 % 500}
 	}
 	return items
+}
+```
+
+**TypeScript**
+
+```ts
+interface Item {
+  readonly key: string;
+  readonly name: string;
+  readonly count: number;
+}
+
+/** 10,000 items with made-up names and counts. */
+function stock(): Item[] {
+  const kinds = ["Bolt", "Nut", "Washer", "Screw", "Hinge"];
+  return Array.from({ length: 10_000 }, (_, n) => ({
+    key: String(n),
+    name: `${kinds[n % 5]} ${String(n).padStart(5, "0")}`,
+    count: (n * 37) % 500,
+  }));
 }
 ```
 
@@ -188,11 +208,27 @@ nativane.TableRecords(table, items, func(item Item) []string {
 })
 ```
 
+**TypeScript**
+
+```ts
+const items = ui.records(stock(), (item) => item.key);
+const byName = ui.tableColumn().id("by-name").text("Name").grow(1);
+const byCount = ui.tableColumn().id("by-count").text("Count").width(90).textAlign("end");
+const table = ui.table()
+  .id("stock")
+  .accessibleLabel("Stock")
+  .multiple(true)
+  .grow(1)
+  .child(byName)
+  .child(byCount)
+  .records(items, (item) => [item.name, String(item.count)]);
+```
+
 <!-- end code -->
 
 ## 3. Sorting
 
-Only your program knows what the order of your data is. So you tell the records, once for each column, with `keep_sorted`: it names the column and the order. The records start in the order of the column that you name first. A click on the other header sorts by that column, a second click on the same header reverses the order, and the arrow moves along.
+Only your program knows what the order of your data is. So you tell the records, once for each column, with `keep_sorted`: it names the column and the order. In TypeScript the method is `keepSorted`, and the order is a comparison of two items, as for `Array.sort`. The records start in the order of the column that you name first. A click on the other header sorts by that column, a second click on the same header reverses the order, and the arrow moves along.
 
 The records stay sorted. An item that you add or change goes to its place, and items that compare equal keep their order.
 
@@ -224,6 +260,13 @@ items.keep_sorted(by_count, key=lambda item: item.count)
 ```go
 items.KeepSorted(byName, func(a, b Item) int { return cmp.Compare(a.Name, b.Name) })
 items.KeepSorted(byCount, func(a, b Item) int { return cmp.Compare(a.Count, b.Count) })
+```
+
+**TypeScript**
+
+```ts
+items.keepSorted(byName, (a, b) => a.name.localeCompare(b.name));
+items.keepSorted(byCount, (a, b) => a.count - b.count);
 ```
 
 <!-- end code -->
@@ -323,6 +366,29 @@ marked := ui.Label().ID("chosen").Grow(1).
 	}))
 ```
 
+**TypeScript**
+
+```ts
+const chosen = ui.state<string[]>([]);
+table.selection(chosen).onChange((keys) => chosen.set(keys));
+
+const add100 = () => {
+  for (const key of chosen.get()) {
+    items.update(key, (item) => ({ ...item, count: item.count + 100 }));
+  }
+};
+
+const restock = ui.button()
+  .id("restock")
+  .text("Add 100")
+  .enabled(chosen.map((keys) => keys.length > 0))
+  .onClick(add100);
+const marked = ui.label()
+  .id("chosen")
+  .grow(1)
+  .text(chosen.map((keys) => `${keys.length} chosen`));
+```
+
 <!-- end code -->
 
 ## 5. Read all records
@@ -400,6 +466,25 @@ report := ui.Button().ID("report").Text("Report").OnClick(func() {
 		ends.Set("From " + all[0].Name + " to " + all[len(all)-1].Name)
 	}
 })
+```
+
+**TypeScript**
+
+```ts
+const total = items.map((items) => {
+  const pieces = items.reduce((sum, item) => sum + item.count, 0);
+  return `${items.length} items, ${pieces} pieces`;
+});
+const ends = ui.state("");
+
+const reportEnds = () => {
+  const everything = items.all();
+  const first = everything.at(0);
+  const last = everything.at(-1);
+  if (first && last) ends.set(`From ${first.name} to ${last.name}`);
+};
+
+const report = ui.button().id("report").text("Report").onClick(reportEnds);
 ```
 
 <!-- end code -->
@@ -487,6 +572,22 @@ ui.Window().ID("main").Title("Stock").Width(420).Height(420).Child(
 		ui.Label().ID("ends").BindText(ends),
 	),
 )
+```
+
+**TypeScript**
+
+```ts
+const buttons = ui.row().gap(8).align("center").child(restock).child(marked).child(report);
+ui.window().id("main").title("Stock").width(420).height(420).child(
+  ui.column()
+    .padding(12)
+    .gap(8)
+    .align("stretch")
+    .child(table)
+    .child(buttons)
+    .child(ui.label().id("total").text(total))
+    .child(ui.label().id("ends").text(ends)),
+);
 ```
 
 <!-- end code -->
@@ -902,9 +1003,98 @@ func build(ui nativane.UI) error {
 }
 ```
 
+**TypeScript**
+
+```ts
+// The program of the guide "Many records": the stock of a warehouse.
+
+import { run, type Ui } from "nativane";
+
+interface Item {
+  readonly key: string;
+  readonly name: string;
+  readonly count: number;
+}
+
+/** 10,000 items with made-up names and counts. */
+function stock(): Item[] {
+  const kinds = ["Bolt", "Nut", "Washer", "Screw", "Hinge"];
+  return Array.from({ length: 10_000 }, (_, n) => ({
+    key: String(n),
+    name: `${kinds[n % 5]} ${String(n).padStart(5, "0")}`,
+    count: (n * 37) % 500,
+  }));
+}
+
+function build(ui: Ui): void {
+  const items = ui.records(stock(), (item) => item.key);
+  const byName = ui.tableColumn().id("by-name").text("Name").grow(1);
+  const byCount = ui.tableColumn().id("by-count").text("Count").width(90).textAlign("end");
+  const table = ui.table()
+    .id("stock")
+    .accessibleLabel("Stock")
+    .multiple(true)
+    .grow(1)
+    .child(byName)
+    .child(byCount)
+    .records(items, (item) => [item.name, String(item.count)]);
+
+  items.keepSorted(byName, (a, b) => a.name.localeCompare(b.name));
+  items.keepSorted(byCount, (a, b) => a.count - b.count);
+
+  const chosen = ui.state<string[]>([]);
+  table.selection(chosen).onChange((keys) => chosen.set(keys));
+
+  const add100 = () => {
+    for (const key of chosen.get()) {
+      items.update(key, (item) => ({ ...item, count: item.count + 100 }));
+    }
+  };
+
+  const restock = ui.button()
+    .id("restock")
+    .text("Add 100")
+    .enabled(chosen.map((keys) => keys.length > 0))
+    .onClick(add100);
+  const marked = ui.label()
+    .id("chosen")
+    .grow(1)
+    .text(chosen.map((keys) => `${keys.length} chosen`));
+
+  const total = items.map((items) => {
+    const pieces = items.reduce((sum, item) => sum + item.count, 0);
+    return `${items.length} items, ${pieces} pieces`;
+  });
+  const ends = ui.state("");
+
+  const reportEnds = () => {
+    const everything = items.all();
+    const first = everything.at(0);
+    const last = everything.at(-1);
+    if (first && last) ends.set(`From ${first.name} to ${last.name}`);
+  };
+
+  const report = ui.button().id("report").text("Report").onClick(reportEnds);
+
+  const buttons = ui.row().gap(8).align("center").child(restock).child(marked).child(report);
+  ui.window().id("main").title("Stock").width(420).height(420).child(
+    ui.column()
+      .padding(12)
+      .gap(8)
+      .align("stretch")
+      .child(table)
+      .child(buttons)
+      .child(ui.label().id("total").text(total))
+      .child(ui.label().id("ends").text(ends)),
+  );
+}
+
+await run("dev.nativane.GuideRecords", build);
+```
+
 <!-- end code -->
 
-In the Nativane repository, `cargo run -p nativane --example guide_records` starts the Rust program. The other languages are built as their bindings describe: [C++](../../bindings/cpp/README.md), [Python](../../bindings/python/README.md), [Go](../../bindings/go/README.md).
+In the Nativane repository, `cargo run -p nativane --example guide_records` starts the Rust program. The other languages are built as their bindings describe: [C++](../../bindings/cpp/README.md), [Python](../../bindings/python/README.md), [Go](../../bindings/go/README.md), [TypeScript](../../bindings/typescript/README.md).
 
 ## What to look out for
 
@@ -917,5 +1107,5 @@ In the Nativane repository, `cargo run -p nativane --example guide_records` star
 ## Where to read on
 
 - The next guide: [A list with controls in its rows](list.md).
-- Many records in the reference for [Rust](../../skills/nativane/reference/rust.md#many-records), [C++](../../skills/nativane/reference/cpp.md#many-records), [Python](../../skills/nativane/reference/python.md#many-records) and [Go](../../skills/nativane/reference/go.md#many-records).
-- The `Table` in the reference for [Rust](../../skills/nativane/reference/rust.md#table), [C++](../../skills/nativane/reference/cpp.md#table), [Python](../../skills/nativane/reference/python.md#table) and [Go](../../skills/nativane/reference/go.md#table). A table also takes a context menu, shown there.
+- Many records in the reference for [Rust](../../skills/nativane/reference/rust.md#many-records), [C++](../../skills/nativane/reference/cpp.md#many-records), [Python](../../skills/nativane/reference/python.md#many-records), [Go](../../skills/nativane/reference/go.md#many-records) and [TypeScript](../../skills/nativane/reference/typescript.md#many-records).
+- The `Table` in the reference for [Rust](../../skills/nativane/reference/rust.md#table), [C++](../../skills/nativane/reference/cpp.md#table), [Python](../../skills/nativane/reference/python.md#table), [Go](../../skills/nativane/reference/go.md#table) and [TypeScript](../../skills/nativane/reference/typescript.md#table). A table also takes a context menu, shown there.

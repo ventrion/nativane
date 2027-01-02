@@ -11,4 +11,3 @@ site/.data/
 site/node_modules/
 site/.astro/
 bindings/typescript/node_modules/
-bindings/typescript/build/

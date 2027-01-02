@@ -8,7 +8,8 @@ use windows::Win32::Graphics::Gdi::{
 };
 use windows::Win32::Storage::Xps::{PRINT_WINDOW_FLAGS, PW_CLIENTONLY, PrintWindow};
 use windows::Win32::UI::WindowsAndMessaging::{
-    PRF_CHILDREN, PRF_CLIENT, PRF_ERASEBKGND, PW_RENDERFULLCONTENT, SendMessageW, WM_PRINT,
+    PRF_CHILDREN, PRF_CLIENT, PRF_ERASEBKGND, PW_RENDERFULLCONTENT, SendMessageW, WM_ERASEBKGND,
+    WM_PRINT,
 };
 
 /// The pixels of a picture, line after line from the top, each blue, green, red
@@ -54,8 +55,12 @@ pub(crate) fn print_minimized(window: HWND, size: (i32, i32)) -> Option<Pixels> 
     let what = (PRF_CLIENT | PRF_CHILDREN | PRF_ERASEBKGND) as isize;
     draw(size, |context| {
         let context = Some(WPARAM(context.0 as usize));
-        // SAFETY: the message has no pointers, and the context is valid.
-        unsafe { SendMessageW(window, WM_PRINT, context, Some(LPARAM(what))) };
+        // SAFETY: the messages have no pointers, and the context is valid.
+        unsafe {
+            // The other one does not ask a minimized window for its background.
+            SendMessageW(window, WM_ERASEBKGND, context, None);
+            SendMessageW(window, WM_PRINT, context, Some(LPARAM(what)));
+        }
         true
     })
 }

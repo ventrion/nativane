@@ -1,4 +1,4 @@
-//! What a screen reader is told of a Column or Row with a name, which has no view.
+//! What a screen reader is told of a Column, a Row or a Grid with a name, which has no view.
 
 use std::rc::Weak;
 
@@ -7,8 +7,10 @@ use objc2::rc::Retained;
 use objc2::runtime::AnyObject;
 use objc2::{DefinedClass, MainThreadMarker, MainThreadOnly, define_class, msg_send};
 use objc2_app_kit::{
-    NSAccessibility, NSAccessibilityElement, NSAccessibilityGroupRole, NSAccessibilityRole,
-    NSAccessibilityUnignoredAncestor, NSAccessibilityUnignoredChildren, NSView,
+    NSAccessibility, NSAccessibilityElement, NSAccessibilityGroupRole,
+    NSAccessibilityPostNotification, NSAccessibilityRole,
+    NSAccessibilityUIElementDestroyedNotification, NSAccessibilityUnignoredAncestor,
+    NSAccessibilityUnignoredChildren, NSView,
 };
 use objc2_foundation::{NSArray, NSRect, NSString};
 
@@ -34,7 +36,13 @@ define_class!(
         #[unsafe(method_id(accessibilityRole))]
         fn accessibility_role(&self) -> Option<Retained<NSAccessibilityRole>> {
             // SAFETY: a constant of the system.
-            Some(unsafe { NSAccessibilityGroupRole }.into())
+            self.ask(|_, _| Some(unsafe { NSAccessibilityGroupRole }.into()))
+        }
+
+        #[unsafe(method(isAccessibilityEnabled))]
+        fn is_accessibility_enabled(&self) -> bool {
+            let is_enabled = self.ask(|shared, node| Some(shared.is_group_enabled(node)));
+            is_enabled.unwrap_or(false)
         }
 
         #[unsafe(method_id(accessibilityLabel))]
@@ -73,9 +81,22 @@ impl Group {
         unsafe { msg_send![super(this), init] }
     }
 
+    /// Nothing if it is no group any more.
     fn ask<T>(&self, answer: impl FnOnce(&Shared, NodeId) -> Option<T>) -> Option<T> {
         let place = self.ivars();
-        guard(|| answer(&*place.shared.upgrade()?, place.node))
+        guard(|| {
+            let shared = place.shared.upgrade()?;
+            let is_there = shared.has_group(place.node);
+            is_there.then(|| answer(&shared, place.node)).flatten()
+        })
+    }
+}
+
+/// Tells whoever holds a group that it is gone.
+pub(crate) fn tell_gone(group: &Group) {
+    // SAFETY: it takes part in the accessibility, and the other is a constant of the system.
+    unsafe {
+        NSAccessibilityPostNotification(group, NSAccessibilityUIElementDestroyedNotification);
     }
 }
 

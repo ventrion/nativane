@@ -1,11 +1,14 @@
 //! The window of a ScrollView: its scroll bar, the wheel and the keys that scroll.
 
 use nativane_core::ScrollAxis;
-use windows::Win32::Foundation::{HWND, LPARAM, RECT, WPARAM};
+use windows::Win32::Foundation::{HWND, LPARAM, POINT, RECT, WPARAM};
 use windows::Win32::Graphics::Gdi::{
-    CombineRgn, CreateRectRgn, DeleteObject, DrawFocusRect, HDC, RGN_DIFF, SetWindowRgn,
+    CombineRgn, CreateRectRgn, DeleteObject, DrawFocusRect, ExtSelectClipRgn, GetWindowRgn, HDC,
+    LPtoDP, OffsetRgn, RGN_AND, RGN_DIFF, RGN_ERROR, RGN_OR, RestoreDC, SaveDC, SetWindowRgn,
 };
 use windows::Win32::System::SystemServices::{MK_CONTROL, MK_SHIFT};
+use windows::Win32::System::Threading::{GetCurrentProcessId, GetCurrentThreadId};
+use windows::Win32::UI::Accessibility::{HWINEVENTHOOK, SetWinEventHook, UnhookWinEvent};
 use windows::Win32::UI::Controls::{EM_SETSEL, SetScrollInfo};
 use windows::Win32::UI::HiDpi::GetSystemMetricsForDpi;
 use windows::Win32::UI::Input::KeyboardAndMouse::{
@@ -15,7 +18,7 @@ use windows::Win32::UI::Input::KeyboardAndMouse::{
 use windows::Win32::UI::WindowsAndMessaging as wm;
 
 use super::host::{has_style, tab_stop_in};
-use super::{Taken, client_size, contains, focus, restyle, set_focus};
+use super::{Area, Taken, client_size, contains, focus, restyle, set_focus};
 
 /// Where the user wants a ScrollView to go.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -226,6 +229,50 @@ pub(crate) fn release_mouse(control: HWND) {
     }
 }
 
+/// Whether the user is holding something with the mouse or a key: a control that is pressed,
+/// a thumb, a selection, the open list of a Select.
+pub(crate) fn is_held() -> bool {
+    // SAFETY: takes nothing.
+    !unsafe { GetCapture() }.is_invalid()
+}
+
+/// Has the backends of this thread told when the user lets go of that, until it is dropped.
+pub(crate) struct Release(HWINEVENTHOOK);
+
+impl Release {
+    pub fn new() -> Option<Release> {
+        // Also the end of a menu and of moving a window, which are between these two.
+        let (first, last) = (wm::EVENT_SYSTEM_MENUEND, wm::EVENT_SYSTEM_MOVESIZEEND);
+        // Only once the control that had it has done its work.
+        let how = wm::WINEVENT_OUTOFCONTEXT;
+        // SAFETY: the function is one of this module, and is called on this thread alone.
+        let event = unsafe {
+            let (process, thread) = (GetCurrentProcessId(), GetCurrentThreadId());
+            SetWinEventHook(first, last, None, Some(let_go), process, thread, how)
+        };
+        (!event.is_invalid()).then_some(Release(event))
+    }
+}
+
+impl Drop for Release {
+    fn drop(&mut self) {
+        // SAFETY: made by `new`, and given back once.
+        let _ = unsafe { UnhookWinEvent(self.0) };
+    }
+}
+
+unsafe extern "system" fn let_go(
+    _: HWINEVENTHOOK,
+    _: u32,
+    _: HWND,
+    _: i32,
+    _: i32,
+    _: u32,
+    _: u32,
+) {
+    crate::groups::let_go();
+}
+
 /// Whether Tab stops at a view itself, which it does if nothing in it takes the
 /// focus. Else it goes into it.
 pub(crate) fn set_tab_stop(view: HWND, can_scroll: bool) {
@@ -309,6 +356,46 @@ pub(crate) fn place_ring(ring: HWND, list: HWND) {
         let flags = wm::SWP_NOACTIVATE | wm::SWP_NOCOPYBITS;
         let top = Some(wm::HWND_TOP);
         let _ = wm::SetWindowPos(ring, top, 0, 0, width, height, flags);
+    }
+}
+
+/// Leaves only these parts of a window, or nothing of it if there are none.
+pub(crate) fn cut(window: HWND, parts: &[Area]) {
+    // SAFETY: takes numbers, and a handle, valid or not. The window owns the region that it
+    // is given, and the others are deleted once.
+    unsafe {
+        let region = CreateRectRgn(0, 0, 0, 0);
+        for part in parts {
+            let (right, bottom) = (part.x + part.width, part.y + part.height);
+            let part = CreateRectRgn(part.x, part.y, right, bottom);
+            CombineRgn(Some(region), Some(region), Some(part), RGN_OR);
+            let _ = DeleteObject(part.into());
+        }
+        if SetWindowRgn(window, Some(region), true) == 0 {
+            let _ = DeleteObject(region.into());
+        }
+    }
+}
+
+/// Has a window draw into a context what its region leaves of it, as on the screen. With
+/// `WM_PRINT` Windows itself draws all of it, which is how a minimized window is drawn.
+pub(super) fn print_in_region<T>(window: HWND, context: HDC, draw: impl FnOnce() -> T) -> T {
+    // SAFETY: takes handles, valid or not, and a place for the answer. The region is deleted
+    // once, and the context is afterwards as before.
+    unsafe {
+        let region = CreateRectRgn(0, 0, 0, 0);
+        let saved = SaveDC(context);
+        if GetWindowRgn(window, region) != RGN_ERROR {
+            // That of a context is in its own pixels, wherever the window is drawn.
+            let mut corner = [POINT::default()];
+            let _ = LPtoDP(context, &mut corner);
+            OffsetRgn(region, corner[0].x, corner[0].y);
+            ExtSelectClipRgn(context, Some(region), RGN_AND);
+        }
+        let result = draw();
+        let _ = RestoreDC(context, saved);
+        let _ = DeleteObject(region.into());
+        result
     }
 }
 

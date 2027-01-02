@@ -1,4 +1,4 @@
-//! The Columns and Rows with a name, for screen readers. They have no view, so the
+//! The Columns, Rows and Grids with a name, for screen readers. They have no view, so the
 //! controls in them say that they are in a group, and the content view tells of the
 //! groups. In a window without any, everything is left to AppKit.
 
@@ -12,7 +12,8 @@ use nativane_core::{NodeId, WidgetKind};
 use crate::backend::{Holder, Node, Shared, is_unfinished};
 use crate::sys::{self, Group};
 
-fn is_group(node: &Node) -> bool {
+/// Whether screen readers are told of a node as a group.
+pub(crate) fn is_group(node: &Node) -> bool {
     let is_named = !(node.label.is_empty() && node.description.is_empty());
     is_named
         && matches!(
@@ -72,10 +73,13 @@ impl Shared {
         let Some((_, views)) = self.controls_of(window) else {
             return;
         };
-        let mut has_groups = false;
+        let has_groups = {
+            let nodes = self.nodes.borrow();
+            let mut groups = nodes.iter().filter(|(_, entry)| is_group(entry));
+            groups.any(|(node, _)| Self::top(&nodes, *node) == Some(window))
+        };
         for (node, view) in views {
             let group = self.group_around(node);
-            has_groups |= group.is_some();
             let before = self.with_node(node, |entry| {
                 std::mem::replace(&mut entry.is_in_group, group.is_some())
             });
@@ -155,6 +159,18 @@ impl Shared {
             return Some(group.into());
         }
         sys::told_around(&*self.container(node)?)
+    }
+
+    /// Whether a node is still a group. One whose name is gone may still be held.
+    pub fn has_group(&self, node: NodeId) -> bool {
+        self.nodes.borrow().get(&node).is_some_and(is_group)
+    }
+
+    /// Whether neither a group nor what it is in is disabled.
+    pub fn is_group_enabled(&self, node: NodeId) -> bool {
+        let nodes = self.nodes.borrow();
+        let is_enabled = nodes.get(&node).is_some_and(Node::is_enabled);
+        is_enabled && Self::surroundings(&nodes, node).is_enabled
     }
 
     pub fn group_name(&self, node: NodeId) -> Option<Retained<NSString>> {
