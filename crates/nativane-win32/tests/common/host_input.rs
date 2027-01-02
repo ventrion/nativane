@@ -22,6 +22,7 @@ use nativane_win32::windows::core::{PCWSTR, w};
 use nativane_win32::{attach, control};
 
 use super::support::Ui;
+use super::user::move_the_pointer_away;
 
 pub type Log = Rc<RefCell<Vec<String>>>;
 /// What a control does with a message before all else. With an answer, that is all.
@@ -212,6 +213,8 @@ pub struct Form {
 impl Form {
     pub fn new() -> Form {
         let ui = Ui::new();
+        // The window would hear of it as it comes up below it.
+        move_the_pointer_away();
         let before = ui.text(WidgetKind::Button, "Before");
         let host = ui.app.create(WidgetKind::NativeHost).unwrap();
         ui.length(host, PropertyId::Width, 200.0);
