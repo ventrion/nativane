@@ -32,6 +32,7 @@ struct Language {
     files: &'static [&'static str],
 }
 
+// Without TypeScript, which has no function for a widget of the platform yet.
 const LANGUAGES: [Language; 5] = [
     Language {
         path: "skills/nativane/reference/own-control-rust.md",

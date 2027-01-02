@@ -100,4 +100,24 @@ internal static class AppKitTests
             yield return null;
         }
     }
+
+    [Only(Platform.AppKit)]
+    public static void The_window_of_the_example_is_never_too_small_for_the_page()
+    {
+        Begin();
+        var window = global::AppKitProgram.Open(0);
+        var page = global::AppKitProgram.Pages[1];
+        StartTests.LoopUntil(() => SizeOf(page, "frame") == (400, 320));
+        using (new Pool())
+        {
+            Resize(window, 200, 50);
+        }
+        // Once AppKit has laid it out.
+        Pass();
+        var (size, least) = (SizeOf(page, "frame"), SizeOf(page, "fittingSize"));
+        Check.That(least.Width > 100 && least.Height > 100, $"{least}");
+        Check.That(size.Width >= least.Width && size.Height >= least.Height, $"{size}, {least}");
+        global::AppKitProgram.Running!.Quit();
+        Close(window);
+    }
 }

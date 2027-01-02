@@ -1,6 +1,7 @@
 // What the tests need of AppKit, called with the runtime of Objective-C: a program with a loop of its
 // own, and views.
 using System;
+using System.Globalization;
 using System.Runtime.InteropServices;
 using static ObjC;
 
@@ -65,6 +66,26 @@ internal static unsafe partial class AppKitProgram
     internal static bool IsShown(nint view) => Send(view, "window") != 0;
 
     internal static bool HasParent(nint view) => Send(view, "superview") != 0;
+
+    internal static void Resize(nint window, double width, double height) =>
+        SendSize(window, Selector("setContentSize:"), new Size(width, height));
+
+    internal static (double Width, double Height) SizeOf(nint view, string of)
+    {
+        using var pool = new Pool();
+        // As a text, as what returns a structure is called in another way on each processor:
+        // `NSRect: {{0, 0}, {560, 320}}`, or only the last part.
+        var frame = Send(view, "valueForKey:", Text(of));
+        var text = Marshal.PtrToStringUTF8(Send(Send(frame, "description"), "UTF8String"))!;
+        var size = text[(text.LastIndexOf('{') + 1)..].TrimEnd('}').Split(',');
+        return (double.Parse(size[0], CultureInfo.InvariantCulture),
+            double.Parse(size[1], CultureInfo.InvariantCulture));
+    }
+
+    private readonly record struct Size(double Width, double Height);
+
+    [LibraryImport("/usr/lib/libobjc.A.dylib", EntryPoint = "objc_msgSend")]
+    private static partial void SendSize(nint to, nint selector, Size value);
 
     private static nint Application() => Send(Class("NSApplication"), "sharedApplication");
 

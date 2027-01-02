@@ -1028,77 +1028,58 @@ END
     go -C "$module" build "$@" -o "$program" .
 }
 
-# node_files: prints where the headers of this version of Node are, and on Windows its import
-# library. Where they have not come with Node, as on Windows and with the packages of some
-# distributions, they are fetched, once, from where Node says they are. With
-# NATIVANE_FETCH_NODE_FILES they are fetched in any case, which tries that way.
-node_files() {
-    local beside directory
-    beside=$(node -p 'path.resolve(process.execPath, "../../include/node")')
-    if [[ -z ${NATIVANE_FETCH_NODE_FILES:-} && -f $beside/uv.h ]]; then
-        echo "$beside"
-        return
-    fi
-    directory=$target/node-files/$(node -p process.version)
-    if [[ ! -f $directory/uv.h ]]; then
-        rm -rf "$directory" "$directory.new"
-        mkdir -p "$directory.new"
-        node scripts/node-files.mjs "$directory.new" >&2 || return 1
-        # From within, as `tar` takes the `D:` of a path for a computer.
-        (cd "$directory.new" && tar -xzf headers.tar.gz --strip-components=3) || return 1
-        mv "$directory.new" "$directory"
-    fi
-    echo "$directory"
+# typescript_guides <binding>: copies the programs of the guides to $out/guides, beside a
+# `node_modules` from which Node finds the package by its name, as the programs import it.
+# The link has to lead out of `node_modules`, where Node does not run TypeScript. On Windows
+# it is a junction, which needs no right that a symbolic link does.
+typescript_guides() {
+    node -e '
+        const fs = require("node:fs"), path = require("node:path");
+        const [binding, from, to, ...guides] = process.argv.slice(1);
+        // Removes the link itself, not what it leads to.
+        fs.rmSync(to, { recursive: true, force: true });
+        fs.mkdirSync(path.join(to, "node_modules"), { recursive: true });
+        fs.symlinkSync(binding, path.join(to, "node_modules", "nativane"), "junction");
+        fs.copyFileSync(path.join(from, "package.json"), path.join(to, "package.json"));
+        for (const guide of guides) {
+            fs.cpSync(path.join(from, guide), path.join(to, guide), {
+                recursive: true,
+                filter: (file) => fs.statSync(file).isDirectory() || file.endsWith(".ts"),
+            });
+        }
+    ' "$1" "$root/docs/guides" "$out/guides" "${guides[@]}"
 }
 
-# The addon is compiled with the headers of Node-API from npm. It has the functions by which
-# a test acts as the user, so it only loads with a library that has `test-support`.
+# The addon has the functions by which a test acts as the user, so it only loads with a
+# library that has `test-support`.
 test_typescript() {
-    local files=$root/bindings/typescript addon=$out/nativane.node headers
+    local files=$root/bindings/typescript addon=$out/nativane.node
     local flags=() tests=() beside=()
-    headers=$(node_files) || return 1
+    flags=(-DNATIVANE_TEST_SUPPORT "-DNATIVANE_TEST_$(tr 'a-z' 'A-Z' <<< "$backend")")
+    if [[ $is_windows ]]; then
+        flags+=(-WX)
+    else
+        flags+=(-Werror)
+    fi
+    if [[ $backend == gtk ]]; then
+        local of_glib
+        of_glib=$(pkg-config --cflags --libs glib-2.0)
+        # They are many words.
+        read -ra of_glib <<< "$of_glib"
+        flags+=("${of_glib[@]}")
+    fi
+    if [[ $sanitizer ]]; then
+        flags+=("-fsanitize=$sanitizer" -fno-omit-frame-pointer)
+        # Node was built without it, so it has to be there first. What Node keeps to its
+        # end is no leak of ours; `callbacks` tells the tests of those.
+        beside=(env "LD_PRELOAD=$("${CC:-cc}" -print-file-name=libasan.so)"
+            ASAN_OPTIONS=detect_leaks=0)
+    fi
+    scripts/typescript-addon.sh "$out" "${flags[@]}"
     cd "$files"
     # On somebody's Mac nothing is fetched without them: what is there has to do.
     if [[ ! $is_macos || -n ${CI:-} || ! -d node_modules ]]; then
         npm ci --no-audit --no-fund
-    fi
-    local sources=(native/calls.c native/loop.c native/nested.c native/generated.c)
-    flags=(-DNATIVANE_TEST_SUPPORT "-DNATIVANE_TEST_$(tr 'a-z' 'A-Z' <<< "$backend")"
-        -I "$files/node_modules/node-api-headers/include" -I "$root/crates/nativane-ffi/include")
-    if [[ $is_windows ]]; then
-        (
-            # shellcheck source=scripts/windows/msvc.sh
-            source "$root/scripts/windows/msvc.sh"
-            use_msvc
-            mkdir -p "$out/objects"
-            cl -nologo -std:c11 -utf-8 -W3 -WX -O2 -LD "${flags[@]}" -external:W0 \
-                -external:I "$headers" "${sources[@]}" -Fo:"$out/objects/" -Fe:"$addon" \
-                "$library.lib" "$headers/node.lib" user32.lib
-        )
-    else
-        flags+=(-std=c11 -Wall -Wextra -Werror -O2 -fPIC -isystem "$headers")
-        # Node has the functions of Node-API and libuv itself.
-        if [[ $is_macos ]]; then
-            flags+=(-bundle -undefined dynamic_lookup -framework CoreFoundation)
-        else
-            flags+=(-shared -pthread)
-        fi
-        if [[ $backend == gtk ]]; then
-            local of_glib
-            of_glib=$(pkg-config --cflags --libs glib-2.0)
-            # They are many words.
-            read -ra of_glib <<< "$of_glib"
-            flags+=("${of_glib[@]}")
-        fi
-        if [[ $sanitizer ]]; then
-            flags+=("-fsanitize=$sanitizer" -fno-omit-frame-pointer)
-            # Node was built without it, so it has to be there first. What Node keeps to its
-            # end is no leak of ours; `callbacks` tells the tests of those.
-            beside=(env "LD_PRELOAD=$("${CC:-cc}" -print-file-name=libasan.so)"
-                ASAN_OPTIONS=detect_leaks=0)
-        fi
-        "${CC:-cc}" "${sources[@]}" "${flags[@]}" -o "$addon" -L "$out" -lnativane_ffi -lm \
-            "-Wl,-rpath,$out"
     fi
     run 60 npm run check
     # What needs no screen is tested without one.
@@ -1123,9 +1104,21 @@ test_typescript() {
     fi
     NATIVANE_NODE=$node examples "$files/examples" the_counter_counts \
         the_form_greets_whoever_accepts_the_terms the_tasks_are_added_ticked_off_and_removed
+    typescript_guides "$files"
+    local i
+    for i in "${!guides[@]}"; do
+        NATIVANE_NODE=$node examples "$out/guides/${guides[i]}" "${guide_tests[i]}"
+    done
     # It has no function for a widget of the platform yet. Without a screen there are none.
     [[ $backend == headless ]] || left_out=(--skip content)
     suite "$node" "$files/conformance/main.ts"
+    # The packages, as npm installs them. What they have for a screen is tried for a release.
+    [[ $backend == headless ]] || return 0
+    local project=$out/project
+    node scripts/release/npm.mts pack 0.0.0 "$out" "$out"
+    node scripts/release/npm.mts try 0.0.0 "$out" "$project"
+    unset NATIVANE_ADDON
+    NATIVANE_NODE=node examples "$project" the_counter_counts
 }
 
 test_blood() {

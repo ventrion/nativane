@@ -526,12 +526,14 @@ var appearance = new FormsPage(new Nativane.App("dev.nativane.Embedded"), Page.A
 
 In WPF an `HwndHost` shows it, as in the [program for WPF](https://github.com/ventrion/nativane/tree/main/bindings/csharp/tests/Wpf) in the tests. Call `Dispose` of the `HwndHost` in `Closed` of the window, or the page does not end with it. In a file for WPF, `App` is the class of the program: write `Nativane.App`. Start the program with the awareness of the scale that the window around has.
 
+Windows Forms and WPF know nothing of the fields in the page. So both controls lead Tab through them, and give the focus back to the last one after another window was in front.
+
 On macOS it is an `NSView`, for constraints or a frame:
 
 ```csharp
 // Adds the page that Nativane shows, to the right of the list.
 private static void AddAppearance(nint content) =>
-    new App("dev.nativane.Embedded").Start(ui =>
+    Running = new App("dev.nativane.Embedded").Start(ui =>
     {
         Pages[1] = Page.Appearance(ui).Widget();
         Place(content, Pages[1]);
@@ -540,7 +542,8 @@ private static void AddAppearance(nint content) =>
 private static void Place(nint content, nint page)
 {
     Send(page, "setFrame:", new Rectangle(Side, 0, 560 - Side, 320));
-    // It gets wider and higher with the window.
+    // It gets wider and higher with the window, and AppKit makes that no smaller than the page
+    // needs.
     _ = Send(page, "setAutoresizingMask:", 2 | 16);
     _ = Send(content, "addSubview:", page);
 }

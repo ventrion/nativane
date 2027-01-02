@@ -6,6 +6,7 @@ All packages have one version, and are published together by [release.yml](../.g
 |---|---|---|
 | The crates `nativane`, `nativane-core`, `-headless`, `-inspect`, `-gtk`, `-web`, `-win32`, `-appkit` and `-cli`, and of the extensions `nativane-canvas` and `nativane-browser` | crates.io | trusted publishing, which these crates demand; for the first version of a new one the secret `CARGO_NEW_CRATES_TOKEN` of the environment `release` |
 | The wheels, with the library in them | PyPI, `nativane`, `nativane-canvas` and `nativane-browser` | trusted publishing: repository `ventrion/nativane`, workflow `release.yml`, environment `release` |
+| The package for TypeScript, and one with the library for each platform | npm, `nativane` and `@nativane/linux-x64`, `-linux-arm64`, `-darwin-universal`, `-win32-x64` | trusted publishing: repository `ventrion/nativane`, workflow `release.yml`, environment `release` |
 | The packages for C#, with the library for all platforms in each | nuget.org, `Nativane`, `Nativane.Canvas` and `Nativane.Browser` | trusted publishing: a policy of the organization `Nativane` with the same repository, workflow and environment, and the secret `NUGET_USER`. **Off** until the variable `PUBLISH_NUGET` is `true` |
 | The library with its headers, for C, C++ and Go | the release on GitHub | the token of the workflow |
 | The Go modules | the tags `bindings/go/v0.2.0`, `extensions/canvas/go/v0.2.0` and `extensions/browser/go/v0.2.0`, which the workflow makes | the token of the workflow |
@@ -15,7 +16,7 @@ All packages have one version, and are published together by [release.yml](../.g
 ## Steps
 
 1. `cargo xtask version 0.2.0`, then `cargo xtask gen`, and write `docs/releases/0.2.0.md`. With the change of the version comes that of `Cargo.lock`.
-2. Put the label `run-release` on the pull request. It does all but the publishing: each crate is built from its package alone, and applications in C++, Go and Python are started and operated with the archives and the wheels, on machines that did not build them.
+2. Put the label `run-release` on the pull request. It does all but the publishing: each crate is built from its package alone, and applications in C++, Go, Python and TypeScript are started and operated with the archives, the wheels and the packages of npm, on machines that did not build them.
 3. After the merge, tag the commit on `main`: `git tag v0.2.0 && git push origin v0.2.0`.
 4. The owner approves the environment `release` in the run. Nothing is published before that. The job `try-arm-mac` holds nothing up, as GitHub often has no such Mac. Without it, put the files of the artifact `library-macos` into `target/dist` on one and run `scripts/release/library.sh test`.
 5. Put the new version into the formula of the tap, with the SHA-256 of the crate `nativane-cli`.
@@ -36,6 +37,34 @@ The binding is experimental. Its packages have jobs of their own, `nuget` and `t
   4. `gh variable set PUBLISH_NUGET --repo ventrion/nativane --body true`. This is the switch: a variable of the repository, as one of the environment is not seen where the job is decided. From then on each tag publishes C# too, after the approval of the environment. `gh variable delete PUBLISH_NUGET --repo ventrion/nativane` turns it off.
   5. Before its tag, take the sentence on the empty package out of `bindings/csharp/README.md`, which is the page of the package. After it, set `published` of the two packages in `site/src/data/packages.json` to `true`, take "has no packages yet" out of [docs/state.md](state.md), and put the package in place of the checkout in "Install it" of `docs/reference/csharp.md.in`.
 - **The first release of another extension** needs nothing new on nuget.org, as its name begins with `Nativane.` and the policy allows new packages.
+
+## The first release on npm
+
+The workflow can only publish a package of npm that exists and trusts it. So before the first release with TypeScript, the owner does this, logged in with `npm login`:
+
+1. A first version without content for each platform. `nativane` itself has one.
+
+   ```sh
+   for one in linux-x64 linux-arm64 darwin-universal win32-x64; do
+       mkdir "$one"
+       echo "{ \"name\": \"@nativane/$one\", \"version\": \"0.0.1\", \"license\": \"Apache-2.0\" }" > "$one/package.json"
+       npm publish "./$one" --access public
+   done
+   ```
+
+2. At most two days before the release, as npm forgets a trusted publisher that has not published by then:
+
+   ```sh
+   for one in nativane @nativane/linux-x64 @nativane/linux-arm64 @nativane/darwin-universal @nativane/win32-x64; do
+       npm trust github "$one" --repo ventrion/nativane --file release.yml --env release --allow-publish
+   done
+   ```
+
+3. After the release, in the settings of each package, "Publishing access": demand two-factor authentication and disallow tokens. The workflow needs none.
+
+4. In `site/src/data/packages.json`, `published` of npm is `true` from then on. Until then the website says "Not published yet" in place of the command.
+
+The names of the platforms are in `bindings/typescript/src/platforms.ts`, from which the scripts take them.
 
 ## Extensions
 

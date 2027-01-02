@@ -1,6 +1,7 @@
 // A list of tasks: add one with Enter, tick it off, remove it, count the open ones, and show
 // only those.
 
+// snippet: tasks
 import { run, type Row, type State, type Ui } from "nativane";
 
 // Whether each task is done, by its number.
@@ -94,3 +95,4 @@ await run("dev.nativane.Tasks", (ui) => {
       ),
   );
 });
+// end: tasks

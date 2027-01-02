@@ -202,6 +202,8 @@ On Windows it is a child window. The control [FormsPage.cs](https://github.com/v
 
 In WPF an `HwndHost` shows it, as in the [program for WPF](https://github.com/ventrion/nativane/tree/main/bindings/csharp/tests/Wpf) in the tests. Call `Dispose` of the `HwndHost` in `Closed` of the window, or the page does not end with it. In a file for WPF, `App` is the class of the program: write `Nativane.App`. Start the program with the awareness of the scale that the window around has.
 
+Windows Forms and WPF know nothing of the fields in the page. So both controls lead Tab through them, and give the focus back to the last one after another window was in front.
+
 On macOS it is an `NSView`, for constraints or a frame:
 
 {{snippet bindings/csharp/examples/embedded/AppKitProgram.cs embedded-appkit}}

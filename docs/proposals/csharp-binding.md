@@ -17,7 +17,7 @@ On 2027-01-02. What holds is in section 10 and 11 of the [architecture](../archi
 
 **Open, of the [conditions](#what-it-costs) for "no longer experimental":**
 
-- 4: an embedded page in Windows Forms and WPF with one scale for each monitor. The work is on the branch `csharp-windows`.
+- 4: a page in Windows Forms and WPF on two monitors with different scales. Both are tested with one monitor, and Windows Forms also at 150 %.
 - 5: extensions, the canvas and the browser view in C# have not run on Windows and macOS yet.
 - 6: the packages on machines that did not build them. The jobs in `release.yml` are there and have not run yet.
 - 7: the steps of the skill and of the page for extensions have not run on Windows and macOS yet.

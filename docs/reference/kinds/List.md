@@ -16,6 +16,10 @@ The signal of the record is a `Signal[T]`.
 The signal of the record is a `nativane.Signal[T]`.
 <!-- end only -->
 
+<!-- only typescript -->
+The signal of the record is a `Signal<T>`.
+<!-- end only -->
+
 <!-- only csharp -->
 The signal of the record is a `Signal<T>`.
 <!-- end only -->

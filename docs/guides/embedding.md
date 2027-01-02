@@ -1,5 +1,7 @@
 # Put Nativane into an application that you have
 
+<!-- without: TypeScript -->
+
 <!-- summary: A page of a program that exists, with its own windows and loop, comes from Nativane. -->
 
 At the end you have a program of GTK, Win32 or AppKit whose window, sidebar and loop are its own, and whose page "Appearance" comes from Nativane. This is the way to write a settings page, a panel or a new part of a large program once and show it on each system, or to move a program over one part at a time.
@@ -16,7 +18,7 @@ At the end you have a program of GTK, Win32 or AppKit whose window, sidebar and 
   your program    the page of Nativane
 ```
 
-The program is the example `embedded`, in Rust, C++, Python, Go and C#. The page is the same on every platform; the few lines that put it into the window are those of each platform. C has the same with `nva_app_new_within`, `nva_app_start` and `nva_gtk_window_widget`, `nva_win32_window_widget` or `nva_appkit_window_widget`. If you have not used Nativane yet, read [A form](form.md) first.
+The program is the example `embedded`, in Rust, C++, Python, Go and C#. TypeScript cannot do this yet: its binding has no `start`. The page is the same on every platform; the few lines that put it into the window are those of each platform. C has the same with `nva_app_new_within`, `nva_app_start` and `nva_gtk_window_widget`, `nva_win32_window_widget` or `nva_appkit_window_widget`. If you have not used Nativane yet, read [A form](form.md) first.
 
 ## 1. The page
 
@@ -489,7 +491,7 @@ func addAppearance() (*nativane.Running, error) {
 ```csharp
 // Adds the page that Nativane shows, to the right of the list.
 private static void AddAppearance(nint content) =>
-    new App("dev.nativane.Embedded").Start(ui =>
+    Running = new App("dev.nativane.Embedded").Start(ui =>
     {
         Pages[1] = Page.Appearance(ui).Widget();
         Place(content, Pages[1]);
@@ -498,7 +500,8 @@ private static void AddAppearance(nint content) =>
 private static void Place(nint content, nint page)
 {
     Send(page, "setFrame:", new Rectangle(Side, 0, 560 - Side, 320));
-    // It gets wider and higher with the window.
+    // It gets wider and higher with the window, and AppKit makes that no smaller than the page
+    // needs.
     _ = Send(page, "setAutoresizingMask:", 2 | 16);
     _ = Send(content, "addSubview:", page);
 }

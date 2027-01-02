@@ -2,8 +2,10 @@
 using System;
 using System.Runtime.InteropServices;
 using System.Windows;
+using System.Windows.Input;
 using System.Windows.Interop;
 using System.Windows.Media;
+using System.Windows.Threading;
 using Nativane;
 using Nativane.Win32;
 
@@ -15,6 +17,7 @@ internal sealed partial class WpfPage : HwndHost
     private readonly Nativane.App app;
     private readonly Func<Ui, Nativane.Window> build;
     private nint page;
+    private nint left;
 
     internal WpfPage(Nativane.App app, Func<Ui, Nativane.Window> build)
     {
@@ -36,7 +39,18 @@ internal sealed partial class WpfPage : HwndHost
             page = build(ui).Widget();
             SetParent(page, parent.Handle);
         });
-        System.Windows.Window.GetWindow(this)!.Closed += (_, _) => Dispose();
+        var around = System.Windows.Window.GetWindow(this)!;
+        around.Closed += (_, _) => Dispose();
+        // The field that has the focus when the user goes to another window gets it back, after WPF
+        // has given it to the one that Tab led to first.
+        around.Deactivated += (_, _) => left = IsChild(page, GetFocus()) != 0 ? GetFocus() : 0;
+        around.Activated += (_, _) => Dispatcher.BeginInvoke(DispatcherPriority.Input, () =>
+        {
+            if (left != 0 && around.IsActive)
+            {
+                SetFocus(left);
+            }
+        });
         return new HandleRef(this, page);
     }
 
@@ -57,6 +71,39 @@ internal sealed partial class WpfPage : HwndHost
             Math.Min(room.Height, sizes.NaturalHeight / scale.DpiScaleY));
     }
 
+    // WPF knows nothing of the fields in the page. Tab leads to the first of them, or with Shift to
+    // the last.
+    protected override bool TabIntoCore(TraversalRequest request)
+    {
+        var isLast = request.FocusNavigationDirection
+            is FocusNavigationDirection.Last or FocusNavigationDirection.Previous;
+        var first = GetNextDlgTabItem(page, 0, 0);
+        // Before the first one comes the last.
+        SetFocus(isLast ? GetNextDlgTabItem(page, first, 1) : first);
+        return first != 0;
+    }
+
+    // Tab goes from field to field, and after the last one to the next element.
+    protected override bool TranslateAcceleratorCore(ref MSG message, ModifierKeys modifiers)
+    {
+        const int keyDown = 0x0100, tab = 0x09;
+        if (message.message != keyDown || message.wParam != tab
+            || (modifiers & ~ModifierKeys.Shift) != 0)
+        {
+            return base.TranslateAcceleratorCore(ref message, modifiers);
+        }
+        var back = modifiers != 0;
+        var (from, first) = (GetFocus(), GetNextDlgTabItem(page, 0, 0));
+        var next = GetNextDlgTabItem(page, from, back ? 1 : 0);
+        if (next == 0 || (back ? from : next) == first)
+        {
+            return ((IKeyboardInputSink)this).KeyboardInputSite.OnNoMoreTabStops(new(
+                back ? FocusNavigationDirection.Previous : FocusNavigationDirection.Next));
+        }
+        SetFocus(next);
+        return true;
+    }
+
     // The window around is told when the content needs another size than before.
     private nint Listen(nint window, int message, nint wparam, nint lparam, ref bool isHandled)
     {
@@ -75,6 +122,18 @@ internal sealed partial class WpfPage : HwndHost
 
     [LibraryImport("user32")]
     private static partial nint SetParent(nint window, nint parent);
+
+    [LibraryImport("user32")]
+    private static partial int IsChild(nint window, nint child);
+
+    [LibraryImport("user32")]
+    private static partial nint GetFocus();
+
+    [LibraryImport("user32")]
+    private static partial nint SetFocus(nint window);
+
+    [LibraryImport("user32")]
+    private static partial nint GetNextDlgTabItem(nint window, nint control, int isBackwards);
 
     [LibraryImport("user32")]
     private static partial int DestroyWindow(nint window);

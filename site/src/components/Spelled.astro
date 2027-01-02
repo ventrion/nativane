@@ -7,6 +7,7 @@ interface Props {
   plain?: boolean;
 }
 const { values, plain } = Astro.props;
+const without = languages.filter((language) => !values[language.id]);
 ---
 
 {
@@ -17,5 +18,11 @@ const { values, plain } = Astro.props;
         <span class="label">{language.name} </span>
         {[values[language.id]!].flat().map((value) => (plain ? <span>{value}</span> : <code>{value}</code>))}
       </span>
+    ))
+}
+{
+  without.length < languages.length &&
+    without.map((language) => (
+      <span class="in-language spelled" data-lang={language.id}>Not in {language.name} yet</span>
     ))
 }

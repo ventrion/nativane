@@ -4,7 +4,7 @@
 import Page from '../../layouts/Page.astro';
 import Pictures from '../../components/Pictures.astro';
 import Contents from '../../components/Contents.astro';
-import { codeOf, markdown } from '../../lib/markdown.ts';
+import { codeOf, markdown, withoutExtension } from '../../lib/markdown.ts';
 import { document } from '../../lib/repo.ts';
 
 const about = document('docs/canvas.md');
@@ -18,7 +18,7 @@ const languageOf = (body: string) =>
 const parts = await Promise.all(
   [
     { text: about.body.replace(/<!--[\s\S]*?-->/g, ''), from: about.file },
-    { text: `## ${making.title}\n${languageOf(making.body).replace(/^## /gm, '### ')}`, from: making.file },
+    { text: `## ${making.title}\n\n${withoutExtension('The canvas')}${languageOf(making.body).replace(/^## /gm, '### ')}`, from: making.file },
   ].map(({ text, from }) => markdown(text, { from })),
 );
 const headings = parts.flatMap((part) => part.headings).filter((heading) => heading.depth === 2);

@@ -13,9 +13,10 @@ use windows::Win32::System::Variant::VARIANT;
 use windows::Win32::UI::Accessibility::NotifyWinEvent;
 use windows::Win32::UI::Accessibility::{
     CAccPropServices, FullDescription_Property_GUID, HeadingLevel_None, HeadingLevel_Property_GUID,
-    IAccPropServices, PROPID_ACC_DESCRIPTION, PROPID_ACC_NAME, PROPID_ACC_ROLE, PROPID_ACC_VALUE,
-    PositionInSet_Property_GUID, ROLE_SYSTEM_BORDER, ROLE_SYSTEM_GRAPHIC, ROLE_SYSTEM_GROUPING,
-    ROLE_SYSTEM_LIST, ROLE_SYSTEM_LISTITEM, ROLE_SYSTEM_PROPERTYPAGE, SizeOfSet_Property_GUID,
+    IAccPropServices, PROPID_ACC_DESCRIPTION, PROPID_ACC_NAME, PROPID_ACC_ROLE, PROPID_ACC_STATE,
+    PROPID_ACC_VALUE, PositionInSet_Property_GUID, ROLE_SYSTEM_BORDER, ROLE_SYSTEM_GRAPHIC,
+    ROLE_SYSTEM_GROUPING, ROLE_SYSTEM_LIST, ROLE_SYSTEM_LISTITEM, ROLE_SYSTEM_PROPERTYPAGE,
+    SizeOfSet_Property_GUID,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
     CHILDID_SELF, EVENT_OBJECT_VALUECHANGE, OBJID_CLIENT, OBJID_WINDOW,
@@ -36,6 +37,9 @@ pub(crate) struct Names {
     /// The last, as it ends what the services need.
     _com: Com,
 }
+
+/// The state of a control that is disabled, for which the crate has no name.
+const UNAVAILABLE: i32 = 1;
 
 /// COM on this thread, for as long as this lives.
 struct Com(bool);
@@ -141,6 +145,22 @@ impl Names {
         self.set_number(window, PROPID_ACC_ROLE, ROLE_SYSTEM_GROUPING as i32);
     }
 
+    /// Says that a group is disabled, or that it is not. The window stays as it is, as a
+    /// ScrollView in it scrolls also then.
+    pub fn set_disabled(&self, group: HWND, is_disabled: bool) {
+        if is_disabled {
+            self.set_number(group, PROPID_ACC_STATE, UNAVAILABLE);
+        } else {
+            self.clear(group, &[PROPID_ACC_STATE]);
+        }
+    }
+
+    /// Takes back all that was said of a group.
+    pub fn forget_group(&self, group: HWND) {
+        self.set(group, "", "");
+        self.clear(group, &[PROPID_ACC_ROLE, PROPID_ACC_STATE]);
+    }
+
     /// Says that a window is a list, and an item in one, the one at this place of so many.
     pub fn set_list(&self, window: HWND) {
         self.set_number(window, PROPID_ACC_ROLE, ROLE_SYSTEM_LIST as i32);
@@ -177,17 +197,20 @@ impl Names {
     /// Takes back what [`Names::set_group`], [`Names::set_place`] and those for a List have
     /// said.
     pub fn forget_in_group(&self, window: HWND) {
-        let Some(services) = &self.services else {
-            return;
-        };
         let all = [
             PROPID_ACC_ROLE,
             PositionInSet_Property_GUID,
             SizeOfSet_Property_GUID,
         ];
-        let object = OBJID_CLIENT.0 as u32;
-        // SAFETY: Windows refuses a handle that is none.
-        let _ = unsafe { services.ClearHwndProps(window, object, CHILDID_SELF, &all) };
+        self.clear(window, &all);
+    }
+
+    fn clear(&self, window: HWND, properties: &[GUID]) {
+        if let Some(services) = &self.services {
+            let object = OBJID_CLIENT.0 as u32;
+            // SAFETY: Windows refuses a handle that is none.
+            let _ = unsafe { services.ClearHwndProps(window, object, CHILDID_SELF, properties) };
+        }
     }
 
     fn set_number(&self, window: HWND, property: GUID, number: i32) {

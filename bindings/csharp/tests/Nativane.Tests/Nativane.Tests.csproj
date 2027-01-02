@@ -14,7 +14,9 @@
     <!-- Compiled ahead of time a program has only what it calls, and Program.cs looks for the
          tests by their names. -->
     <TrimmerRootAssembly Include="Nativane.Tests" />
+    <Compile Include="../../examples/embedded/AppKitProgram.cs" Link="Embedded.cs" />
     <Compile Include="../../examples/embedded/ObjC.cs" />
+    <Compile Include="../../examples/embedded/Page.cs" />
     <!-- The picture of the reference. -->
     <Content Include="../../../python/tests/logo.png" Link="logo.png" CopyToOutputDirectory="PreserveNewest" />
     <ProjectReference Include="../../src/Nativane/Nativane.csproj" />

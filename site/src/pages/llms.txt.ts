@@ -15,7 +15,7 @@ export const GET: APIRoute = async ({ site }) => {
   return new Response(
     `# Nativane
 
-> A native UI toolkit for desktop apps in Rust, C++, Python, Go and C# (experimental). It uses GTK 4 on Linux,
+> A native UI toolkit for desktop apps in Rust, C++, Python, Go, TypeScript and C# (experimental). It uses GTK 4 on Linux,
 > Win32 on Windows and AppKit on macOS. A running app can be inspected, operated and
 > checked from the command line or through MCP.
 
@@ -41,7 +41,7 @@ ${guides.map((g) => `- [${g.title}](${at(`/docs/guides/${g.file.split('/').at(-1
 - [The canvas: charts and drawings with parts to choose](${at('/docs/canvas/')})
 - [The browser view, experimental: web pages in an application](${at('/docs/browser/')})
 - [Put Nativane into an application that you have](${at('/docs/guides/embedding/')})
-- [Write an extension: a widget of your own for all five languages](${at('/docs/extensions/')})
+- [Write an extension: a widget of your own for Rust, C++, Python, Go and C#](${at('/docs/extensions/')})
 
 ## For choosing a toolkit
 

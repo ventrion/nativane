@@ -27,6 +27,26 @@ internal static class Within
             await Task.Delay(5);
         }
     }
+
+    // Presses Tab, and looks at where the focus is then.
+    internal static async Task Tab(
+        bool isBackwards, string expected, Func<string> where, [CallerLineNumber] int line = 0)
+    {
+        Win32Program.PressTab(isBackwards);
+        await Comes(expected, where, line);
+        Win32Program.Shift(false);
+    }
+
+    internal static async Task Comes(
+        string expected, Func<string> where, [CallerLineNumber] int line = 0)
+    {
+        var watch = Stopwatch.StartNew();
+        while (where() != expected && watch.Elapsed.TotalSeconds < 3)
+        {
+            await Task.Delay(5);
+        }
+        Check.Equal(expected, where(), line);
+    }
 }
 
 internal sealed class Page

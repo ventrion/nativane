@@ -2,7 +2,7 @@
 
 An extension is a library that makes a widget of the platform, and that applications in Rust, C++, Python, Go and C# use like a kind of node of Nativane. Write one for a widget that several applications need. For one application, a [control of its own](guides/own-control.md) in a NativeHost is less work.
 
-This page goes from an empty directory to a control in all five languages. The control is a number with two buttons, and its files are those of [extensions/sample](../extensions/sample). The checks run these commands with these files on Linux. What holds for every extension is in [section 11 of the architecture document](architecture.md#11-extensions).
+This page goes from an empty directory to a control in Rust, C++, Python, Go and C#; TypeScript has no extensions yet. The control is a number with two buttons, and its files are those of [extensions/sample](../extensions/sample). The checks run these commands with these files on Linux. What holds for every extension is in [section 11 of the architecture document](architecture.md#11-extensions).
 
 **Before you begin:** you need what the [skill](../skills/nativane/SKILL.md) says for each language that you want to try, and the command `nativane`. A checkout of Nativane is in `../nativane`. The page shows the files of the sample; yours have other names, which you give once, in step 1.
 

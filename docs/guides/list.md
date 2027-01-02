@@ -6,7 +6,7 @@ At the end you have a shopping list. Each row has a check box for "bought", a fi
 
 <!-- picture: guide_list main -->
 
-The program is `guide_list`. It is in [docs/guides/list](list) in Rust, C++, Python, Go and C#. All five do the same and use the same ids. If you have not used Nativane yet, read [A form](form.md) first. The idea of records and keys is explained in [Many records](records.md).
+The program is `guide_list`. It is in [docs/guides/list](list) in Rust, C++, Python, Go, TypeScript and C#. All six do the same and use the same ids. If you have not used Nativane yet, read [A form](form.md) first. The idea of records and keys is explained in [Many records](records.md).
 
 ## 1. The records
 
@@ -75,6 +75,20 @@ func item(number int, name string) Item {
 }
 ```
 
+**TypeScript**
+
+```ts
+interface Item {
+  readonly key: string;
+  readonly name: string;
+  readonly isBought: boolean;
+}
+
+function item(number: number, name: string): Item {
+  return { key: String(number), name, isBought: false };
+}
+```
+
 **C#**
 
 ```csharp
@@ -128,6 +142,14 @@ left := nativane.MapRecords(items, func(all []Item) string {
 	}
 	return fmt.Sprint(count, " to buy")
 })
+```
+
+**TypeScript**
+
+```ts
+const first = [item(1, "Bread"), item(2, "Milk"), item(3, "Apples")];
+const items = ui.records(first, (item) => item.key);
+const left = items.map((all) => `${all.filter((item) => !item.isBought).length} to buy`);
 ```
 
 **C#**
@@ -190,6 +212,15 @@ list := ui.List().ID("items").AccessibleLabel("Shopping list").Grow(1)
 nativane.ListRecords(list, items, func(record nativane.Signal[Item]) nativane.Child {
 	return row(ui, items, record, &wanted)
 })
+```
+
+**TypeScript**
+
+```ts
+// The key of the row whose name field gets the focus when it is built.
+const wanted = new Set<string>();
+const shopping = ui.list().id("items").accessibleLabel("Shopping list").grow(1);
+shopping.records(items, (record) => row(ui, items, record, wanted));
 ```
 
 **C#**
@@ -377,6 +408,37 @@ func row(
 }
 ```
 
+**TypeScript**
+
+```ts
+/** Builds the row of one record. It runs when the row comes into view. */
+function row(ui: Ui, items: Records<Item>, record: Signal<Item>, wanted: Set<string>): Row {
+  // The key of a record never changes, so it can be read once.
+  const { key } = record.get();
+
+  const check = (isBought: boolean) => items.update(key, (item) => ({ ...item, isBought }));
+  const rename = (name: string) => items.update(key, (item) => ({ ...item, name }));
+
+  const bought = ui.checkbox()
+    .id(`bought-${key}`)
+    .accessibleLabel("Bought")
+    .checked(record.map((item) => item.isBought))
+    .onChange(check);
+  const name = ui.textInput()
+    .id(`name-${key}`)
+    .accessibleLabel("Name")
+    .grow(1)
+    .value(record.map((item) => item.name))
+    .onChange(rename);
+  if (wanted.delete(key)) name.focus();
+  const remove = ui.button()
+    .id(`remove-${key}`)
+    .text("Remove")
+    .onClick(() => items.remove(key));
+  return ui.row().gap(8).align("center").child(bought).child(name).child(remove);
+}
+```
+
 **C#**
 
 ```csharp
@@ -481,6 +543,24 @@ add := ui.Button().ID("add").Text("Add item").OnClick(func() {
 })
 ```
 
+**TypeScript**
+
+```ts
+const made = ui.state(3);
+
+const addItem = () => {
+  const number = made.get() + 1;
+  made.set(number);
+  // First say who gets the focus, then add the record and show its row.
+  wanted.clear();
+  wanted.add(String(number));
+  items.put(item(number, ""));
+  shopping.scrollTo(String(number));
+};
+
+const add = ui.button().id("add").text("Add item").onClick(addItem);
+```
+
 **C#**
 
 ```csharp
@@ -531,6 +611,12 @@ if *wanted == key {
 	*wanted = ""
 	name.Focus()
 }
+```
+
+**TypeScript**
+
+```ts
+if (wanted.delete(key)) name.focus();
 ```
 
 **C#**
@@ -626,6 +712,25 @@ ui.Window().ID("main").Title("Shopping").Width(360).Height(320).Child(
 		),
 	),
 )
+```
+
+**TypeScript**
+
+```ts
+ui.window().id("main").title("Shopping").width(360).height(320).child(
+  ui.column()
+    .padding(12)
+    .gap(8)
+    .align("stretch")
+    .child(shopping)
+    .child(
+      ui.row()
+        .gap(8)
+        .align("center")
+        .child(ui.label().id("left").text(left).grow(1))
+        .child(add),
+    ),
+);
 ```
 
 **C#**
@@ -1090,6 +1195,93 @@ func row(
 }
 ```
 
+**TypeScript**
+
+```ts
+// The program of the guide "A list with controls in its rows": a shopping list.
+
+import { run, type Records, type Row, type Signal, type Ui } from "nativane";
+
+interface Item {
+  readonly key: string;
+  readonly name: string;
+  readonly isBought: boolean;
+}
+
+function item(number: number, name: string): Item {
+  return { key: String(number), name, isBought: false };
+}
+
+function build(ui: Ui): void {
+  const first = [item(1, "Bread"), item(2, "Milk"), item(3, "Apples")];
+  const items = ui.records(first, (item) => item.key);
+  const left = items.map((all) => `${all.filter((item) => !item.isBought).length} to buy`);
+
+  // The key of the row whose name field gets the focus when it is built.
+  const wanted = new Set<string>();
+  const shopping = ui.list().id("items").accessibleLabel("Shopping list").grow(1);
+  shopping.records(items, (record) => row(ui, items, record, wanted));
+
+  const made = ui.state(3);
+
+  const addItem = () => {
+    const number = made.get() + 1;
+    made.set(number);
+    // First say who gets the focus, then add the record and show its row.
+    wanted.clear();
+    wanted.add(String(number));
+    items.put(item(number, ""));
+    shopping.scrollTo(String(number));
+  };
+
+  const add = ui.button().id("add").text("Add item").onClick(addItem);
+
+  ui.window().id("main").title("Shopping").width(360).height(320).child(
+    ui.column()
+      .padding(12)
+      .gap(8)
+      .align("stretch")
+      .child(shopping)
+      .child(
+        ui.row()
+          .gap(8)
+          .align("center")
+          .child(ui.label().id("left").text(left).grow(1))
+          .child(add),
+      ),
+  );
+}
+
+/** Builds the row of one record. It runs when the row comes into view. */
+function row(ui: Ui, items: Records<Item>, record: Signal<Item>, wanted: Set<string>): Row {
+  // The key of a record never changes, so it can be read once.
+  const { key } = record.get();
+
+  const check = (isBought: boolean) => items.update(key, (item) => ({ ...item, isBought }));
+  const rename = (name: string) => items.update(key, (item) => ({ ...item, name }));
+
+  const bought = ui.checkbox()
+    .id(`bought-${key}`)
+    .accessibleLabel("Bought")
+    .checked(record.map((item) => item.isBought))
+    .onChange(check);
+  const name = ui.textInput()
+    .id(`name-${key}`)
+    .accessibleLabel("Name")
+    .grow(1)
+    .value(record.map((item) => item.name))
+    .onChange(rename);
+  if (wanted.delete(key)) name.focus();
+  const remove = ui.button()
+    .id(`remove-${key}`)
+    .text("Remove")
+    .onClick(() => items.remove(key));
+  return ui.row().gap(8).align("center").child(bought).child(name).child(remove);
+}
+
+await run("dev.nativane.GuideList", build);
+```
+
 **C#**
 
 ```csharp
@@ -1150,7 +1342,7 @@ internal sealed record Item(string Key, string Name, bool IsBought = false);
 
 <!-- end code -->
 
-In the Nativane repository, `cargo run -p nativane --example guide_list` starts the Rust program. The other languages are built as their bindings describe: [C++](../../bindings/cpp/README.md), [Python](../../bindings/python/README.md), [Go](../../bindings/go/README.md), [C#](../../bindings/csharp/README.md).
+In the Nativane repository, `cargo run -p nativane --example guide_list` starts the Rust program. The other languages are built as their bindings describe: [C++](../../bindings/cpp/README.md), [Python](../../bindings/python/README.md), [Go](../../bindings/go/README.md), [TypeScript](../../bindings/typescript/README.md), [C#](../../bindings/csharp/README.md).
 
 ## What to look out for
 
@@ -1163,4 +1355,4 @@ In the Nativane repository, `cargo run -p nativane --example guide_list` starts 
 ## Where to read on
 
 - The next guide: [A document](document.md).
-- Rows of records in the reference for [Rust](../../skills/nativane/reference/rust.md#many-records), [C++](../../skills/nativane/reference/cpp.md#many-records), [Python](../../skills/nativane/reference/python.md#many-records), [Go](../../skills/nativane/reference/go.md#many-records) and [C#](../../skills/nativane/reference/csharp.md#many-records).
+- Rows of records in the reference for [Rust](../../skills/nativane/reference/rust.md#many-records), [C++](../../skills/nativane/reference/cpp.md#many-records), [Python](../../skills/nativane/reference/python.md#many-records), [Go](../../skills/nativane/reference/go.md#many-records), [TypeScript](../../skills/nativane/reference/typescript.md#many-records) and [C#](../../skills/nativane/reference/csharp.md#many-records).

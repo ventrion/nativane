@@ -150,22 +150,93 @@ internal static class FormsTests
         Check.Equal(0, page.Errors.Count + other.Errors.Count);
     }
 
-    public static void Tab_leads_into_the_page()
+    public static void Tab_goes_through_the_page_and_out_again_both_ways()
     {
         var page = new Page();
-        var (form, place) = Around(page);
-        var before = new System.Windows.Forms.Button { Text = "Before", Dock = DockStyle.Top };
-        before.TabIndex = 0;
-        place.TabIndex = 1;
-        form.Controls.Add(before);
+        var (form, _) = BetweenButtons(page);
         Run(form, async () =>
         {
             await page.Click();
             form.Activate();
-            before.Select();
-            Check.That(form.SelectNextControl(before, true, true, true, true));
-            Check.Equal(Find(place.Handle, "Edit"), GetFocus());
+            await Comes("Before", Where);
+            await Tab(false, "Edit", Where);
+            await Tab(false, "Button", Where);
+            await Tab(false, "After", Where);
+            await Tab(true, "Button", Where);
+            await Tab(true, "Edit", Where);
+            await Tab(true, "Before", Where);
         });
+    }
+
+    // The user clicks into the page, which Windows Forms does not notice.
+    public static void Tab_leads_on_from_a_field_that_was_clicked()
+    {
+        var page = new Page();
+        var (form, place) = BetweenButtons(page);
+        Run(form, async () =>
+        {
+            await page.Click();
+            form.Activate();
+            await Comes("Before", Where);
+            SetFocus(Find(place.Handle, "Edit"));
+            await Tab(false, "Button", Where);
+            await Tab(false, "After", Where);
+            SetFocus(Find(place.Handle, "Button"));
+            await Tab(true, "Edit", Where);
+            await Tab(true, "Before", Where);
+        });
+    }
+
+    public static void A_field_has_the_focus_again_when_the_user_comes_back()
+    {
+        var page = new Page();
+        var (form, place) = BetweenButtons(page);
+        Run(form, async () =>
+        {
+            await page.Click();
+            form.Activate();
+            await Comes("Before", Where);
+            // Clicked, and then with Tab.
+            SetFocus(Find(place.Handle, "Button"));
+            await AwayAndBack();
+            Check.Equal("Button", Where());
+            await Tab(true, "Edit", Where);
+            await Tab(false, "Button", Where);
+            await AwayAndBack();
+            await Comes("Button", Where);
+            // But a control of the program keeps it.
+            await Tab(false, "After", Where);
+            await AwayAndBack();
+            await Comes("After", Where);
+        });
+
+        async Task AwayAndBack()
+        {
+            using var other = new Form();
+            other.Controls.Add(new System.Windows.Forms.Button { Text = "Other" });
+            other.Show();
+            other.Activate();
+            await Comes("Other", Where);
+            form.Activate();
+            await Until(() => Form.ActiveForm == form && Where() != "Other");
+        }
+    }
+
+    // The text of a control of Windows Forms with the focus, or the class of another window.
+    private static string Where()
+    {
+        var focus = GetFocus();
+        return Control.FromHandle(focus) is { } control ? control.Text : ClassOf(focus);
+    }
+
+    private static (Form Form, FormsPage Place) BetweenButtons(Page page)
+    {
+        var (form, place) = Around(page);
+        var before = new System.Windows.Forms.Button { Text = "Before", Dock = DockStyle.Top };
+        var after = new System.Windows.Forms.Button { Text = "After", Dock = DockStyle.Bottom };
+        form.Controls.AddRange([before, after]);
+        (before.TabIndex, place.TabIndex, after.TabIndex) = (0, 1, 2);
+        return (form, place);
     }
 
     public static void Both_have_the_same_scale()

@@ -2,12 +2,14 @@
 using System;
 using System.Collections;
 using System.Collections.Generic;
+using System.Linq;
 using System.Runtime.ExceptionServices;
 using System.Threading;
 using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
+using System.Windows.Input;
 using System.Windows.Interop;
 using System.Windows.Media;
 using System.Windows.Threading;
@@ -118,6 +120,81 @@ internal static class WpfTests
         Check.Equal(1, other.Closed);
         Check.Equal(0, page.Errors.Count + other.Errors.Count);
     }
+
+    public static void Tab_goes_through_the_page_and_out_again_both_ways()
+    {
+        var page = new Page();
+        var panel = new StackPanel();
+        var (before, after) = (new TextBox { Name = "Before" }, new TextBox { Name = "After" });
+        panel.Children.Add(before);
+        panel.Children.Add(new WpfPage(page.App, page.Build));
+        panel.Children.Add(after);
+        Run(panel, async window =>
+        {
+            await page.Click();
+            window.Activate();
+            before.Focus();
+            await Comes("Before", Where);
+            await Tab(false, "Edit", Where);
+            await Tab(false, "Button", Where);
+            await Tab(false, "After", Where);
+            await Tab(true, "Button", Where);
+            await Tab(true, "Edit", Where);
+            await Tab(true, "Before", Where);
+
+            // And it is there again when the user comes back.
+            await Tab(false, "Edit", Where);
+            await Tab(false, "Button", Where);
+            var other = new System.Windows.Window { Content = new TextBox { Name = "Other" } };
+            other.Show();
+            other.Activate();
+            ((TextBox)other.Content).Focus();
+            await Comes("Other", Where);
+            other.Close();
+            window.Activate();
+            await Comes("Button", Where);
+        });
+    }
+
+    // Where a List takes the focus the library decides with every Tab. With nothing but a List in the
+    // page Tab does not get out: the library takes it at the end of the rows to go around.
+    public static void Tab_finds_the_ends_of_a_page_with_a_list()
+    {
+        string[] stops = ["Edit", "Nativane.List", "Button"];
+        var panel = new StackPanel();
+        var (before, after) = (new TextBox { Name = "Before" }, new TextBox { Name = "After" });
+        var place = new WpfPage(new App("org.example.Lists"), ui =>
+            ui.Window().Child(ui.Column().Align(Align.Stretch).Children(
+                ui.TextInput().AccessibleLabel("Name"),
+                ui.List().AccessibleLabel("Tasks").RowHeight(30).Height(90).Records(
+                    ui.Records(new[] { "Write" }, task => task), task => ui.Checkbox().Text(task)))));
+        panel.Children.Add(before);
+        panel.Children.Add(place);
+        panel.Children.Add(after);
+        Run(panel, async window =>
+        {
+            await Until(() => Find(place.Handle, "Button") != 0);
+            window.Activate();
+            before.Focus();
+            await Comes("Before", Where);
+            foreach (var stop in stops)
+            {
+                await Tab(false, stop, Where);
+            }
+            await Tab(false, "After", Where);
+            foreach (var stop in stops.Reverse())
+            {
+                await Tab(true, stop, Where);
+            }
+            await Tab(true, "Before", Where);
+        });
+    }
+
+    // The name of an element with the focus, or the class of another window.
+    private static string Where() =>
+        HwndSource.FromHwnd(GetFocus()) is null
+            ? ClassOf(GetFocus())
+            : (Keyboard.FocusedElement as FrameworkElement)?.Name ?? "";
 
     public static void Both_have_the_same_scale()
     {

@@ -38,6 +38,7 @@ crate::tests![
     voice_over_has_the_names,
     a_heading_has_the_font_and_the_role_of_one_also_when_its_style_changes,
     a_column_or_row_with_a_name_is_a_group,
+    a_group_follows_its_label_and_says_what_it_is,
     a_label_names_the_control_beside_it,
 ];
 
@@ -676,6 +677,87 @@ fn a_column_or_row_with_a_name_is_a_group() {
     ui.settle();
     assert_eq!(seen(), "(three one four)");
     assert_eq!(around(one), Vec::<String>::new());
+}
+
+fn a_group_follows_its_label_and_says_what_it_is() {
+    let ui = Ui::new();
+    let [one, two] = ["one", "two"].map(|text| ui.text(WidgetKind::Button, text));
+    let title = ui.text(WidgetKind::Label, "Title");
+    let group = ui.node(WidgetKind::Row, &[]);
+    handled(ui.app.append(group, one));
+    let (window, column) = ui.window(&[group, two]);
+    // It names the group also where it is in no window.
+    ui.set(title, PropertyId::Names, group);
+    ui.settle();
+    let content = ui.native(window).contentView().unwrap();
+    let seen = || outline(&content);
+    assert_eq!(seen(), "(Title(one) two)");
+    // The first thing around a control that is called so.
+    let around = |node: NodeId, name: &str| -> Retained<AnyObject> {
+        // SAFETY: a view takes part in the accessibility, and so does what is around it.
+        unsafe {
+            let mut object = NSAccessibilityUnignoredDescendant(&ui.view(node)).unwrap();
+            loop {
+                object = msg_send![&*object, accessibilityParent];
+                let label: Option<Retained<NSString>> = msg_send![&*object, accessibilityLabel];
+                if label.is_some_and(|label| label.to_string() == name) {
+                    return object;
+                }
+            }
+        }
+    };
+    let held = around(one, "Title");
+    let said = || -> [String; 3] {
+        // SAFETY: methods of `NSAccessibility` without arguments, which return a string or
+        // nothing.
+        let said: [Option<Retained<NSString>>; 3] = unsafe {
+            [
+                msg_send![&*held, accessibilityRole],
+                msg_send![&*held, accessibilityLabel],
+                msg_send![&*held, accessibilityHelp],
+            ]
+        };
+        said.map(|text| text.map(|text| text.to_string()).unwrap_or_default())
+    };
+    let is_enabled = || -> bool {
+        // SAFETY: a method of `NSAccessibility` without arguments.
+        unsafe { msg_send![&*held, isAccessibilityEnabled] }
+    };
+    assert_eq!(said(), ["AXGroup", "Title", ""]);
+    ui.set(title, PropertyId::Text, "Another");
+    ui.set(group, PropertyId::AccessibleDescription, "More");
+    ui.settle();
+    assert_eq!(said(), ["AXGroup", "Another", "More"]);
+    assert!(is_enabled());
+    ui.set(column, PropertyId::Enabled, false);
+    ui.settle();
+    assert!(!is_enabled());
+    ui.set(column, PropertyId::Enabled, true);
+
+    // A description alone makes a group, too.
+    ui.app.destroy(title).unwrap();
+    ui.settle();
+    assert_eq!(seen(), "((one) two)");
+    // Who still holds it gets nothing, and it is another one that comes later.
+    ui.set(group, PropertyId::AccessibleDescription, "");
+    ui.settle();
+    assert_eq!(seen(), "(one two)");
+    assert_eq!(said(), ["", "", ""]);
+    assert_eq!(outline(&held), "");
+    ui.set(group, PropertyId::AccessibleLabel, "Later");
+    ui.settle();
+    assert_eq!(seen(), "(Later(one) two)");
+    let later = around(one, "Later");
+    assert!(!std::ptr::eq(&raw const *later, &raw const *held));
+    let held = later;
+    handled(ui.app.insert(column, one, 0));
+    ui.settle();
+    // Also one with nothing in it is there.
+    assert_eq!(seen(), "(one Later two)");
+    ui.app.destroy(group).unwrap();
+    ui.settle();
+    assert_eq!(seen(), "(one two)");
+    assert_eq!(outline(&held), "");
 }
 
 /// The name of a control as a screen reader finds it: its own, or the text of the element

@@ -13,6 +13,7 @@ use windows::Win32::Foundation::HWND;
 
 use crate::backend::{Node, Shared, area, frame_area};
 use crate::controls::Control;
+use crate::groups::{Change, Extent};
 use crate::list::is_row;
 use crate::scale::Scale;
 use crate::sys::{self, Area, Bar, Message, Move, ScrollKey, Way};
@@ -241,46 +242,57 @@ impl Shared {
         }
     }
 
-    /// Moves the controls in a ScrollView to where they belong now. What is in
-    /// another one in it moves with that.
+    /// Moves the controls and the groups in a ScrollView to where they belong now. What is
+    /// in another one in it moves with that.
     fn move_content(&self, view: NodeId) {
-        let moves = {
+        let (mut moves, changes) = {
             let mut nodes = self.nodes.borrow_mut();
             let Some(port) = self.port(&nodes, view) else {
                 return;
             };
             let scale = Scale::of(self.surroundings(&nodes, view).dpi);
-            let mut moves = Vec::new();
+            let (mut moves, mut changes) = (Vec::new(), Vec::new());
             let children = nodes.get(&view).map(|entry| entry.children.clone());
-            let of = |children: &[NodeId], corner| -> Vec<(NodeId, (f64, f64))> {
-                children.iter().map(|child| (*child, corner)).collect()
+            // Each with the corner of its parent, and with that of its group.
+            let of = |children: &[NodeId], corner: (f64, f64), origin: (i32, i32)| {
+                let children = children.iter().map(|child| (*child, corner, origin));
+                children.collect::<Vec<_>>()
             };
-            let mut waiting = of(&children.unwrap_or_default(), (0.0, 0.0));
-            while let Some((node, corner)) = waiting.pop() {
+            let mut waiting = of(&children.unwrap_or_default(), (0.0, 0.0), (0, 0));
+            while let Some((node, corner, mut origin)) = waiting.pop() {
+                let is_group = nodes.get(&node).is_some_and(|entry| entry.group.is_some());
+                let extent = is_group.then(|| Extent::of(&nodes, node, scale, corner, Some(port)));
                 let Some(entry) = nodes.get_mut(&node) else {
                     continue;
                 };
                 let (place, is_beyond) = port.place(area(scale, corner, entry));
+                if let Some((group, extent)) = entry.group.as_mut().zip(extent) {
+                    let corner = extent.corner();
+                    changes.extend(group.scroll(extent, origin));
+                    origin = corner;
+                }
                 if let Some(control) = &mut entry.control {
-                    if control.place != place {
+                    if (control.place, control.origin) != (place, origin) {
                         moves.push(Move {
                             control: control.handle,
                             inside: control.inside,
-                            place,
+                            place: place.seen_from(origin),
                             is_resized: false,
                             is_visible: control.is_visible,
                         });
                     }
                     (control.place, control.is_beyond) = (place, is_beyond);
+                    control.origin = origin;
                 }
                 // The pages of Tabs are beside their control, not in it.
                 if entry.control.is_none() || entry.kind == WidgetKind::Tabs {
                     let (x, y) = (corner.0 + entry.frame.x, corner.1 + entry.frame.y);
-                    waiting.extend(of(&entry.children, (x, y)));
+                    waiting.extend(of(&entry.children, (x, y), origin));
                 }
             }
-            moves
+            (moves, changes)
         };
+        moves.extend(changes.into_iter().map(Change::carry_out));
         sys::place(&moves);
     }
 

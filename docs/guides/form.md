@@ -6,7 +6,7 @@ At the end you have a window in which a person signs up for a course: a name, an
 
 <!-- picture: guide_form main -->
 
-The program is `guide_form`. It is in [docs/guides/form](form) in Rust, C++, Python, Go and C#. All five do the same and use the same ids. You need a language that you know. You do not need to know Nativane. To add Nativane to a project of your own, read the first section of the reference for [Rust](../../skills/nativane/reference/rust.md#depend-on-it), [C++](../../skills/nativane/reference/cpp.md#build-with-it), [Python](../../skills/nativane/reference/python.md#install-it), [Go](../../skills/nativane/reference/go.md#depend-on-it) or [C#](../../skills/nativane/reference/csharp.md#install-it).
+The program is `guide_form`. It is in [docs/guides/form](form) in Rust, C++, Python, Go, TypeScript and C#. All six do the same and use the same ids. You need a language that you know. You do not need to know Nativane. To add Nativane to a project of your own, read the first section of the reference for [Rust](../../skills/nativane/reference/rust.md#depend-on-it), [C++](../../skills/nativane/reference/cpp.md#build-with-it), [Python](../../skills/nativane/reference/python.md#install-it), [Go](../../skills/nativane/reference/go.md#depend-on-it), [TypeScript](../../skills/nativane/reference/typescript.md#install-it) or [C#](../../skills/nativane/reference/csharp.md#install-it).
 
 ## 1. A window with a grid
 
@@ -50,6 +50,15 @@ form := ui.Grid().Columns(2).Gap(8).Align(nativane.AlignCenter)
 column := ui.Column().Padding(16).Gap(12).Align(nativane.AlignStretch)
 window := ui.Window().ID("main").Title("Sign up").Width(360)
 window.Child(column.Child(form))
+```
+
+**TypeScript**
+
+```ts
+const form = ui.grid().columns(2).gap(8).align("center");
+const column = ui.column().padding(16).gap(12).align("stretch");
+const window = ui.window().id("main").title("Sign up").width(360);
+window.child(column.child(form));
 ```
 
 **C#**
@@ -98,6 +107,12 @@ func main() {
 		log.Fatal(err)
 	}
 }
+```
+
+**TypeScript**
+
+```ts
+await run("dev.nativane.GuideForm", build);
 ```
 
 **C#**
@@ -156,6 +171,17 @@ course := nativane.NewState(ui, "")
 // Whether the button was pressed. Before that, nothing is missing yet.
 isSent := nativane.NewState(ui, false)
 result := nativane.NewState(ui, "")
+```
+
+**TypeScript**
+
+```ts
+const name = ui.state("");
+const email = ui.state("");
+const course = ui.state("");
+// Whether the button was pressed. Before that, nothing is missing yet.
+const isSent = ui.state(false);
+const result = ui.state("");
 ```
 
 **C#**
@@ -220,6 +246,18 @@ func textField(ui nativane.UI, id string, value *nativane.State[string]) nativan
 		Grow(1).
 		BindValue(value).
 		OnChange(value.Set)
+}
+```
+
+**TypeScript**
+
+```ts
+function textField(ui: Ui, id: string, value: State<string>): TextInput {
+  return ui.textInput()
+    .id(id)
+    .grow(1)
+    .value(value)
+    .onChange((text) => value.set(text));
 }
 ```
 
@@ -291,6 +329,19 @@ courseField := ui.Select().
 	Grow(1).
 	BindValue(course).
 	OnChange(course.Set)
+```
+
+**TypeScript**
+
+```ts
+const nameField = textField(ui, "name", name).focus();
+const emailField = textField(ui, "email", email);
+const courseField = ui.select()
+  .id("course")
+  .options(["Cooking", "Drawing", "Gardening"])
+  .grow(1)
+  .value(course)
+  .onChange((chosen) => course.set(chosen));
 ```
 
 **C#**
@@ -406,6 +457,25 @@ courseField.BindAccessibleDescription(
 	addHint(ui, form, "course-hint", "Choose a course.", noCourse))
 ```
 
+**TypeScript**
+
+```ts
+const noName = isSent.combine(name, (sent, name) => sent && name.trim() === "");
+const noEmail = isSent.combine(email, (sent, email) => sent && !email.includes("@"));
+const noCourse = isSent.combine(course, (sent, course) => sent && course === "");
+
+addRow(ui, form, "Name", nameField);
+nameField.accessibleDescription(addHint(ui, form, "name-hint", "Enter your name.", noName));
+addRow(ui, form, "Email", emailField);
+emailField.accessibleDescription(
+  addHint(ui, form, "email-hint", "Enter an email address.", noEmail),
+);
+addRow(ui, form, "Course", courseField);
+courseField.accessibleDescription(
+  addHint(ui, form, "course-hint", "Choose a course.", noCourse),
+);
+```
+
 **C#**
 
 ```csharp
@@ -515,6 +585,31 @@ func addHint(ui nativane.UI, form nativane.Grid, id, text string,
 		}
 		return ""
 	})
+}
+```
+
+**TypeScript**
+
+```ts
+/** A label and the field that it names: one row of the grid. */
+function addRow(ui: Ui, form: Grid, label: string, field: Child): void {
+  form.child(ui.label().text(label).names(field)).child(field);
+}
+
+/**
+ * A row below a field that says what is missing there. Returns what a screen reader is to
+ * read with the field: the same line, while it is shown.
+ */
+function addHint(
+  ui: Ui,
+  form: Grid,
+  id: string,
+  text: string,
+  isMissing: Signal<boolean>,
+): Signal<string> {
+  const hint = ui.label().id(id).text(text).columnSpan(2);
+  form.child(hint.visible(isMissing));
+  return isMissing.map((missing) => (missing ? text : ""));
 }
 ```
 
@@ -654,6 +749,27 @@ button := ui.Button().
 	AlignSelf(nativane.AlignSelfEnd).
 	OnClick(send)
 column.Child(button).Child(ui.Label().ID("result").BindText(result))
+```
+
+**TypeScript**
+
+```ts
+const send = () => {
+  isSent.set(true);
+  result.set("");
+  if (name.get().trim() === "") nameField.focus();
+  else if (!email.get().includes("@")) emailField.focus();
+  else if (course.get() === "") courseField.focus();
+  else result.set(`Thank you, ${name.get().trim()}. Your course: ${course.get()}.`);
+};
+
+const button = ui.button()
+  .id("send")
+  .text("Sign up")
+  .primary(true)
+  .alignSelf("end")
+  .onClick(send);
+column.child(button).child(ui.label().id("result").text(result));
 ```
 
 **C#**
@@ -1145,6 +1261,108 @@ func textField(ui nativane.UI, id string, value *nativane.State[string]) nativan
 }
 ```
 
+**TypeScript**
+
+```ts
+// The program of the guide "A form": signing up for a course.
+
+import {
+  run,
+  type Child,
+  type Grid,
+  type Signal,
+  type State,
+  type TextInput,
+  type Ui,
+} from "nativane";
+
+function build(ui: Ui): void {
+  const name = ui.state("");
+  const email = ui.state("");
+  const course = ui.state("");
+  // Whether the button was pressed. Before that, nothing is missing yet.
+  const isSent = ui.state(false);
+  const result = ui.state("");
+
+  const form = ui.grid().columns(2).gap(8).align("center");
+  const column = ui.column().padding(16).gap(12).align("stretch");
+  const window = ui.window().id("main").title("Sign up").width(360);
+  window.child(column.child(form));
+
+  const nameField = textField(ui, "name", name).focus();
+  const emailField = textField(ui, "email", email);
+  const courseField = ui.select()
+    .id("course")
+    .options(["Cooking", "Drawing", "Gardening"])
+    .grow(1)
+    .value(course)
+    .onChange((chosen) => course.set(chosen));
+
+  const noName = isSent.combine(name, (sent, name) => sent && name.trim() === "");
+  const noEmail = isSent.combine(email, (sent, email) => sent && !email.includes("@"));
+  const noCourse = isSent.combine(course, (sent, course) => sent && course === "");
+
+  addRow(ui, form, "Name", nameField);
+  nameField.accessibleDescription(addHint(ui, form, "name-hint", "Enter your name.", noName));
+  addRow(ui, form, "Email", emailField);
+  emailField.accessibleDescription(
+    addHint(ui, form, "email-hint", "Enter an email address.", noEmail),
+  );
+  addRow(ui, form, "Course", courseField);
+  courseField.accessibleDescription(
+    addHint(ui, form, "course-hint", "Choose a course.", noCourse),
+  );
+
+  const send = () => {
+    isSent.set(true);
+    result.set("");
+    if (name.get().trim() === "") nameField.focus();
+    else if (!email.get().includes("@")) emailField.focus();
+    else if (course.get() === "") courseField.focus();
+    else result.set(`Thank you, ${name.get().trim()}. Your course: ${course.get()}.`);
+  };
+
+  const button = ui.button()
+    .id("send")
+    .text("Sign up")
+    .primary(true)
+    .alignSelf("end")
+    .onClick(send);
+  column.child(button).child(ui.label().id("result").text(result));
+}
+
+/** A label and the field that it names: one row of the grid. */
+function addRow(ui: Ui, form: Grid, label: string, field: Child): void {
+  form.child(ui.label().text(label).names(field)).child(field);
+}
+
+/**
+ * A row below a field that says what is missing there. Returns what a screen reader is to
+ * read with the field: the same line, while it is shown.
+ */
+function addHint(
+  ui: Ui,
+  form: Grid,
+  id: string,
+  text: string,
+  isMissing: Signal<boolean>,
+): Signal<string> {
+  const hint = ui.label().id(id).text(text).columnSpan(2);
+  form.child(hint.visible(isMissing));
+  return isMissing.map((missing) => (missing ? text : ""));
+}
+
+function textField(ui: Ui, id: string, value: State<string>): TextInput {
+  return ui.textInput()
+    .id(id)
+    .grow(1)
+    .value(value)
+    .onChange((text) => value.set(text));
+}
+
+await run("dev.nativane.GuideForm", build);
+```
+
 **C#**
 
 ```csharp
@@ -1229,7 +1447,7 @@ static TextInput TextField(Ui ui, string id, State<string> value) =>
 
 <!-- end code -->
 
-In the Nativane repository, `cargo run -p nativane --example guide_form` starts the Rust program. The other languages are built as their bindings describe: [C++](../../bindings/cpp/README.md), [Python](../../bindings/python/README.md), [Go](../../bindings/go/README.md), [C#](../../bindings/csharp/README.md).
+In the Nativane repository, `cargo run -p nativane --example guide_form` starts the Rust program. The other languages are built as their bindings describe: [C++](../../bindings/cpp/README.md), [Python](../../bindings/python/README.md), [Go](../../bindings/go/README.md), [TypeScript](../../bindings/typescript/README.md), [C#](../../bindings/csharp/README.md).
 
 ## What to look out for
 
@@ -1241,5 +1459,5 @@ In the Nativane repository, `cargo run -p nativane --example guide_form` starts 
 ## Where to read on
 
 - The next guide: [Many records](records.md).
-- The `Grid` in the reference for [Rust](../../skills/nativane/reference/rust.md#grid), [C++](../../skills/nativane/reference/cpp.md#grid), [Python](../../skills/nativane/reference/python.md#grid), [Go](../../skills/nativane/reference/go.md#grid) and [C#](../../skills/nativane/reference/csharp.md#grid).
-- States and signals, for [Rust](../../skills/nativane/reference/rust.md#states-and-signals), [C++](../../skills/nativane/reference/cpp.md#states-and-signals), [Python](../../skills/nativane/reference/python.md#states-and-signals), [Go](../../skills/nativane/reference/go.md#states-and-signals) and [C#](../../skills/nativane/reference/csharp.md#states-and-signals).
+- The `Grid` in the reference for [Rust](../../skills/nativane/reference/rust.md#grid), [C++](../../skills/nativane/reference/cpp.md#grid), [Python](../../skills/nativane/reference/python.md#grid), [Go](../../skills/nativane/reference/go.md#grid), [TypeScript](../../skills/nativane/reference/typescript.md#grid) and [C#](../../skills/nativane/reference/csharp.md#grid).
+- States and signals, for [Rust](../../skills/nativane/reference/rust.md#states-and-signals), [C++](../../skills/nativane/reference/cpp.md#states-and-signals), [Python](../../skills/nativane/reference/python.md#states-and-signals), [Go](../../skills/nativane/reference/go.md#states-and-signals), [TypeScript](../../skills/nativane/reference/typescript.md#states-and-signals) and [C#](../../skills/nativane/reference/csharp.md#states-and-signals).

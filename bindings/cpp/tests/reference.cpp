@@ -699,25 +699,14 @@ void wrong_calls_are_returned_together()
     CHECK(status != 0 && result.errors().size() == 2);
 }
 
-// Clicks as soon as the platform shows the button.
-void click(nativane::ui ui, nativane::button button)
+/// A step that clicks as soon as the platform shows the button, and says why if it does not.
+std::function<void()> click_on(nativane::button button)
 {
-    ui.post([=] {
-        if (nva_test_perform(button.handle(), "click") != NVA_OK)
-            click(ui, button);
-    });
-}
-
-/// Quits as soon as the state has a text.
-void quit_with(nativane::ui ui, nativane::state<std::string> text, std::string& found)
-{
-    ui.post([=, &found] {
-        found = text.get();
-        if (found.empty())
-            quit_with(ui, text, found);
-        else
-            ui.quit();
-    });
+    return [=] {
+        const bool is_clicked = nva_test_perform(button.handle(), "click") == NVA_OK;
+        if (shown_by_now(is_clicked) && !is_clicked)
+            click(button);
+    };
 }
 
 void a_link_is_copied_and_pasted()
@@ -737,11 +726,18 @@ void a_link_is_copied_and_pasted()
         });
         // end: clipboard
         ui.window().child(ui.row().children({copy, paste}));
-        click(ui, copy);
-        click(ui, paste);
-        quit_with(ui, address, found);
+        // One after the other: what tries again for itself may come after the other one.
+        run_steps(ui, {
+            click_on(copy),
+            click_on(paste),
+            [=, &found] {
+                if (shown_by_now(!address.get().empty()))
+                    found = address.get();
+            },
+        });
     });
-    CHECK(status == 0 && found == "https://nativane.dev");
+    CHECK(status == 0);
+    CHECK_EQUAL(found, "https://nativane.dev");
 }
 
 void quitting_closes_every_window()
@@ -753,7 +749,16 @@ void quitting_closes_every_window()
         // end: quit
         ui.window().on_closed([&] { ++closed; }).child(quit);
         ui.window().on_closed([&] { ++closed; });
-        click(ui, quit);
+        run_steps(ui, {
+            click_on(quit),
+            // The application ends before this has waited long enough.
+            [] {
+                if (!shown_by_now(false))
+                    return;
+                std::cerr << "the button has not ended the application\n";
+                std::exit(1);
+            },
+        });
     });
     CHECK(status == 0 && closed == 2);
 }
