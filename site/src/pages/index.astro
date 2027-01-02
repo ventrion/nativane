@@ -85,7 +85,7 @@ const rules = languages
   .join('');
 const title = 'Nativane: native cross-platform UI for developers and coding agents';
 const description =
-  'A native UI toolkit for desktop apps in Rust, C++, Python and Go: GTK 4 on Linux, Win32 on Windows, AppKit on macOS. Coding agents inspect, operate and check the running app from a command line or through MCP.';
+  'A native UI toolkit for desktop apps in Rust, C++, Python, Go and C#: GTK 4 on Linux, Win32 on Windows, AppKit on macOS. Coding agents inspect, operate and check the running app.';
 const about = {
   '@context': 'https://schema.org',
   '@type': 'SoftwareApplication',
@@ -146,7 +146,7 @@ const about = {
         <div class="say">
           <h1><span>Native cross&#8209;platform UI</span> <span>for developers</span> <span>and coding agents.</span></h1>
           <p>
-            Write one app in Rust, C++, Python or Go. It opens with GTK controls on Linux, Win32 controls
+            Write one app in Rust, C++, Python, Go or C#. It opens with GTK controls on Linux, Win32 controls
             on Windows and AppKit controls on macOS. While it runs, your agent can see it, use it and check it.
           </p>
           <p class="go">
@@ -284,7 +284,7 @@ const about = {
 
       <section class="languages-part">
         <div class="beside">
-          <h2>Rust, C++, Python or Go.</h2>
+          <h2>Rust, C++, Python, Go or C#.</h2>
           <p>
             The same controls in each, in ordinary code without markup. This is a whole program, and
             below is what it opens. The label follows the count by itself.
@@ -368,7 +368,7 @@ const about = {
         </ul>
         <p class="host">
           And with <a href={kindUrl('NativeHost')}>Native Host</a>, any other widget of the system gets a
-          place in your window. An <a href="/docs/extensions/">extension</a> makes your widget one for all four
+          place in your window. An <a href="/docs/extensions/">extension</a> makes your widget one for all five
           languages, and a page of Nativane{' '}
           <a href="/docs/guides/embedding/">fits into a program you already have</a>.
         </p>
@@ -413,7 +413,7 @@ const about = {
         <table>
           <tbody>
             <tr><th scope="row">Kind</th><td>Native UI toolkit for desktop apps, written as code</td></tr>
-            <tr><th scope="row">Languages</th><td>Rust, C++20, Python 3.11 and later, Go 1.24 and later</td></tr>
+            <tr><th scope="row">Languages</th><td>Rust, C++20, Python 3.11 and later, Go 1.24 and later, C# with .NET 10 and later (experimental)</td></tr>
             <tr><th scope="row">Systems</th><td>Linux with GTK 4, Windows with Win32, macOS with AppKit. Rust also in the browser, about 300 KB for a small app</td></tr>
             <tr><th scope="row">For agents</th><td>Command line, MCP server, installable skill, pictures, list of faults</td></tr>
             <tr><th scope="row">Size</th><td>A small app in Rust is one file of 3 to 5 MB, with no browser inside</td></tr>

@@ -13,7 +13,8 @@ const making = document('extensions/canvas/skills/nativane-canvas/making.md');
 const languageOf = (body: string) =>
   codeOf(body)
     .replace(/^\| Pen \| Rust \|[\s\S]*?\n\n/m, (table) => `<div class="in-language" data-lang="rust cpp python">\n\n${table}</div>\n\n`)
-    .replace(/^## In Go\n[\s\S]*$/m, (part) => `<div class="in-language" data-lang="go">\n\n${part}\n\n</div>\n`);
+    .replace(/^## In (Go|C#)\n[\s\S]*?(?=^## |$(?![\s\S]))/gm, (part, name) =>
+      `<div class="in-language" data-lang="${name === 'Go' ? 'go' : 'csharp'}">\n\n${part}\n\n</div>\n`);
 const parts = await Promise.all(
   [
     { text: about.body.replace(/<!--[\s\S]*?-->/g, ''), from: about.file },

@@ -2,5 +2,6 @@
   { "id": "rust", "name": "Rust", "fence": "rust", "setup": "Depend on it" },
   { "id": "cpp", "name": "C++", "fence": "cpp", "setup": "Build with it" },
   { "id": "python", "name": "Python", "fence": "python", "setup": "Install it" },
-  { "id": "go", "name": "Go", "fence": "go", "setup": "Depend on it" }
+  { "id": "go", "name": "Go", "fence": "go", "setup": "Depend on it" },
+  { "id": "csharp", "name": "C#", "fence": "csharp", "setup": "Install it", "experimental": true }
 ]

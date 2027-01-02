@@ -21,7 +21,7 @@ const { html, headings } = await markdown(forLanguages(byLanguage(byPlatform(gui
 ---
 
 <Page title={`${guide.title}: a guide for native apps`}
-  description={`${/<!-- summary: (.*?) -->/.exec(guide.body)![1]} Step by step, in Rust, C++, Python and Go.`}
+  description={`${/<!-- summary: (.*?) -->/.exec(guide.body)![1]} Step by step, in Rust, C++, Python, Go and C#.`}
 >
   <h1>{guide.title}</h1>
   <Contents entries={headings.filter((h) => h.depth === 2).map((h) => ({ url: `#${h.slug}`, text: h.text }))} />

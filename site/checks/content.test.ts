@@ -41,6 +41,7 @@ test('a new kind of the spec is a finding until its page is whole', () => {
 test('a command for a package that is not published is a finding', () => {
   const rust = { language: 'rust', registry: 'crates.io', name: 'nativane', install: 'cargo add nativane', published: true };
   const go = { language: 'go', registry: 'pkg.go.dev', name: 'nativane', install: 'go get github.com/ventrion/nativane/bindings/go', published: true };
+  const csharp = { language: 'csharp', registry: 'NuGet', name: 'Nativane', install: 'dotnet add package Nativane --prerelease', published: true };
   const canvas = { ...rust, name: 'nativane-canvas', install: 'cargo add nativane-canvas', published: false };
   const text = `cargo add nativane
     cargo add nativane-canvas
@@ -48,10 +49,13 @@ test('a command for a package that is not published is a finding', () => {
     pip install nativane
     pip install pyobjc-framework-Cocoa
     go get github.com/ventrion/nativane/bindings/go@v0.2.0
+    dotnet add package Nativane --prerelease
+    dotnet add package Nativane.Canvas --prerelease
     go get github.com/ventrion/nativane/extensions/canvas/go`;
-  assert.deepEqual(unpublished(text, [rust, go, canvas]), [
+  assert.deepEqual(unpublished(text, [rust, go, csharp, canvas]), [
     'cargo add nativane-canvas',
     'pip install nativane',
+    'dotnet add package Nativane.Canvas',
     'go get github.com/ventrion/nativane/extensions/canvas/go',
   ]);
   assert.ok(isPlanned('cargo add nativane-canvas', [rust, go, canvas]));

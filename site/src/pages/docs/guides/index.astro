@@ -7,7 +7,7 @@ const readme = (await all('guides')).find((guide) => guide.file.endsWith('README
 ---
 
 <Page title="Guides: build native apps step by step"
-  description="One whole program for each task, in Rust, C++, Python and Go: a form, many records, documents, work in the background, controls of your own and 3D.">
+  description="One whole program for each task, in Rust, C++, Python, Go and C#: a form, many records, documents, work in the background, controls of your own and 3D.">
   <h1>{readme.title}</h1>
   <Markdown text={readme.body.replace(/<!--[\s\S]*?-->/g, '')} from={readme.file} />
 </Page>
