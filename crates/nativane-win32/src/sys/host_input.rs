@@ -997,6 +997,8 @@ struct State {
     /// Whether that was so as the pointer was taken, and as a window began to be moved or a
     /// menu to open, since the button went down.
     is_capture_theirs: Cell<bool>,
+    /// The window that has taken the pointer last because of what was given from here.
+    capturer: Cell<Option<HWND>>,
     is_loop_theirs: Cell<bool>,
     has_dragged_out: Cell<bool>,
     inside: Cell<Option<Inside>>,
@@ -1174,6 +1176,7 @@ impl Alone {
             return;
         }
         self.0.is_capture_theirs.set(false);
+        self.0.capturer.set(None);
         self.0.is_loop_theirs.set(false);
         let before = self.0.guard.replace(Some(Rc::new(Guard::new())));
         drop(before);
@@ -1663,10 +1666,15 @@ unsafe extern "system" fn begun(
     _: u32,
 ) {
     let state = state();
-    let is_theirs = state.is_person_last.get();
+    // Windows takes the pointer first and looks whether it moves, before it moves a window. What
+    // the person types meanwhile has not begun that.
+    let is_theirs = state.is_person_last.get() && state.capturer.get() != Some(window);
     match event {
         wm::EVENT_SYSTEM_CAPTURESTART => {
             state.is_capture_theirs.set(is_theirs);
+            if !is_theirs {
+                state.capturer.set(Some(window));
+            }
             if is_theirs || state.holding.get().is_none() || class_name(window) != DRAG_CLASS {
                 return;
             }

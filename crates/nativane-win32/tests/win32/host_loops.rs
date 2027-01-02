@@ -16,7 +16,7 @@ use nativane_win32::windows::Win32::UI::Controls::{
     LVIF_TEXT, LVITEMW, LVM_INSERTITEMW, LVS_LIST, TVIF_TEXT, TVINSERTSTRUCTW, TVM_INSERTITEMW,
 };
 use nativane_win32::windows::Win32::UI::Input::KeyboardAndMouse::{
-    DragDetect, GetCapture, ReleaseCapture, SetCapture, VK_ESCAPE, VK_SHIFT,
+    DragDetect, GetCapture, ReleaseCapture, SetCapture, VK_ESCAPE, VK_F24, VK_SHIFT,
 };
 use nativane_win32::windows::Win32::UI::WindowsAndMessaging as wm;
 use nativane_win32::windows::Win32::UI::WindowsAndMessaging::{WINDOW_STYLE, WS_TABSTOP};
@@ -115,8 +115,9 @@ fn a_control_that_moves_its_window_lets_go_of_it() {
         user::move_the_pointer_away();
         form.logger.act(move |_, told, held, _| {
             (told == begins && held.0 & 1 != 0).then(|| {
-                // The person moves the mouse meanwhile.
+                // The person moves the mouse meanwhile, and types.
                 user::move_pointer(place.right + 40, place.bottom + 30);
+                user::press(&[], VK_F24);
                 // SAFETY: takes nothing.
                 let _ = unsafe { ReleaseCapture() };
                 let at = (place.top as isize + 5) << 16 | (place.left as isize + 20);
