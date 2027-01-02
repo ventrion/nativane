@@ -1509,19 +1509,23 @@ fn keys_take_no_window_to_the_front() {
 /// when the person comes back.
 #[test]
 fn the_focus_stays_when_the_window_comes_to_the_front() {
-    // The window comes up behind it, and was never in front.
-    let other = Other::start();
-    let form = Form::new();
-    assert_ne!(front(), form.ui.handle(form.window));
-    form.ui.app.focus(form.after).unwrap();
-    form.ui.settle();
-    form.input(&press(1.0, 1.0)).unwrap();
-    assert_eq!(focus(), form.logger.window);
-    assert_ne!(front(), form.ui.handle(form.window));
-    user::bring_to_front(&form.ui, form.window);
-    assert_eq!(focus(), form.logger.window);
-    assert!(form.ui.is_focused(form.host));
-    assert!(other.heard().contains("heard"));
+    for has_focus in [false, true] {
+        // The window comes up behind it, and was never in front.
+        let other = Other::start();
+        let form = Form::new();
+        assert_ne!(front(), form.ui.handle(form.window));
+        if has_focus {
+            form.ui.app.focus(form.after).unwrap();
+            form.ui.settle();
+        }
+        form.input(&press(1.0, 1.0)).unwrap();
+        assert_eq!(focus(), form.logger.window);
+        assert_ne!(front(), form.ui.handle(form.window));
+        user::bring_to_front(&form.ui, form.window);
+        assert_eq!(focus(), form.logger.window, "{has_focus}");
+        assert!(form.ui.is_focused(form.host));
+        assert!(other.heard().contains("heard"));
+    }
 }
 
 /// Nobody waits for the answer any more. What has begun goes on to the release.

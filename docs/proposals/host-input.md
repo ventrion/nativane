@@ -126,6 +126,8 @@ What holds is in [section 7 of the architecture document](../architecture.md#7-i
 - **`covered`** is the answer as long as any popover that closes by itself is open in the window, also one that is elsewhere. Only the key Escape goes through, if the focus is in the host.
 - **On Wayland the pointer is refused** while the person points at another window of the program.
 - **A page of the browser view** gets five of the six. `drag` is refused, as the engine would drag a link or a picture out of the window with the real pointer.
+- **On Windows nothing is given as long as another thread shares the keys,** and not only to a window of that: with WebView2 in any window of the application, and while a dialog for files is open.
+- **On Windows a widget that moves its window** with the press has that ended, as a drag out of it is, and the action fails.
 - **A `GtkWindowHandle`** gets no press and no drag, and Ctrl with a letter of another script is refused.
 - **An error on the way says how much has arrived,** in the message and as `done`.
 - **The size** is more than the estimate. On Linux with ARM, built for release and stripped, the library for C has 130 kB more with the inspection and 10 kB without it, the example `counter` 99 kB and 22 kB. Without the inspection it is the part of the core, which reads places and keys. A program in a page has 12 kB more, compressed.
