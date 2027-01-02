@@ -142,6 +142,10 @@ _Avoid_: Name, key, test id
 What screen readers call a node: its `accessible_label`, or else the text of the Label whose `names` it is, or else its own `text`.
 _Avoid_: Id (which is for tests and agents), caption, buddy
 
+**Group**:
+A Column, Row or Grid with a name or a description, as screen readers hear it: what is in the container is in the group. Without both it is no group.
+_Avoid_: group box, landmark, region
+
 **Handle**:
 The opaque number that refers to a node across the API. It goes stale when the node is destroyed.
 _Avoid_: Pointer, reference

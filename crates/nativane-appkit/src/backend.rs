@@ -102,7 +102,7 @@ pub(crate) struct Node {
     pub description: String,
     /// Whether the control says that it is in a group.
     pub is_in_group: bool,
-    /// Of a Column or Row with a name, once somebody has asked.
+    /// Of a Column, a Row or a Grid with a name, once something is in it or asks.
     pub group: Option<Retained<Group>>,
     /// Of a TextInput, TextArea, Checkbox or Toggle, as the core knows it. Of a Select or a
     /// RadioGroup it is what the user has chosen as soon as that is so.
@@ -493,7 +493,7 @@ pub(crate) struct Surroundings {
     /// The same whichever pages Tabs show. What is on a page stays as it is while the view
     /// of that is hidden.
     pub is_wanted: bool,
-    is_enabled: bool,
+    pub is_enabled: bool,
 }
 
 /// What a control has to follow.
@@ -526,6 +526,8 @@ pub(crate) struct Batch {
     inserted: Vec<NodeId>,
     /// Columns and Rows that have got a name or lost it.
     named: Vec<NodeId>,
+    /// The groups that are none any more.
+    ungrouped: Vec<Retained<Group>>,
     /// Nodes that the application has given a value.
     written: Vec<NodeId>,
     /// Nodes that were taken out of something, such as a List.
@@ -1192,7 +1194,9 @@ impl Shared {
                 self.opened
                     .borrow_mut()
                     .retain(|opened| opened.node != node);
-                let entry = self.nodes.borrow_mut().remove(&node);
+                let mut entry = self.nodes.borrow_mut().remove(&node);
+                let group = entry.as_mut().and_then(|entry| entry.group.take());
+                batch.ungrouped.extend(group);
                 batch.destroyed.extend(entry.map(|entry| (node, entry)));
             }
             Op::SetFrame { node, frame } => {
@@ -1381,6 +1385,7 @@ impl Shared {
             // The others are the business of the core.
             _ => return,
         }
+        let is_group = crate::groups::is_group(entry);
         let Some(window) = &mut entry.window else {
             if matches!(
                 property,
@@ -1388,6 +1393,8 @@ impl Shared {
             ) && !has_control(entry.kind)
             {
                 batch.named.push(node);
+                let group = entry.group.take_if(|_| !is_group);
+                batch.ungrouped.extend(group);
             }
             batch.changed.insert(node);
             return;
@@ -1501,6 +1508,8 @@ impl Shared {
         named
             .into_iter()
             .for_each(|window| self.arrange_groups(window));
+        let ungrouped = batch.ungrouped.iter();
+        ungrouped.for_each(|group| sys::tell_gone(group));
         self.entitle();
         for window in batch.menus {
             self.write_menus(window);

@@ -144,7 +144,10 @@ pub(crate) struct Control {
     pub made_in_row: Option<HWND>,
     /// The scale of its font.
     pub dpi: u32,
+    /// In that window, or in what the ScrollView, the page or the row shows. `origin` is
+    /// where its group begins there, if it is in one.
     pub place: Area,
+    pub origin: (i32, i32),
     /// Where it is in the content of a ScrollView, whatever that shows of it.
     pub in_content: Area,
     /// Whether it is out of view in a ScrollView, and so only somewhere there.

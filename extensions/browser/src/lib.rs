@@ -23,6 +23,10 @@ pub use generated::*;
 mod page;
 /// The library, which is the same on every platform.
 pub mod platform;
+/// Whether the sandbox of the engine with GTK4 can be made.
+#[cfg(any(test, all(feature = "widget", target_os = "linux")))]
+#[cfg_attr(not(all(feature = "widget", target_os = "linux")), allow(dead_code))]
+mod sandbox;
 
 /// The engine of the platform.
 #[cfg(all(feature = "widget", target_os = "linux"))]

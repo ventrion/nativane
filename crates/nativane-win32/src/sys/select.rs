@@ -263,6 +263,7 @@ pub(super) unsafe extern "system" fn select_procedure(
     id: usize,
     height: usize,
 ) -> LRESULT {
+    super::class::note_look(combo, message);
     let _within = Raised::new(&IS_IN_COMBO);
     // SAFETY: the calls get what this function was called with, and what a message
     // points to is there until this returns.

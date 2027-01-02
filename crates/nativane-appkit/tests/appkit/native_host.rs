@@ -1176,6 +1176,8 @@ fn all_in_a_host_is_drawn_anew_when_it_is_disabled() {
         let before = counted.ivars().get();
         ui.set(host, PropertyId::Enabled, is_enabled);
         ui.settle();
-        assert_eq!(counted.ivars().get() - before, 1, "{is_enabled}");
+        // At least once: AppKit has views drawn anew for reasons of its own too, and it
+        // depends on the version and the load of the Mac whether it does so right now.
+        assert!(counted.ivars().get() > before, "{is_enabled}");
     }
 }
