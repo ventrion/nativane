@@ -1,4 +1,4 @@
-# Nativane.Canvas
+# Nativane.Drawing
 
 A canvas shows what a function of your application draws, in an application with [Nativane](https://nativane.dev): a chart, a rating or a diagram. It draws with GTK4 on Linux, Direct2D on Windows and Core Graphics on macOS, sharp at every scale, with the fonts and the colours of the platform. The user chooses its parts with the mouse, the keyboard or a screen reader.
 

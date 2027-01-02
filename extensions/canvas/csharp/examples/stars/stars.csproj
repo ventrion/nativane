@@ -6,6 +6,6 @@
     <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
   </PropertyGroup>
   <ItemGroup>
-    <ProjectReference Include="../../Nativane.Canvas.csproj" />
+    <ProjectReference Include="../../Nativane.Drawing.csproj" />
   </ItemGroup>
 </Project>
