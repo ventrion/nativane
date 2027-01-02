@@ -321,13 +321,23 @@ fn is_held(key: VIRTUAL_KEY) -> bool {
 /// Whether the person does something in the application with a button that they hold. They may
 /// have let go of it already, which the thread does not know yet.
 pub(crate) fn is_person_pressing() -> bool {
-    state().is_person_last.get() && (is_button_held() || is_key_or_button_waiting())
+    let state = state();
+    let is_theirs = state.is_person_last.get() || state.is_person_interrupted.get();
+    is_theirs && (is_button_held() || is_waiting(wm::QS_MOUSEBUTTON))
 }
 
-/// Whether the person has pressed or let go of something that the thread has not heard of yet.
-/// What is posted does not count. `GetInputState` tells only of what nobody has asked for.
-fn is_key_or_button_waiting() -> bool {
-    let kinds = wm::QS_KEY | wm::QS_MOUSEBUTTON;
+/// What the person has pressed is over, though the thread has not heard of it: no loop asks for
+/// that.
+pub(crate) fn forget_press_of_person() {
+    let state = state();
+    state.is_person_last.set(false);
+    state.is_person_interrupted.set(false);
+}
+
+/// Whether the person has pressed or let go of something of these kinds that the thread has not
+/// heard of yet. What is posted does not count. `GetInputState` tells only of what nobody has
+/// asked for.
+fn is_waiting(kinds: wm::QUEUE_STATUS_FLAGS) -> bool {
     // SAFETY: takes a number.
     let all = unsafe { wm::GetQueueStatus(kinds) };
     all >> 16 & kinds.0 != 0
@@ -356,8 +366,11 @@ pub(crate) fn moving_from_here() -> Option<HWND> {
 /// Whether the person has pressed something, and no program has made the message up, as one does
 /// that draws the title of its window itself.
 fn is_press_of_person(message: &wm::MSG) -> bool {
-    let is_held = match message.message {
-        wm::WM_KEYDOWN | wm::WM_SYSKEYDOWN => is_held(VIRTUAL_KEY(message.wParam.0 as u16)),
+    // After a short one the release is in the queue. One of the other kind says nothing.
+    match message.message {
+        wm::WM_KEYDOWN | wm::WM_SYSKEYDOWN => {
+            is_held(VIRTUAL_KEY(message.wParam.0 as u16)) || is_waiting(wm::QS_KEY)
+        }
         wm::WM_LBUTTONDOWN
         | wm::WM_LBUTTONDBLCLK
         | wm::WM_RBUTTONDOWN
@@ -373,13 +386,32 @@ fn is_press_of_person(message: &wm::MSG) -> bool {
         | wm::WM_NCMBUTTONDOWN
         | wm::WM_NCMBUTTONDBLCLK
         | wm::WM_NCXBUTTONDOWN
-        | wm::WM_NCXBUTTONDBLCLK => is_button_held(),
+        | wm::WM_NCXBUTTONDBLCLK => is_button_held() || is_waiting(wm::QS_MOUSEBUTTON),
         // A finger or a pen, of which Windows makes a button afterwards.
         wm::WM_POINTERDOWN | wm::WM_NCPOINTERDOWN => true,
-        _ => return false,
-    };
-    // After a short one the release is in the queue.
-    is_held || is_key_or_button_waiting()
+        _ => false,
+    }
+}
+
+/// Whether the person goes on with what they have pressed: they let go of it, or move the mouse
+/// with a button held. Only then it has the effect that it did not have at once.
+fn is_from_a_press_before(message: &wm::MSG) -> bool {
+    match message.message {
+        wm::WM_KEYUP
+        | wm::WM_SYSKEYUP
+        | wm::WM_LBUTTONUP
+        | wm::WM_RBUTTONUP
+        | wm::WM_MBUTTONUP
+        | wm::WM_XBUTTONUP
+        | wm::WM_NCLBUTTONUP
+        | wm::WM_NCRBUTTONUP
+        | wm::WM_NCMBUTTONUP
+        | wm::WM_NCXBUTTONUP
+        | wm::WM_POINTERUP
+        | wm::WM_NCPOINTERUP => true,
+        wm::WM_MOUSEMOVE | wm::WM_NCMOUSEMOVE => is_button_held() || is_waiting(wm::QS_MOUSEBUTTON),
+        _ => false,
+    }
 }
 
 /// Whether what has the focus hides what is typed.
@@ -994,6 +1026,9 @@ struct State {
     /// Whether the person has pressed something in the application since the last event from
     /// here has come.
     is_person_last: Cell<bool>,
+    /// Whether they were in the middle of that as the event came. What begins with the event is
+    /// not theirs, but what begins as they go on is.
+    is_person_interrupted: Cell<bool>,
     /// Whether that was so as the pointer was taken, and as a window began to be moved or a
     /// menu to open, since the button went down.
     is_capture_theirs: Cell<bool>,
@@ -1050,6 +1085,7 @@ impl Alone {
         state.hook.set(hook.ok());
         state.has_dragged_out.set(false);
         state.is_person_last.set(false);
+        state.is_person_interrupted.set(false);
         Some(Alone(state))
     }
 
@@ -1390,7 +1426,10 @@ fn look_at(message: &mut wm::MSG, is_removed: bool) {
         erase(message);
         return;
     }
-    state.is_person_last.set(false);
+    let was_person = state.is_person_last.replace(false) || state.is_person_interrupted.get();
+    let is_interrupted =
+        was_person && (is_anything_held() || is_waiting(wm::QS_KEY | wm::QS_MOUSEBUTTON));
+    state.is_person_interrupted.set(is_interrupted);
     if let Some((x, y)) = next.place {
         message.pt = POINT { x, y };
     }
@@ -1399,7 +1438,9 @@ fn look_at(message: &mut wm::MSG, is_removed: bool) {
 
 /// Something that is not from here: of the person, of Windows or of the application.
 fn look_at_other(state: &State, message: &mut wm::MSG) {
-    if is_press_of_person(message) {
+    let goes_on = state.is_person_interrupted.get() && is_from_a_press_before(message);
+    if goes_on || is_press_of_person(message) {
+        state.is_person_interrupted.set(false);
         state.is_person_last.set(true);
     }
     if end_drag_out(state, message, false) {

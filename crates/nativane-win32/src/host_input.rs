@@ -507,7 +507,7 @@ impl Pointer {
 
 /// Whether the release is for this window, at the moment, or still for the one that was pressed.
 fn may_release(target: &Target, pressed: HWND, window: HWND) -> bool {
-    if calls::moving().is_some() || is_menu_open() || calls::is_person_in_a_loop() {
+    if calls::moving().is_some() || is_menu_open() || is_person_at_work() {
         return false;
     }
     if let Some(taker) = taker() {
@@ -518,6 +518,13 @@ fn may_release(target: &Target, pressed: HWND, window: HWND) -> bool {
     }
     let is_waiting = !target.is_there() || sys::is_enabled_within(window);
     sys::is_own_window(window) && target.has(window) && is_waiting
+}
+
+/// Whether the person is in the middle of something that the release could end: they hold a
+/// button, and the loop of a control may take any release for theirs, or Windows has a loop for
+/// what they do.
+fn is_person_at_work() -> bool {
+    calls::is_person_pressing() || calls::is_person_in_a_loop()
 }
 
 /// Windows has the keys and the pointer then, and its loop ends as the user chooses something.
@@ -548,8 +555,8 @@ impl Drop for Pointer {
             button: None,
             ..self.held
         };
-        if calls::is_person_in_a_loop() {
-            // That would take it for theirs, and nobody is left to wait for the end of it.
+        if is_person_at_work() {
+            // That may take it for theirs, and nobody is left to wait for the end of it.
         } else if let Some(window) = calls::moving() {
             // Nobody else gets the next one, as the loop ends with this.
             calls::post_plain(window, escape(), Held::default());
@@ -794,16 +801,20 @@ impl Giving<'_> {
         true
     }
 
-    /// Waits while the person is in a loop that would take the release for theirs, and do with it
-    /// what they have not wanted: a window or something that is dragged would be let go of.
+    /// Waits while the person does something that a loop would end with the release, as it takes
+    /// that for theirs: a window or something that is dragged would be let go of.
     async fn let_person_finish(&self) {
-        if calls::is_person_pressing() {
-            // Shows whether the loop is one that takes only some messages, whosever they are.
-            self.round().await;
-        }
-        let input = &self.target.shared.host_input;
-        let is_loop_theirs = || input.is_loop_choosy.get() && calls::is_person_pressing();
-        while calls::is_person_in_a_loop() || is_loop_theirs() {
+        let (mut since, mut looks) = (Instant::now(), 0);
+        while is_person_at_work() {
+            if calls::is_button_held() || calls::is_person_in_a_loop() {
+                (since, looks) = (Instant::now(), 0);
+            } else if looks > 3 && since.elapsed() > PATIENCE {
+                // They have let go, and the loop has looked for messages several times since
+                // without taking that: it is one for those of another window or kind, which
+                // nothing of the person ends.
+                calls::forget_press_of_person();
+            }
+            looks += 1;
             pause().await;
         }
     }
@@ -825,7 +836,12 @@ impl Giving<'_> {
         // Who has the pointer may be another one by the time that the release comes.
         for _ in 0..3 {
             let (Some(pressed), Some((event, window))) = (pressed, pointer.receiver()) else {
-                is_lost = false;
+                is_lost = pressed.is_some() && is_person_at_work();
+                if is_lost {
+                    // They have begun something this very moment.
+                    self.let_person_finish().await;
+                    continue;
+                }
                 break;
             };
             let there = self.target.clone();
@@ -839,7 +855,7 @@ impl Giving<'_> {
             is_lost = arrived != Some(true);
             if arrived.is_none() && pointer.receiver().is_some() {
                 // Whenever a loop takes it, so that it does not stay pressed for ever.
-                let is_allowed = || calls::moving().is_none() && !calls::is_person_in_a_loop();
+                let is_allowed = || calls::moving().is_none() && !is_person_at_work();
                 self.alone
                     .post_late(window, event, pointer.held, is_allowed);
             }

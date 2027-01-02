@@ -65,7 +65,7 @@ fn focus() -> HWND {
 }
 
 /// Puts a window of the application into another one, in front of what is there.
-fn put_into(window: HWND, around: HWND, (x, y): (i32, i32)) {
+pub fn put_into(window: HWND, around: HWND, (x, y): (i32, i32)) {
     // SAFETY: takes handles and numbers.
     unsafe {
         wm::SetParent(window, Some(around)).unwrap();

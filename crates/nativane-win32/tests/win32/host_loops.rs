@@ -23,7 +23,8 @@ use nativane_win32::windows::Win32::UI::WindowsAndMessaging::{WINDOW_STYLE, WS_T
 use nativane_win32::windows::core::{PWSTR, w};
 
 use crate::common::host_input::*;
-use crate::support::{outer, send, thread};
+use crate::host_person::handle_for;
+use crate::support::{outer, post, send, thread};
 use crate::user;
 
 /// Somebody who finds the application hanging after a while: clicks and presses Escape, until
@@ -102,10 +103,12 @@ fn a_control_that_moves_its_window_lets_go_of_it() {
     let (place, before) = (outer(root), keyboard());
     let click = press(10.0, 10.0);
     let way = drag(&[(10.0, 10.0), (50.0, 10.0), (90.0, 10.0)]);
-    // By the title, by a corner, and once the pointer has gone some way.
+    // By the title, also with a message that the control posts to itself first, by a corner,
+    // and once the pointer has gone some way.
     let (title, size) = ((wm::WM_NCLBUTTONDOWN, 2), (wm::WM_SYSCOMMAND, 0xf008));
     for (name, input, begins, (message, what), given) in [
         ("title", &click, wm::WM_LBUTTONDOWN, title, "1 of 1 click"),
+        ("posted", &click, wm::WM_LBUTTONDOWN, title, "1 of 1 click"),
         ("size", &click, wm::WM_LBUTTONDOWN, size, "1 of 1 click"),
         ("dragged", &way, wm::WM_LBUTTONDOWN, title, "1 of 3 places"),
         ("later", &way, wm::WM_MOUSEMOVE, title, "2 of 3 places"),
@@ -113,7 +116,11 @@ fn a_control_that_moves_its_window_lets_go_of_it() {
         form.ui.settle();
         form.logger.take();
         user::move_the_pointer_away();
-        form.logger.act(move |_, told, held, _| {
+        form.logger.act(move |control, told, held, at| {
+            if name == "posted" && told == message {
+                // The person has typed meanwhile, and the key is still in the queue.
+                return Some(send(root, message, held.0, at.0));
+            }
             (told == begins && held.0 & 1 != 0).then(|| {
                 // The person moves the mouse meanwhile, and types.
                 user::move_pointer(place.right + 40, place.bottom + 30);
@@ -121,7 +128,10 @@ fn a_control_that_moves_its_window_lets_go_of_it() {
                 // SAFETY: takes nothing.
                 let _ = unsafe { ReleaseCapture() };
                 let at = (place.top as isize + 5) << 16 | (place.left as isize + 20);
-                send(root, message, what, at);
+                match name {
+                    "posted" => post(control, message, what, at),
+                    _ => drop(send(root, message, what, at)),
+                }
                 0
             })
         });
@@ -246,6 +256,68 @@ fn a_loop_that_takes_only_some_messages_gets_all_of_them() {
         form.logger.act(|_, _, _, _| None);
         assert_eq!(unaided(&form, name, &press(30.0, 12.0)), Ok(()));
     }
+}
+
+/// The person has clicked in the application, and the loop of the control leaves in the queue
+/// what they have done since: a key, or the release of the button. They hold nothing, so the
+/// control gets its release all the same.
+#[test]
+fn what_the_person_has_let_go_of_holds_nothing_up() {
+    let form = Form::new();
+    let _up = user::ButtonUp;
+    let place = outer(form.logger.window);
+    let root = form.ui.handle(form.window);
+    let theirs = Logger::popup(root, (place.left, place.bottom + 200), (80, 40));
+    let window = theirs.window;
+    // It leaves the pointer and the focus alone.
+    theirs.act(|_, message, _, _| {
+        let presses = [wm::WM_LBUTTONDOWN, wm::WM_RBUTTONDOWN, wm::WM_RBUTTONUP];
+        presses.contains(&message).then_some(0)
+    });
+    // SAFETY: takes a handle.
+    let _ = unsafe { wm::ShowWindow(window, wm::SW_SHOWNA) };
+    user::bring_to_front(&form.ui, form.window);
+    for what in ["key", "button"] {
+        form.logger.act(|_, _, _, _| None);
+        // Gives it the focus.
+        assert_eq!(form.input(&press(20.0, 10.0)), Ok(()), "{what}");
+        form.logger.take();
+        theirs.take();
+        let log = Rc::clone(&theirs.log);
+        form.logger.act(move |control, message, _, _| {
+            (message == wm::WM_LBUTTONDOWN).then(|| {
+                let has = |start: &str| log.borrow().iter().any(|line| line.starts_with(start));
+                let (only, first, last) = if what == "key" {
+                    user::right_click_at(user::middle(window));
+                    handle_for(window, || has("right up"));
+                    user::press(&[], VK_F24);
+                    (None, wm::WM_MOUSEFIRST, wm::WM_MOUSELAST)
+                } else {
+                    user::press_at(user::middle(window));
+                    handle_for(window, || has("left down"));
+                    user::press_button(false);
+                    user::wait_until("the release arrives", user::is_a_button_waiting);
+                    (Some(control), 0, 0)
+                };
+                let mut next = wm::MSG::default();
+                while next.message != wm::WM_LBUTTONUP {
+                    // SAFETY: the message is there for the call to write into, and then until
+                    // the second one returns.
+                    unsafe {
+                        let _ = wm::GetMessageW(&mut next, only, first, last);
+                        wm::DispatchMessageW(&next);
+                    }
+                }
+                0
+            })
+        });
+        assert_eq!(unaided(&form, what, &press(10.0, 10.0)), Ok(()), "{what}");
+        let log = form.logger.take();
+        assert_eq!(count(&log, "left up"), 1, "{what}: {log:?}");
+        form.ui.settle();
+    }
+    // SAFETY: takes a handle.
+    unsafe { wm::DestroyWindow(window) }.unwrap();
 }
 
 /// What the actions make is posted, and a loop may ask for real input alone. Nothing ends that
