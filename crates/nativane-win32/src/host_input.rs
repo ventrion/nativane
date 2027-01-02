@@ -103,6 +103,10 @@ impl Shared {
             return;
         }
         let Some(mut running) = input.running.take() else {
+            if !input.is_busy.get() {
+                // A panic has ended it.
+                calls::stop_timer(self.hub);
+            }
             return;
         };
         let ready = Ready(input);
@@ -275,11 +279,6 @@ impl Target {
         if let Some(popup) = calls::popup_over(self.root, on_screen) {
             return Err(behind(popup));
         }
-        let (Found::Window(found, _) | Found::Foreign(found) | Found::Disabled(found)) =
-            calls::window_at(self.root, on_screen)
-        else {
-            return Err(self.nothing_at(spot));
-        };
         match calls::window_at(self.root, on_screen) {
             Found::Window(window, part) if self.has(window) => Ok((window, part)),
             Found::Foreign(window) if self.has(window) => {
@@ -287,11 +286,14 @@ impl Target {
                               from here";
                 Err(ActionError::NotPossible(reason.into()))
             }
-            // One around the widget is no more on top than one that is disabled in it.
-            _ if self.has(found) || sys::contains(found, self.content) => {
-                Err(self.nothing_at(spot))
+            Found::Nothing => Err(self.nothing_at(spot)),
+            Found::Window(window, _) | Found::Foreign(window) | Found::Disabled(window) => {
+                // One around the widget is no more on top than one that is disabled in it.
+                match self.has(window) || sys::contains(window, self.content) {
+                    true => Err(self.nothing_at(spot)),
+                    false => Err(behind(window)),
+                }
             }
-            _ => Err(behind(found)),
         }
     }
 
