@@ -6,6 +6,6 @@
     <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
   </PropertyGroup>
   <ItemGroup>
-    <ProjectReference Include="../../Nativane.Browser.csproj" />
+    <ProjectReference Include="../../Nativane.Browsing.csproj" />
   </ItemGroup>
 </Project>

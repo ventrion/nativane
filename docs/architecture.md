@@ -815,7 +815,7 @@ The headless backend has no widgets, and embeds nothing.
 
 ## 7. Inspection
 
-Inspection is part of the core, not an add-on. The protocol is JSON-RPC 2.0, one message per line, without batches and notifications: every request has an `id` and gets one response. A request has the members `jsonrpc`, `id`, `method` and `params` and no others, and `params` may be left out if the method needs none. An `id` is a string or a whole number of up to 64 bits, written without fraction or exponent; with any other the request is refused with -32600 and `id` null. A number that no 64-bit float holds, such as `1e999`, is meant to make the whole message unreadable: -32700 and `id` null. The JSON Schema of all messages is [inspection.schema.json](inspection.schema.json); it is generated from `nativane_inspect::protocol`, and a test keeps it up to date.
+Inspection is part of the core, not an add-on. Through it an agent looks at a running application and operates it, and with GTK4, Win32 and AppKit it also tries a widget in a NativeHost with the pointer and keys. The protocol is JSON-RPC 2.0, one message per line, without batches and notifications: every request has an `id` and gets one response. A request has the members `jsonrpc`, `id`, `method` and `params` and no others, and `params` may be left out if the method needs none. An `id` is a string or a whole number of up to 64 bits, written without fraction or exponent; with any other the request is refused with -32600 and `id` null. A number that no 64-bit float holds, such as `1e999`, is meant to make the whole message unreadable: -32700 and `id` null. The JSON Schema of all messages is [inspection.schema.json](inspection.schema.json); it is generated from `nativane_inspect::protocol`, and a test keeps it up to date.
 
 | Method | Result |
 |---|---|
@@ -883,6 +883,7 @@ Every action but `scroll_to` on a node in a window behind a Dialog or a Message 
   - After an agent has used the window, move the mouse before you click. GTK gives a click to what it saw under the pointer last, which is where the agent was, and the first movement puts that right.
   - Selecting a text in the widget replaces the primary selection, which the middle button pastes, as it does for a user.
   - On X11, a widget that opens a popover has GTK take the real pointer until it is closed.
+  - The mouse may move meanwhile: a `press` and the `wheel` still go to the place that was asked for, but a `hover` ends.
   - On X11, `hover` ends with the next layout if the real pointer is over the window, as GTK then asks where it is. Keep it outside of the window for pictures.
 - **On Windows** the input is messages for the thread of the window.
   - A window behind another program stays there. Keys go to what has the focus once the person comes back. If another window of the application is in front, they are refused, as the person may be typing there. While Windows is bringing one to the front, they wait for a second at most, until it is known which one it is.

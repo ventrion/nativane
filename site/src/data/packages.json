@@ -9,10 +9,10 @@
   { "language": "python", "registry": "PyPI", "name": "nativane-canvas", "install": "pip install nativane-canvas", "published": true },
   { "language": "go", "registry": "pkg.go.dev", "name": "nativane-canvas", "install": "go get github.com/ventrion/nativane/extensions/canvas/go", "published": true },
   { "language": "typescript", "registry": "npm", "name": "@nativane/canvas", "install": "npm install @nativane/canvas", "published": false },
-  { "language": "csharp", "registry": "NuGet", "name": "Nativane.Canvas", "install": "dotnet add package Nativane.Canvas --prerelease", "published": false },
+  { "language": "csharp", "registry": "NuGet", "name": "Nativane.Drawing", "install": "dotnet add package Nativane.Drawing --prerelease", "published": false },
   { "language": "rust", "registry": "crates.io", "name": "nativane-browser", "install": null, "published": false },
   { "language": "python", "registry": "PyPI", "name": "nativane-browser", "install": null, "published": false },
   { "language": "go", "registry": "pkg.go.dev", "name": "nativane-browser", "install": null, "published": false },
   { "language": "typescript", "registry": "npm", "name": "@nativane/browser", "install": null, "published": false },
-  { "language": "csharp", "registry": "NuGet", "name": "Nativane.Browser", "install": null, "published": false }
+  { "language": "csharp", "registry": "NuGet", "name": "Nativane.Browsing", "install": null, "published": false }
 ]

@@ -3,7 +3,7 @@
   <PropertyGroup>
     <!-- The version is that of Cargo.toml, which scripts/release/extension.sh gives. -->
     <Authors>Nativane</Authors>
-    <Description>A drawing by the application, for Nativane: charts, ratings and diagrams</Description>
+    <Description>A canvas for Nativane, a drawing by the application: charts, ratings and diagrams</Description>
     <PackageLicenseExpression>Apache-2.0</PackageLicenseExpression>
     <PackageTags>gui;canvas;chart;drawing;native</PackageTags>
     <PackageProjectUrl>https://nativane.dev/docs/canvas/</PackageProjectUrl>

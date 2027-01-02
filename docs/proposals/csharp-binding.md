@@ -8,11 +8,11 @@ On 2027-01-02. What holds is in section 10 and 11 of the [architecture](../archi
 
 **All ten parts are written.** All of it ran on Linux, without a screen and with GTK4. Parts 1 to 7, which are the binding, its tests, the suite, the examples and Windows Forms and WPF, also passed in the part `csharp` of `check.yml` on Windows Server 2025 and macOS 15 and 26.
 
-**On nuget.org** the organization `Nativane` has the package `Nativane` in version `0.0.1-alpha`. It is empty and keeps the name. Trusted publishing is set up.
+**On nuget.org** the organization `Nativane` has the packages `Nativane`, `Nativane.Drawing` and `Nativane.Browsing` in version `0.0.1-alpha`. They are empty and keep the names. Trusted publishing is set up.
 
 **Open, for the owner** ([how](../releasing.md#c)):
 
-- The prefix `Nativane.` is not reserved yet. Until then somebody else can take `Nativane.Canvas`.
+- The prefix `Nativane.` is not reserved yet. Until then somebody else can take a name with it that we do not have yet.
 - The first release: the variable `PUBLISH_NUGET`. Step 5 there names what changes after it.
 
 **Open, of the [conditions](#what-it-costs) for "no longer experimental":**
@@ -56,7 +56,7 @@ new App("org.example.Counter").Run(ui =>
 1. **.NET 10 is the oldest version that we support.** It has support until [14 November 2028](https://dotnet.microsoft.com/platform/support/policy), and .NET 8 and 9 have had none since November 2026. Programs for .NET 11 can use the same package.
 2. **A state is read and written as `count.Value`,** because a binding has to feel natural to those who write the language. The other languages have `get`, `set` and `update`. `Set` stays beside it, for `OnChange(name.Set)`.
 3. **One package, `Nativane`, has the library for all platforms,** about 9 MB.
-4. **The name on NuGet.** The organisation `Nativane` exists there. The name of a package belongs to us only with its first upload, and the prefix `Nativane.`, for extensions such as `Nativane.Canvas`, has to be [asked for](https://learn.microsoft.com/en-us/nuget/nuget-org/id-prefix-reservation). Both are steps of the owner, before the first release with C#.
+4. **The name on NuGet.** The organisation `Nativane` exists there. The name of a package belongs to us only with its first upload, and the prefix `Nativane.`, for extensions such as `Nativane.Drawing`, has to be [asked for](https://learn.microsoft.com/en-us/nuget/nuget-org/id-prefix-reservation). Both are steps of the owner, before the first release with C#.
 
 ## What was tried
 
