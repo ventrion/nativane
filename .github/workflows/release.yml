@@ -156,7 +156,8 @@ jobs:
       # Ubuntu 24.04 lets a program make the namespaces for the sandbox of WebKitGTK only if
       # an AppArmor profile says so. These programs have one, as an application with the
       # browser view has to (extensions/browser/README.md).
-      - if: startsWith(matrix.os, 'ubuntu-24.04')
+      - &profile
+        if: startsWith(matrix.os, 'ubuntu-24.04')
         run: |
           printf '%s\n' 'abi <abi/4.0>,' \
               'profile nativane-try /{home,tmp}/** flags=(unconfined) {' '  userns,' '}' |
@@ -231,9 +232,12 @@ jobs:
         with:
           persist-credentials: false
       - run: rustup toolchain install "$RUST" --profile minimal && rustup default "$RUST"
-      - uses: actions/setup-dotnet@26b0ec14cb23fa6904739307f278c14f94c95bf1 # v5.4.0
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
         with:
           dotnet-version: "10.0.x"
+      # The images have a newer SDK, which would be taken otherwise. Above the checkout, so that
+      # it counts for the extension beside it too.
+      - run: dotnet new globaljson --sdk-version 10.0.100 --roll-forward latestFeature --output ..
       - run: pipx install uv==0.12.9
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
@@ -289,10 +293,15 @@ jobs:
       - if: runner.os == 'Linux'
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends libgtk-4-dev xvfb dbus clang zlib1g-dev
-      - uses: actions/setup-dotnet@26b0ec14cb23fa6904739307f278c14f94c95bf1 # v5.4.0
+          sudo apt-get install -y --no-install-recommends libgtk-4-dev libwebkitgtk-6.0-dev \
+              xvfb dbus clang zlib1g-dev
+      # For the browser view, as in `try`.
+      - *profile
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
         with:
           dotnet-version: "10.0.x"
+      # As above.
+      - run: dotnet new globaljson --sdk-version 10.0.100 --roll-forward latestFeature --output ..
       - run: pipx install uv==0.12.9
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
@@ -399,7 +408,7 @@ jobs:
         with:
           name: nuget
           path: all
-      - uses: actions/setup-dotnet@26b0ec14cb23fa6904739307f278c14f94c95bf1 # v5.4.0
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
         with:
           dotnet-version: "10.0.x"
       # That of Nativane first, which the others need.

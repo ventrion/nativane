@@ -1,12 +1,12 @@
 <Project Sdk="Microsoft.NET.Sdk">
-  <!-- The package for C#. Generated.g.cs is made from extension.toml, and Pen.cs is written by hand. -->
+  <!-- The package for C#. Generated.g.cs is made from extension.toml, and Missing.cs is written by hand. -->
   <PropertyGroup>
     <!-- The version is that of Cargo.toml, which scripts/release/extension.sh gives. -->
     <Authors>Nativane</Authors>
     <Description>A browser view: pages of the web, or HTML of the application, in an extension of Nativane</Description>
     <PackageLicenseExpression>Apache-2.0</PackageLicenseExpression>
     <PackageTags>gui;browser;webview;native</PackageTags>
-    <PackageProjectUrl>https://nativane.dev/</PackageProjectUrl>
+    <PackageProjectUrl>https://nativane.dev/docs/browser/</PackageProjectUrl>
     <RepositoryUrl>https://github.com/ventrion/nativane</RepositoryUrl>
     <RepositoryType>git</RepositoryType>
   </PropertyGroup>
@@ -19,6 +19,8 @@
     <GenerateDocumentationFile>true</GenerateDocumentationFile>
   </PropertyGroup>
   <ItemGroup>
+    <!-- The example is a program of its own. -->
+    <Compile Remove="examples/**" />
     <!-- The Nativane of the checkout. The package needs that from NuGet, in the versions that
          scripts/release/extension.sh names: those with the minor version that it was built with. -->
     <ProjectReference Include="../../../bindings/csharp/src/Nativane/Nativane.csproj" Condition="'$(NativaneVersions)' == ''" />

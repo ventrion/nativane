@@ -848,6 +848,7 @@ internal static class ExtensionTests
             // Before 1.0 nothing is promised, so a newer library does not serve either.
             new Unserved(ui, Fault.Newer).Width(1);
             new Unserved(ui, Fault.Missing).Width(1);
+            new Unserved(ui, Fault.Advised).Width(1);
             Check.Equal(0, Testing.Count);
         });
         Check.Lines(
@@ -861,7 +862,8 @@ internal static class ExtensionTests
             "Unserved.new: the library nativane_nowhere cannot be loaded: there is none "
                 + "beside the program, which runs on " + RuntimeInformation.RuntimeIdentifier,
             errors[2]);
-        Check.Equal(3, errors.Length);
+        Check.Equal(errors[2] + ". Install it.", errors[3]);
+        Check.Equal(4, errors.Length);
     }
 
     public static void APackageForAnotherNativaneIsAnExceptionOfNew()

@@ -34,6 +34,12 @@ public sealed unsafe class ExtensionLibrary
         this.lastError = lastError;
     }
 
+    /// <summary>What to install if the system lacks a library that this one needs, by a part of the
+    /// name of that library, as the loader of the system says it. Written by hand in the package of
+    /// an extension, in <c>static Native()</c>.</summary>
+    public IReadOnlyDictionary<string, string> Missing { get; set; } =
+        new Dictionary<string, string>();
+
     internal string LastError => Marshal.PtrToStringUTF8((nint)lastError()) ?? "";
 
     // Why a package with this frame cannot be used, or null.
@@ -53,7 +59,18 @@ public sealed unsafe class ExtensionLibrary
             : $"the library has the version {Text(found)}, and this needs {Text(needs)}";
     }
 
-    internal string Unloaded(Exception e) => Loading.OfExtension(e, name);
+    internal string Unloaded(Exception e)
+    {
+        var said = Loading.OfExtension(e, name);
+        foreach (var (file, advice) in Missing)
+        {
+            if (said.Contains(file, StringComparison.Ordinal))
+            {
+                return $"{said}. {advice}";
+            }
+        }
+        return said;
+    }
 
     private static string Text(uint version) => $"{version >> 16}.{version & 0xFFFF}";
 }

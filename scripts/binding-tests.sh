@@ -347,6 +347,9 @@ test_csharp() {
     if [[ $backend != headless ]]; then
         part csharp_canvas
     fi
+    if [[ $backend == appkit ]] || { [[ $backend == gtk ]] && pkg-config --exists webkitgtk-6.0; }; then
+        part csharp_browser
+    fi
     end_of_parts
 }
 
@@ -449,10 +452,10 @@ csharp_suite() {
     suite "$conformance/conformance"
 }
 
-# The descriptions that are only compiled, and the browser view, which has no program in C#.
+# The descriptions that are only compiled, and the browser view, whose engine is not everywhere.
 csharp_shapes() {
     local project
-    for project in bindings/extension-shapes/*/csharp extensions/browser/csharp; do
+    for project in bindings/extension-shapes/*/csharp extensions/browser/csharp/examples/browser; do
         csharp_build "$project"
     done
 }
@@ -473,6 +476,13 @@ csharp_canvas() {
     build_canvas
     csharp_library "$place" "$canvas"
     canvas_programs "$place/chart$suffix" "$place/stars$suffix"
+}
+
+csharp_browser() {
+    csharp_build -o "$extensions/browser" extensions/browser/csharp/examples/browser
+    build_browser
+    csharp_library "$extensions/browser" "$browser"
+    browser_program "$extensions/browser/browser"
 }
 
 # The files in C of the guides that draw, as libraries beside the programs.

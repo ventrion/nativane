@@ -192,7 +192,7 @@ case ${1:-} in
         ls -l "$dist"
         ;;
     nuget)
-        need_all_runtimes "$dist"
+        need_runtimes "$dist" "${runtimes[@]}"
         ! with_csharp "the package for C#" || nuget
         ;;
     archive)

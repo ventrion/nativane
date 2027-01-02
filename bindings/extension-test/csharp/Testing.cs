@@ -1,6 +1,7 @@
 // What the library has for the tests alone (nativane_extension_test_test.h), and what an author
 // writes by hand, as an extension of others would have it.
 using System;
+using System.Collections.Generic;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using Nativane.Extensions;
@@ -87,6 +88,9 @@ public enum Fault
 
     /// <summary>There is no library.</summary>
     Missing,
+
+    /// <summary>There is none, and the package says what to install.</summary>
+    Advised,
 }
 
 /// <summary>A kind whose library does not serve.</summary>
@@ -108,7 +112,16 @@ public sealed unsafe class Unserved(
                 &Native.nativane_extension_test_version, &Native.nativane_extension_test_last_error),
             _ => new(
                 "nativane_nowhere", 1, &Testing.nativane_nowhere_version,
-                &Native.nativane_extension_test_last_error),
+                &Native.nativane_extension_test_last_error)
+            {
+                Missing = fault == Fault.Advised
+                    ? new Dictionary<string, string>
+                    {
+                        ["somewhat"] = "Not this.",
+                        ["nativane_nowhere"] = "Install it.",
+                    }
+                    : [],
+            },
         },
         "Unserved", &Native.nativane_extension_test_stepper_new,
         &Native.nativane_extension_test_stepper_widget, &Native.nativane_extension_test_stepper_free);

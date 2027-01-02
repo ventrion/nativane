@@ -11,7 +11,7 @@ runtime=linux-x64
 [[ $(uname -m) != aarch64 ]] || runtime=linux-arm64
 [[ ! $is_macos ]] || runtime=osx
 [[ ! $is_windows ]] || runtime=win-x64
-# All that Nativane has a library for.
+# All that Nativane has a library for. An extension may leave some out.
 runtimes=(linux-x64 linux-arm64 osx win-x64)
 
 # shellcheck source=scripts/csharp.sh
@@ -32,12 +32,27 @@ runtimes_in() {
     done
 }
 
-# need_all_runtimes <directory>: fails if one is not there.
-need_all_runtimes() {
-    local found
-    found=$(runtimes_in "$1" | tr '\n' ' ')
-    [[ "$found" == "${runtimes[*]} " ]] || {
-        echo "$1/runtimes has the library for \"$found\", and not for all of: ${runtimes[*]}" >&2
+# runtimes_of <system>...: those of linux, macos and windows, as Cargo.toml of an extension names
+# them, each in a line.
+runtimes_of() {
+    local one
+    for one in "$@"; do
+        case $one in
+            linux) printf '%s\n' linux-x64 linux-arm64 ;;
+            macos) echo osx ;;
+            windows) echo win-x64 ;;
+        esac
+    done
+}
+
+# need_runtimes <directory> <runtime>...: fails if the library is not there for just these.
+need_runtimes() {
+    local found wanted directory=$1
+    shift
+    found=$(runtimes_in "$directory" | sort | tr '\n' ' ')
+    wanted=$(printf '%s\n' "$@" | sort | tr '\n' ' ')
+    [[ "$found" == "$wanted" ]] || {
+        echo "$directory/runtimes has the library for \"$found\", and not for \"$wanted\"" >&2
         exit 1
     }
 }

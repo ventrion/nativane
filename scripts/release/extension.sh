@@ -53,11 +53,12 @@ nativane_version=$(cd "$root" && cargo --quiet --locked xtask version | tr -d '\
 described=$(python "$root/scripts/release/extension.py" describe "$directory" "$nativane_version" | tr -d '\r')
 eval "$described"
 
-# An extension that a system does not have yet has no packages there.
+# An extension that a system does not have yet has no packages there. That for C# can be made
+# there all the same, of the libraries of other systems.
 here=linux
 [[ ! $is_macos ]] || here=macos
 [[ ! $is_windows ]] || here=windows
-if [[ " $platforms " != *" $here "* ]]; then
+if [[ $action != nuget && " $platforms " != *" $here "* ]]; then
     echo "$name has no packages for $here: its Cargo.toml names $platforms"
     exit 0
 fi
@@ -442,8 +443,12 @@ case $action in
             exit 0
         }
         mkdir -p "$work"
-        # One of Nativane is for all platforms, and others may leave some out.
-        [[ $directory != "$root"/extensions/* ]] || need_all_runtimes "$packages"
+        # One of Nativane is for all the systems that it names. That of others is made of what
+        # they have put there.
+        if [[ $directory == "$root"/extensions/* ]]; then
+            # shellcheck disable=SC2046,SC2086 # Each is a word.
+            need_runtimes "$packages" $(runtimes_of $platforms)
+        fi
         ! with_csharp "the package for C#" || build_csharp
         ;;
     test | test-nuget) test_packages ;;

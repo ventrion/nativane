@@ -95,6 +95,7 @@ const NAMES: &[&str] = &[
     "Length",
     "LibraryImport",
     "ListRows",
+    "Loading",
     "ManualResetEventSlim",
     "Marshal",
     "Math",
