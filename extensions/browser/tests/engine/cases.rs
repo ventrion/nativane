@@ -1,5 +1,7 @@
 use std::cell::RefCell;
 use std::fmt;
+use std::io::Write;
+use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::time::{Duration, Instant};
 
@@ -18,47 +20,88 @@ mod macos;
 macro_rules! tests {
     ($($name:ident),* $(,)?) => {
         pub fn run() {
-            let words: Vec<String> = std::env::args().skip(1).filter(|a| !a.starts_with('-')).collect();
             #[cfg_attr(not(target_os = "macos"), allow(unused_mut))]
-            let mut all: Vec<(&str, fn())> = vec![$((stringify!($name), $name)),*];
+            let mut all: Vec<Case> = vec![$((stringify!($name), $name)),*];
             #[cfg(target_os = "macos")]
             all.extend(macos::CASES);
-            // Each has a program of its own on macOS: where the screen is locked, it stops the
-            // one that opens its 61st window, with WebKit alone too.
-            const ONE: &str = "NATIVANE_BROWSER_CASE";
-            let one = std::env::var(ONE).ok();
-            if let Some(one) = one {
-                desk::start();
-                return all.iter().filter(|(name, _)| *name == one).for_each(|(_, test)| test());
-            }
-            let run = |name: &str, test: fn()| match cfg!(target_os = "macos") {
-                true => {
-                    let program = std::env::current_exe().unwrap();
-                    let status = std::process::Command::new(program).env(ONE, name).status();
-                    status.unwrap().success()
-                }
-                false => std::panic::catch_unwind(test).is_ok(),
-            };
-            desk::start();
-            let (mut passed, mut failed) = (0, Vec::new());
-            for (name, test) in &all {
-                if words.is_empty() || words.iter().any(|word| name.contains(&**word)) {
-                    println!("test {name} ...");
-                    match run(name, *test) {
-                        true => passed += 1,
-                        false => failed.push(name),
-                    }
-                    let result = if failed.last() == Some(&name) { "FAILED" } else { "ok" };
-                    println!("test {name} ... {result}");
-                }
-            }
-            let ignored = all.len() - passed - failed.len();
-            let result = if failed.is_empty() { "ok" } else { "FAILED" };
-            println!("\nfailed: {failed:?}\n");
-            println!("test result: {result}. {passed} passed; {} failed; {ignored} ignored", failed.len());
-            std::process::exit(if failed.is_empty() { 0 } else { 101 });
+            run_all(&all);
         }
     };
+}
+
+type Case = (&'static str, fn());
+
+/// The test that this program runs alone, and the file for what it says when it fails.
+const ONE: &str = "NATIVANE_BROWSER_CASE";
+const REASON: &str = "NATIVANE_BROWSER_REASON";
+
+/// Has every panic written to a file too, so that the end can name it.
+fn note_panics(file: PathBuf) {
+    let before = std::panic::take_hook();
+    std::panic::set_hook(Box::new(move |info| {
+        let file = std::fs::OpenOptions::new().append(true).open(&file);
+        let _ = file.and_then(|mut file| writeln!(file, "{info}"));
+        before(info);
+    }));
+}
+
+/// Runs one test, and says why it has failed.
+fn run_one((name, test): Case, reason: &Path) -> Result<(), String> {
+    std::fs::write(reason, "").unwrap();
+    // Each has a program of its own on macOS: where the screen is locked, it stops the one that
+    // opens its 61st window, with WebKit alone too.
+    let end = if cfg!(target_os = "macos") {
+        let mut program = std::process::Command::new(std::env::current_exe().unwrap());
+        let status = program.env(ONE, name).env(REASON, reason).status().unwrap();
+        (!status.success()).then(|| status.to_string())
+    } else {
+        let end = std::panic::catch_unwind(test);
+        end.err().map(|_| "a panic".into())
+    };
+    let Some(end) = end else { return Ok(()) };
+    let said = std::fs::read_to_string(reason).unwrap();
+    let said = said.split_whitespace().collect::<Vec<_>>().join(" ");
+    Err(if said.is_empty() { end } else { said })
+}
+
+fn run_all(all: &[Case]) {
+    if let Ok(one) = std::env::var(ONE) {
+        note_panics(std::env::var_os(REASON).unwrap().into());
+        desk::start();
+        let all = all.iter().filter(|(name, _)| *name == one);
+        return all.for_each(|(_, test)| test());
+    }
+    let words: Vec<String> = std::env::args()
+        .skip(1)
+        .filter(|a| !a.starts_with('-'))
+        .collect();
+    let reason = tempfile::NamedTempFile::new().unwrap();
+    if !cfg!(target_os = "macos") {
+        note_panics(reason.path().into());
+    }
+    desk::start();
+    let result = |is_ok| if is_ok { "ok" } else { "FAILED" };
+    let (mut passed, mut failed) = (0, Vec::new());
+    for case in all {
+        let name = case.0;
+        if words.is_empty() || words.iter().any(|word| name.contains(&**word)) {
+            println!("test {name} ...");
+            let end = run_one(*case, reason.path());
+            println!("test {name} ... {}", result(end.is_ok()));
+            match end {
+                Ok(()) => passed += 1,
+                Err(why) => failed.push((name, why)),
+            }
+        }
+    }
+    println!();
+    for (name, why) in &failed {
+        println!("FAILED {name}: {why}");
+    }
+    let ignored = all.len() - passed - failed.len();
+    let (result, count) = (result(failed.is_empty()), failed.len());
+    println!("\ntest result: {result}. {passed} passed; {count} failed; {ignored} ignored");
+    std::process::exit(if failed.is_empty() { 0 } else { 101 });
 }
 
 tests! {
