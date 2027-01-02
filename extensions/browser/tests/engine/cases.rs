@@ -235,6 +235,23 @@ impl Shown {
         errors.remove(0)
     }
 
+    /// The error with which the page was taken away, which is none of a refused link `foo:`.
+    fn end(&self) -> Option<String> {
+        let mut errors = self.all_of("error");
+        errors.retain(|one| !one.starts_with("foo:"));
+        assert!(errors.len() < 2, "{errors:?}");
+        errors.pop()
+    }
+
+    /// Waits for that.
+    #[track_caller]
+    fn is_taken_away(&self) -> String {
+        wait_until(self.but_for(&"the end of the page"), || {
+            self.end().is_some()
+        });
+        self.end().unwrap()
+    }
+
     fn all_of(&self, kind: &str) -> Vec<String> {
         let told = self.told.borrow();
         let of = |one: &String| Some(one.strip_prefix(kind)?.strip_prefix(' ')?.to_owned());
@@ -1019,14 +1036,20 @@ fn a_page_is_shown_once_the_application_knows_where_it_is() {
 }
 
 /// Nothing stays hidden without an end: a server that does not answer, and a page that is
-/// never at rest.
+/// never at rest. The last one also keeps the thread of the application busy, with links that
+/// are refused, so that the clock has to run beside them. It clicks once in a millisecond: of
+/// more than that WebKit on macOS has enough before the clock has, and ends the process.
 fn what_takes_too_long_is_taken_away() {
     let server = Server::start();
     server.html("/bank", "<title>Bank</title>");
     server.never("/silent");
     server.html("/busy", &(staying("") + "<script>while (true);</script>"));
+    let clicks = "<body><script>for (let n = 0, last = 0;;) if (Date.now() !== last) {
+        last = Date.now(); const a = document.createElement('a'); a.href = 'foo:' + n++; a.click();
+    }</script>";
+    server.html("/clicks", clicks);
     let (answer, show) = (Duration::from_millis(900), Duration::from_millis(600));
-    for (path, limit) in [("/silent", answer), ("/busy", show)] {
+    for (path, limit) in [("/silent", answer), ("/busy", show), ("/clicks", show)] {
         for is_given in [true, false] {
             println!("  {path} {is_given}");
             let all = shown();
@@ -1056,7 +1079,7 @@ fn what_takes_too_long_is_taken_away() {
                 assert_eq!(all.all_of("error"), [""; 0]);
                 continue;
             }
-            let why = all.fails();
+            let why = all.is_taken_away();
             assert!(why.contains("too long"), "{why}");
             assert!(begin.elapsed() > limit, "{:?}", begin.elapsed());
             assert!(desk::is_empty(&all.widget) && !desk::is_page_shown(&all.widget));
@@ -1396,55 +1419,74 @@ fn nothing_of_a_page_before_is_told() {
     }
 }
 
-/// It gives the application more to do than that can, from its first moment on.
+/// Clicks a link that is refused. `n` is a number of the page.
+const LINKS: &str = "const a = document.createElement('a'); a.href = 'foo:' + n++; a.click()";
+
+/// A page that does this all the time, from its first moment on, and tells the server now and
+/// then that it is there.
+fn flooding(what: &str) -> String {
+    format!(
+        "<style>html {{ background: rgb(255, 0, 0) }}</style><body>text<script>let n = 0;
+         const flood = () => {{ const t = Date.now();
+            while (Date.now() - t < 200) {{ try {{ {what} }} catch {{}} }}
+            fetch('/alive'); setTimeout(flood) }};
+         flood()</script>"
+    )
+}
+
+/// It gives the application more to do than that can, from its first moment on. Nobody sees it
+/// before its address is told, and that comes soon, or the page is taken away.
+///
+/// On macOS the page says where it is only after all that it has asked before, and each link
+/// takes its time there. WebKit ends a page of which 50,000 messages wait, and the clock of the
+/// library ends it as well. What comes first depends on the Mac, so with the links the test
+/// takes each, and on macOS it has no clock of its own.
 fn a_page_cannot_keep_its_address_from_being_told() {
     for flood in [
         "document.title = n++",
         "history.replaceState(n++, '', '#' + n % 90)",
-        "const a = document.createElement('a'); a.href = 'foo:' + n++; a.click()",
+        LINKS,
         "document.cookie = 'n=' + n++; console.log(n); getSelection().selectAllChildren(document.body)",
     ] {
         let server = Server::start();
         let evil = server.elsewhere("/evil");
-        server.html(
-        "/bank",
-        &format!(
+        let bank = format!(
             "<title>Bank</title><script>setTimeout(() => {{ location = '{evil}' }}, 200)</script>"
-        ),
-    );
-        server.html(
-            "/evil",
-            &format!(
-                "<style>html {{ background: rgb(255, 0, 0) }}</style><body>text<script>let n = 0;
-                 const flood = () => {{ const t = Date.now();
-                    while (Date.now() - t < 200) {{ try {{ {flood} }} catch {{}} }}
-                    fetch('/alive'); setTimeout(flood) }};
-                 flood()</script>"
-            ),
         );
+        server.html("/bank", &bank);
+        server.html("/evil", &flooding(flood));
         let all = shown();
         all.browser.set_address(&server.at("/bank")).unwrap();
         all.hears("title Bank");
+        // So that the clock of the library ends well before `wait_until` gives up.
+        let show = Duration::from_secs(10);
+        all.browser.set_limits(show, show);
         let before = server.asked("/alive").len();
-        let commit = std::cell::Cell::new(None);
-        wait_until(all.but_for(&"the address"), || {
-            if commit.get().is_none() && server.asked("/alive").len() > before {
-                commit.set(Some(Instant::now()));
+        let (mut commit, mut end) = (None, None);
+        wait_until(all.but_for(&"the address, or the end of the page"), || {
+            if commit.is_none() && server.asked("/alive").len() > before {
+                commit = Some(Instant::now());
             }
-            let is_shown = desk::is_page_shown(&all.widget);
             let is_told = all.believed().starts_with(&evil);
-            // However long that takes, nobody sees it meanwhile.
-            assert!(commit.get().is_none() || is_told || !is_shown);
-            is_told
+            // However long that takes, nobody sees it meanwhile, and it gets no input.
+            if commit.is_some() && !is_told {
+                assert!(!desk::is_page_shown(&all.widget));
+                assert!(desk::is_kept_from_input(&all.widget));
+            }
+            end = all.end();
+            is_told || end.is_some()
         });
-        let late = commit.get().map(|time: Instant| time.elapsed());
-        println!("  {flood}: {late:?} after the first 200 ms");
-        // On macOS the refusal of each link takes its time, so only the clock is the limit.
-        let most = if cfg!(target_os = "macos") { 30 } else { 1 };
-        assert!(
-            late.is_none_or(|late| late < Duration::from_secs(most)),
-            "{late:?}"
-        );
+        let late = commit.map(|time: Instant| time.elapsed());
+        println!("  {flood}: {late:?} after the first 200 ms, {end:?}");
+        if !all.believed().starts_with(&evil) {
+            let may_end = cfg!(target_os = "macos") && flood == LINKS;
+            assert!(may_end, "taken away: {end:?}");
+            wait_until("the empty view", || desk::is_empty(&all.widget));
+            assert!(!desk::is_page_shown(&all.widget));
+        }
+        if !cfg!(target_os = "macos") {
+            assert!(late.is_none_or(|late| late.as_secs() < 1), "{late:?}");
+        }
     }
 }
 

@@ -3,9 +3,12 @@
 #![allow(unsafe_code)]
 
 use std::cell::Cell;
+use std::ffi::c_void;
+use std::ptr::null_mut;
 use std::rc::Rc;
 use std::time::{Duration, Instant};
 
+use objc2::ffi::{objc_autoreleasePoolPop, objc_autoreleasePoolPush};
 use objc2::rc::Retained;
 use objc2::runtime::{AnyObject, Bool, Imp, NSObject, Sel};
 use objc2::{
@@ -47,6 +50,7 @@ fn is_application() -> bool {
 }
 
 pub fn start() {
+    end_turn();
     let platform = platform();
     platform.setActivationPolicy(match is_application() {
         true => NSApplicationActivationPolicy::Regular,
@@ -75,6 +79,22 @@ pub fn start() {
     }
 }
 
+/// Lets go of what AppKit and WebKit have put off since the last turn of the loop, as the loop
+/// of an application does. Without that, a view that was given up is never gone, and its page
+/// goes on beside all that come after it.
+fn end_turn() {
+    thread_local!(static POOL: Cell<*mut c_void> = const { Cell::new(null_mut()) });
+    let before = POOL.replace(null_mut());
+    // SAFETY: the pool of the turn before, which ends here only. Nobody runs this loop from
+    // inside another pool, so none that was begun later is still there.
+    unsafe {
+        if !before.is_null() {
+            objc_autoreleasePoolPop(before);
+        }
+        POOL.set(objc_autoreleasePoolPush());
+    }
+}
+
 /// Runs the loop until something is so.
 #[track_caller]
 pub fn wait_until(what: impl std::fmt::Display, mut is_so: impl FnMut() -> bool) {
@@ -82,6 +102,7 @@ pub fn wait_until(what: impl std::fmt::Display, mut is_so: impl FnMut() -> bool)
     let platform = platform();
     while !is_so() {
         assert!(Instant::now() < deadline, "waited in vain for {what}");
+        end_turn();
         let soon = NSDate::dateWithTimeIntervalSinceNow(0.005);
         // SAFETY: a constant of Foundation.
         let mode = unsafe { NSDefaultRunLoopMode };
