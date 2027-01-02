@@ -27,6 +27,9 @@ pub struct Tamper {
     pub in_a_page: Cell<bool>,
     /// Refuses `resize` as a backend does for an embedded Window.
     pub embedded: Cell<bool>,
+    /// Takes `resize` and keeps the size, as GNOME does after the user has dragged the
+    /// border of a Window.
+    pub keeps_its_size: Cell<bool>,
 }
 
 struct Tampered(HeadlessBackend, Rc<Tamper>);
@@ -85,6 +88,9 @@ impl Backend for Tampered {
         let is_sized_around = self.1.in_a_page.get() || self.1.embedded.get();
         if is_sized_around && matches!(action, Action::Resize { .. }) {
             return Err(ActionError::Unsupported);
+        }
+        if self.1.keeps_its_size.get() && matches!(action, Action::Resize { .. }) {
+            return Ok(());
         }
         self.0.perform(node, action)
     }

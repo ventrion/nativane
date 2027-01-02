@@ -420,6 +420,11 @@ fn send(
             text::quoted(value)
         ));
     }
+    if let Some(size) = result.size_instead.as_ref().filter(|_| !cli.json) {
+        done.add_note(format!(
+            "the size is {size}, not the one asked for: the platform decides what a window gets"
+        ));
+    }
     if let Some(error) = &result.turn_error {
         done.code = crate::FAILED;
         done.add_note(format!(
