@@ -111,6 +111,7 @@ objc2-app-kit = { version = "0.3.2", default-features = false, features = [
     "NSLevelIndicatorCell",
     "NSOutlineView",
     "NSPopUpButton",
+    "NSPopover",
     "NSScroller",
     "NSSearchField",
     "NSSecureTextField",
@@ -119,6 +120,7 @@ objc2-app-kit = { version = "0.3.2", default-features = false, features = [
     "NSStackView",
     "NSStepper",
     "NSTrackingArea",
+    "NSViewController",
     "NSVisualEffectView",
 ] }
 objc2-core-foundation = { version = "0.3.2", default-features = false, features = [

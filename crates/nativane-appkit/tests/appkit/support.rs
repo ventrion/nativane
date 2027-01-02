@@ -992,3 +992,5 @@ impl Drop for SilentIcons {
         self.answer();
     }
 }
+
+pub fn click_held(is: bool) { IS_HELD.store(is, Ordering::Relaxed); }

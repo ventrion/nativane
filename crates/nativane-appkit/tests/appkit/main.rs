@@ -18,6 +18,8 @@ mod embedded;
 #[cfg(target_os = "macos")]
 mod files;
 #[cfg(target_os = "macos")]
+mod host_input;
+#[cfg(target_os = "macos")]
 mod image;
 #[cfg(target_os = "macos")]
 mod input;
@@ -110,6 +112,7 @@ fn main() -> std::process::ExitCode {
         dialog::TESTS,
         embedded::TESTS,
         files::TESTS,
+        host_input::TESTS,
         image::TESTS,
         input::TESTS,
         layout::TESTS,
