@@ -870,6 +870,7 @@ Every action but `scroll_to` on a node in a window behind a Dialog or a Message 
   - After an agent has used the window, move the mouse before you click. GTK gives a click to what it saw under the pointer last, which is where the agent was, and the first movement puts that right.
   - Selecting a text in the widget replaces the primary selection, which the middle button pastes, as it does for a user.
   - On X11, a widget that opens a popover has GTK take the real pointer until it is closed.
+  - The mouse may move meanwhile: a `press` and the `wheel` still go to the place that was asked for, but a `hover` ends.
   - On X11, `hover` ends with the next layout if the real pointer is over the window, as GTK then asks where it is. Keep it outside of the window for pictures.
 - **On Windows** the input is messages for the thread of the window.
   - A window behind another program stays there. Keys go to what has the focus once the person comes back. If another window of the application is in front, they are refused, as the person may be typing there.

@@ -29,6 +29,11 @@ use calls::{Button, Holding, KeyMove, Way, keys_for, modifier};
 /// turns. A handler that takes longer is waited for, as it runs in between.
 const PATIENCE: Duration = Duration::from_secs(1);
 
+/// How much of that a single round of the loop counts for at most: nothing can come while a
+/// handler runs or the machine has no time for the program. So there are at least 20 rounds,
+/// and an event needs a few. In a loop that is never idle, a round takes as long as this.
+const ROUND: Duration = Duration::from_millis(50);
+
 /// What the backend keeps for this.
 pub(crate) struct HostInput {
     way: Option<Rc<Way>>,
@@ -38,7 +43,7 @@ pub(crate) struct HostInput {
     is_busy: Cell<bool>,
     /// The surface that the pointer was brought to here, until somebody takes it elsewhere.
     inside: glib::WeakRef<gdk::Surface>,
-    /// When a button went down last.
+    /// When GTK had a button last that went down.
     pressed: Cell<Option<Instant>>,
 }
 
@@ -73,14 +78,15 @@ fn failed(reason: impl Into<String>) -> ActionError {
 
 /// Waits until this is so, but not for ever. Returns whether it is.
 async fn until(mut is_so: impl FnMut() -> bool) -> bool {
-    let deadline = Instant::now() + PATIENCE;
+    let mut left = PATIENCE;
     loop {
         if is_so() {
             return true;
         }
-        if Instant::now() >= deadline {
+        if left.is_zero() {
             return false;
         }
+        let since = Instant::now();
         // The loop handles events, turns and pictures meanwhile. With the priority of a turn, as
         // one above it would keep the turns waiting in a program whose loop is slow, and not
         // longer than a turn waits for a loop that is never idle.
@@ -98,7 +104,13 @@ async fn until(mut is_so: impl FnMut() -> bool) -> bool {
             }
         })
         .await;
+        left = left_after(left, since.elapsed());
     }
+}
+
+/// What is left of the patience after a round that has taken so long.
+fn left_after(left: Duration, round: Duration) -> Duration {
+    left.saturating_sub(round.min(ROUND))
 }
 
 impl Shared {
@@ -324,6 +336,8 @@ fn popovers(widget: &gtk4::Widget) -> Vec<gtk4::Widget> {
 struct Awaited {
     kind: gdk::EventType,
     time: u32,
+    /// Whether it only tells GTK once more where the pointer is. No widget hears of it.
+    is_again: bool,
     /// Whether the widget is still what it reaches.
     is_allowed: Box<dyn Fn(&gdk::Event) -> bool>,
 }
@@ -371,6 +385,9 @@ impl Watch {
                     false => glib::Propagation::Proceed,
                 };
             };
+            if next.is_again {
+                return glib::Propagation::Stop;
+            }
             let is_allowed = (next.is_allowed)(event);
             seen.borrow_mut().push(is_allowed);
             match is_allowed {
@@ -392,7 +409,18 @@ impl Watch {
         self.awaited.borrow_mut().push_back(Awaited {
             kind,
             time,
+            is_again: false,
             is_allowed: Box::new(is_allowed),
+        });
+    }
+
+    /// The pointer comes to where it is already, before what is expected next.
+    fn expect_again(&self, time: u32) {
+        self.awaited.borrow_mut().push_back(Awaited {
+            kind: gdk::EventType::MotionNotify,
+            time,
+            is_again: true,
+            is_allowed: Box::new(|_| true),
         });
     }
 
@@ -421,6 +449,14 @@ impl Drop for Watch {
     }
 }
 
+/// What is done where the pointer is.
+#[derive(Clone, Copy)]
+enum Act {
+    Press(Button),
+    /// One notch, down or up.
+    Wheel(bool),
+}
+
 /// What is held here, in the eyes of this program. Dropping it lets go of everything.
 struct Held {
     target: Target,
@@ -441,12 +477,34 @@ impl Held {
         }
     }
 
+    /// Moves the pointer. Returns the time of the event.
     fn move_to(&mut self, place: (f64, f64)) -> Option<u32> {
+        self.place = place;
+        self.point(None).map(|(moved, _)| moved)
+    }
+
+    /// Does this where the pointer was moved to. Returns the times of the event that brings
+    /// the pointer there once more, and of this one.
+    fn act(&mut self, act: Act) -> Option<(u32, u32)> {
+        let (moved, acted) = self.point(Some(act))?;
+        if let Act::Press(button) = act {
+            self.button = Some(button);
+        }
+        Some((moved, acted?))
+    }
+
+    /// Brings the pointer to its place, and does something there.
+    ///
+    /// GTK gives a press and the wheel to what it has seen under the pointer last, and to
+    /// nobody if that has left the window. Since the movement here, the person may have moved
+    /// the real pointer, another window may have come under it, or GTK may have asked where it
+    /// is, as it does after a layout. So both go in together, and nothing comes between.
+    fn point(&mut self, act: Option<Act>) -> Option<(u32, Option<u32>)> {
         let inside = &self.target.shared.host_input.inside;
         let last = inside.upgrade().filter(|last| !last.is_destroyed());
         let other = last.as_ref().filter(|last| **last != self.surface);
-        self.place = place;
-        let time = match &*self.target.way {
+        let place = self.place;
+        let times = match &*self.target.way {
             Way::Wayland(way) => {
                 let device = self.display.default_seat()?.pointer()?;
                 if device.surface_at_position().0.as_ref() != Some(&self.surface) {
@@ -455,36 +513,39 @@ impl Held {
                     }
                     way.enter(&self.surface, place.0, place.1);
                 }
-                way.motion(&self.display, place.0, place.1)
+                let moved = way.motion(&self.display, place.0, place.1)?;
+                let acted = act.map(|act| match act {
+                    Act::Press(button) => way.button(&self.display, button, true),
+                    Act::Wheel(is_down) => way.wheel(&self.display, is_down),
+                });
+                (moved, acted.flatten())
             }
             Way::X11(way) => {
                 // In front of the queue, so the first one comes last.
-                let time = way.motion(&self.surface, place, self.holding());
+                let acted = match act {
+                    Some(Act::Press(button)) => {
+                        way.button(&self.surface, place, button, true, self.holding())
+                    }
+                    Some(Act::Wheel(is_down)) => way.wheel(&self.surface, place, is_down),
+                    None => {
+                        // GDK drops a movement if the next event is one as well, such as of the
+                        // real pointer. This one changes nothing.
+                        way.cross(&self.surface, place, true);
+                        None
+                    }
+                };
+                let moved = way.motion(&self.surface, place, self.holding())?;
                 if self.button.is_none() {
                     way.cross(&self.surface, place, true);
                     if let Some(other) = other {
                         way.cross(other, (0.0, 0.0), false);
                     }
                 }
-                time
+                (moved, acted)
             }
         };
         inside.set(Some(&self.surface));
-        time
-    }
-
-    fn press(&mut self, button: Button) -> Option<u32> {
-        let time = match &*self.target.way {
-            Way::Wayland(way) => way.button(&self.display, button, true),
-            Way::X11(way) => way.button(&self.surface, self.place, button, true, self.holding()),
-        };
-        self.button = Some(button);
-        self.target
-            .shared
-            .host_input
-            .pressed
-            .set(Some(Instant::now()));
-        time
+        Some(times)
     }
 
     fn release(&mut self) -> Option<u32> {
@@ -787,6 +848,8 @@ async fn give_pointer(
                         glib::timeout_future(left).await;
                     }
                 }
+                // The person may have pressed something, or gone to another window.
+                check_person(target, &held.surface, false)?;
                 target.check_place(spot)?;
                 // The widget may have changed when the pointer came.
                 target.check_press(spot, is_drag)?;
@@ -794,12 +857,19 @@ async fn give_pointer(
                     PointerButton::Primary => Button::Left,
                     PointerButton::Secondary => Button::Right,
                 };
-                let time = held.press(button).ok_or_else(|| failed(NOT_TAKEN))?;
+                let (moved, time) = held
+                    .act(Act::Press(button))
+                    .ok_or_else(|| failed(NOT_TAKEN))?;
+                watch.expect_again(moved);
                 let there = target.clone();
                 watch.expect(gdk::EventType::ButtonPress, time, move |_| {
                     there.check_place(spot).is_ok()
                 });
-                check_arrived(target, &watch.arrived(request).await, request, *step)?;
+                let arrived = watch.arrived(request).await;
+                if !arrived.is_empty() {
+                    shared.host_input.pressed.set(Some(Instant::now()));
+                }
+                check_arrived(target, &arrived, request, *step)?;
             }
             InputStep::Up(_) => {
                 if let Some(time) = held.release() {
@@ -814,12 +884,12 @@ async fn give_pointer(
             InputStep::Wheel(notches) => {
                 let spot = spot.ok_or(ActionError::NotReady)?;
                 for _ in 0..notches.unsigned_abs() {
+                    check_person(target, &held.surface, false)?;
                     target.check_place(spot)?;
-                    let time = match &*target.way {
-                        Way::Wayland(way) => way.wheel(&held.display, notches > 0),
-                        Way::X11(way) => way.wheel(&held.surface, held.place, notches > 0),
-                    };
-                    let time = time.ok_or_else(|| failed(NOT_TAKEN))?;
+                    let (moved, time) = held
+                        .act(Act::Wheel(notches > 0))
+                        .ok_or_else(|| failed(NOT_TAKEN))?;
+                    watch.expect_again(moved);
                     let there = target.clone();
                     watch.expect(gdk::EventType::Scroll, time, move |_| {
                         there.check_place(spot).is_ok()
@@ -1087,4 +1157,21 @@ async fn give_keys(
         }
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_handler_that_takes_long_does_not_use_the_patience_up() {
+        let quick = left_after(PATIENCE, Duration::from_millis(1));
+        assert_eq!(quick, Duration::from_millis(999));
+        let slow = left_after(PATIENCE, Duration::from_secs(5));
+        assert_eq!(slow, Duration::from_millis(950));
+        assert_eq!(
+            left_after(Duration::from_millis(1), PATIENCE),
+            Duration::ZERO
+        );
+    }
 }
