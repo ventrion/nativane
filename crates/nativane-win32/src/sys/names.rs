@@ -16,7 +16,7 @@ use windows::Win32::UI::Accessibility::{
     IAccPropServices, PROPID_ACC_DESCRIPTION, PROPID_ACC_NAME, PROPID_ACC_ROLE, PROPID_ACC_STATE,
     PROPID_ACC_VALUE, PositionInSet_Property_GUID, ROLE_SYSTEM_BORDER, ROLE_SYSTEM_GRAPHIC,
     ROLE_SYSTEM_GROUPING, ROLE_SYSTEM_LIST, ROLE_SYSTEM_LISTITEM, ROLE_SYSTEM_PROPERTYPAGE,
-    SizeOfSet_Property_GUID,
+    ROLE_SYSTEM_DIALOG, IsDialog_Property_GUID, SizeOfSet_Property_GUID,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
     CHILDID_SELF, EVENT_OBJECT_VALUECHANGE, OBJID_CLIENT, OBJID_WINDOW,
@@ -139,6 +139,15 @@ impl Names {
         self.set_number(window, PROPID_ACC_ROLE, ROLE_SYSTEM_GRAPHIC as i32);
     }
 
+    /// Says that a window is that of a Dialog or a Message, of which Windows cannot know,
+    /// as its class is not that of its own dialogs. A screen reader then reads the texts
+    /// in it as it comes up.
+    pub fn set_dialog(&self, window: HWND) {
+        self.set_number(window, PROPID_ACC_ROLE, ROLE_SYSTEM_DIALOG as i32);
+        // For the tools that use UI Automation, which has no such type of control.
+        self.set_flag(window, IsDialog_Property_GUID);
+    }
+
     /// Says that a window is a group, of which Windows cannot know.
     pub fn set_group(&self, window: HWND) {
         // The number of the role is small.
@@ -227,10 +236,21 @@ impl Names {
         let _ = unsafe { services.SetHwndProp(window, object, child, property, &value) };
     }
 
+    fn set_flag(&self, window: HWND, property: GUID) {
+        let Some(services) = &self.services else {
+            return;
+        };
+        let (object, value) = (OBJID_CLIENT.0 as u32, VARIANT::from(true));
+        // SAFETY: the value lives until the call returns. Windows refuses a handle
+        // that is none.
+        let _ = unsafe { services.SetHwndProp(window, object, CHILDID_SELF, property, &value) };
+    }
+
     /// Takes everything back, which Windows wants before a control goes.
     pub fn forget(&self, window: HWND) {
         self.set(window, "", "");
         self.set_heading_level(window, None);
+        self.clear(window, &[PROPID_ACC_ROLE, IsDialog_Property_GUID]);
         let slider = self.sliders.borrow_mut().remove(&(window.0 as isize));
         if slider.is_some() {
             self.set_one(window, &[PROPID_ACC_VALUE], "");
