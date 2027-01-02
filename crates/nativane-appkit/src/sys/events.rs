@@ -428,6 +428,9 @@ pub(crate) struct ButtonDown {
 
 /// Those that are held here, as AppKit counts them. Any thread may ask.
 static BUTTONS: AtomicUsize = AtomicUsize::new(0);
+/// Whether nothing may take the real pointer. That ends after the release was handed on, and the
+/// button is up before.
+static IS_KEPT: AtomicBool = AtomicBool::new(false);
 /// When the input has gone on last, in the time of the system.
 static WENT_ON: AtomicU64 = AtomicU64::new(0);
 /// How long a button stays down without a word of whoever holds it. A control may do nothing
@@ -457,9 +460,9 @@ pub(crate) fn real_buttons() -> usize {
     buttons
 }
 
-/// Whether a button is held here.
-fn is_held() -> bool {
-    BUTTONS.load(Ordering::Relaxed) != 0
+/// Whether what a widget begins now comes from a button that is held here, or was.
+fn is_kept() -> bool {
+    IS_KEPT.load(Ordering::Relaxed)
 }
 
 /// What a widget has begun while a button was held here, and macOS would do with the real
@@ -525,7 +528,7 @@ mod begins {
         type Own = extern "C-unwind" fn(Object, Sel, Object, Object, Object) -> Object;
         implementation(&RcBlock::new(
             move |this: Object, items: Object, event: Object, source: Object| {
-                if is_held() {
+                if is_kept() {
                     return begin_session(source);
                 }
                 let name = sel!(beginDraggingSessionWithItems:event:source:);
@@ -557,7 +560,7 @@ mod begins {
                   board: Object,
                   source: Object,
                   slides: Bool| {
-                if is_held() {
+                if is_kept() {
                     return BEGUN.set(Some(Begun::Drag));
                 }
                 let name = sel!(dragImage:at:offset:event:pasteboard:source:slideBack:);
@@ -572,7 +575,7 @@ mod begins {
         type Own = extern "C-unwind" fn(Object, Sel, Object, NSRect, Bool, Object) -> Bool;
         implementation(&RcBlock::new(
             move |this: Object, file: Object, from: NSRect, slides: Bool, event: Object| {
-                if is_held() {
+                if is_kept() {
                     BEGUN.set(Some(Begun::Drag));
                     return Bool::NO;
                 }
@@ -593,7 +596,7 @@ mod begins {
                   source: Object,
                   slides: Bool,
                   event: Object| {
-                if is_held() {
+                if is_kept() {
                     BEGUN.set(Some(Begun::Drag));
                     return Bool::NO;
                 }
@@ -608,7 +611,7 @@ mod begins {
     pub fn window(own: Imp) -> Imp {
         type Own = extern "C-unwind" fn(Object, Sel, Object);
         implementation(&RcBlock::new(move |this: Object, event: Object| {
-            if is_held() {
+            if is_kept() {
                 return BEGUN.set(Some(Begun::Window));
             }
             // SAFETY: as above.
@@ -626,9 +629,10 @@ fn pressed(own: Imp) -> Imp {
         let own = unsafe { std::mem::transmute::<Imp, Own>(own) };
         let real = own(class, sel!(pressedMouseButtons));
         let is_alone = || waiting_since() > HELD_ALONE;
-        match !is_held() || IS_REAL.get() || is_alone() {
+        let held = BUTTONS.load(Ordering::Relaxed);
+        match held == 0 || IS_REAL.get() || is_alone() {
             true => real,
-            false => real | BUTTONS.load(Ordering::Relaxed),
+            false => real | held,
         }
     }))
 }
@@ -637,6 +641,7 @@ impl ButtonDown {
     pub fn new(is_right: bool) -> ButtonDown {
         note_going_on();
         BUTTONS.store(if is_right { 2 } else { 1 }, Ordering::Relaxed);
+        IS_KEPT.store(true, Ordering::Relaxed);
         BEGUN.set(None);
         let events = NSEvent::class().metaclass();
         let (view, window) = (NSView::class(), NSWindow::class());
@@ -661,11 +666,17 @@ impl ButtonDown {
             _answers: answers.into(),
         }
     }
+
+    /// The button is up, and the widget may not have got that yet.
+    pub fn release(&self) {
+        BUTTONS.store(0, Ordering::Relaxed);
+    }
 }
 
 impl Drop for ButtonDown {
     fn drop(&mut self) {
-        BUTTONS.store(0, Ordering::Relaxed);
+        self.release();
+        IS_KEPT.store(false, Ordering::Relaxed);
     }
 }
 

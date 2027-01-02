@@ -22,11 +22,11 @@ use nativane_core::{
 use objc2::MainThreadMarker;
 use objc2::rc::{Retained, Weak as WeakView, autoreleasepool};
 use objc2_app_kit::{
-    NSApplication, NSEvent, NSEventModifierFlags as Flags, NSEventType, NSSecureTextField,
-    NSTextField, NSTextInputContext, NSTextView, NSTrackingArea, NSTrackingAreaOptions, NSView,
-    NSWindow,
+    NSApplication, NSEvent, NSEventMask, NSEventModifierFlags as Flags, NSEventType,
+    NSSecureTextField, NSTextField, NSTextInputContext, NSTextView, NSTrackingArea,
+    NSTrackingAreaOptions, NSView, NSWindow,
 };
-use objc2_foundation::{NSIntersectsRect, NSPoint, NSPointInRect, NSRect};
+use objc2_foundation::{NSIntersectsRect, NSPoint, NSPointInRect, NSRect, NSString};
 
 use crate::backend::Shared;
 use crate::sys::events::{self, Begun, ButtonDown, FirstClick, Popovers, Pulse, Watch};
@@ -35,6 +35,9 @@ use crate::sys::{self, Alarm};
 /// How long AppKit may take to hand an event on, and the application for its turns. A handler
 /// that takes longer is waited for, as it runs in between.
 const PATIENCE: Duration = Duration::from_secs(1);
+/// How much of that a single round counts for at most: while an application is busy, nothing can
+/// come.
+const ROUND: Duration = Duration::from_millis(10);
 /// How long a key that went down counts as held without another word of it. The slowest setting
 /// of macOS for a key that repeats is shorter.
 const HELD_FOR: Duration = Duration::from_secs(2);
@@ -73,8 +76,8 @@ thread_local! {
     static NEXT: Cell<isize> = const { Cell::new(NUMBERS.start) };
     /// What was posted and has not come, the last one at the end.
     static SENT: RefCell<VecDeque<(Sent, Allowed)>> = const { RefCell::new(VecDeque::new()) };
-    /// The one that has come last, and why it could not go on.
-    static COME: RefCell<Option<(Sent, Result<(), ActionError>)>> = const { RefCell::new(None) };
+    /// What has come and was not asked for yet, and why it could not go on.
+    static COME: RefCell<Vec<(Sent, Result<(), ActionError>)>> = const { RefCell::new(Vec::new()) };
     /// The button that is held here.
     static HELD: RefCell<Option<Held>> = const { RefCell::new(None) };
     /// Whether something in the application handles what was made here, or the application has a
@@ -138,6 +141,13 @@ fn is_of_pointer(event: &NSEvent) -> bool {
     )
 }
 
+fn is_press(event: &NSEvent) -> bool {
+    matches!(
+        event.r#type(),
+        NSEventType::LeftMouseDown | NSEventType::RightMouseDown
+    )
+}
+
 /// A button that is down in the eyes of this program.
 struct Held {
     window: Retained<NSWindow>,
@@ -149,56 +159,273 @@ struct Held {
     first: Option<FirstClick>,
     /// Until the person has pressed one too.
     buttons: Option<ButtonDown>,
-    /// The number of the window in which something has got a press of the person since.
-    of_person: Option<isize>,
+    /// How deep in the program the press was handed on to the widget.
+    depth: Option<usize>,
+    /// What the person has pressed since.
+    presses: Vec<Press>,
+    /// The steps that a control has left in the queue while it runs a loop.
+    left: Vec<(Sent, InputStep)>,
+    up: Option<Up>,
+}
+
+/// A button that the person has pressed.
+struct Press {
+    window: isize,
+    is_right: bool,
+    /// Whether the release has come too.
+    is_over: bool,
+}
+
+/// How the button that is held here went up.
+#[derive(Clone, Copy)]
+enum Up {
+    /// It waits in the queue.
+    Posted(Sent),
+    /// The window has it.
+    Given,
+}
+
+impl Held {
+    /// The button is up in the eyes of the program from now on. Until this goes, nothing that the
+    /// widget begins takes the real pointer.
+    fn release(&self) -> Option<Retained<NSEvent>> {
+        if let Some(buttons) = &self.buttons {
+            buttons.release();
+        }
+        let kind = match self.is_right {
+            true => NSEventType::RightMouseUp,
+            false => NSEventType::LeftMouseUp,
+        };
+        let (window, place, flags) = (&self.window, self.place, self.flags);
+        events::pointer_event(kind, window, place, flags, next_number(), self.count)
+    }
+
+    /// AppKit gives a release to the view that was pressed last in the window with that button.
+    fn is_taken_over(&self) -> bool {
+        let window = self.window.windowNumber();
+        let is_same = |press: &Press| press.window == window && press.is_right == self.is_right;
+        !matches!(self.up, Some(Up::Given)) && self.presses.iter().any(is_same)
+    }
+}
+
+const TAKEN_OVER: &str = "the widget has not got the release, as AppKit gives that to what the \
+                          person has pressed in this window since, and may look pressed until it \
+                          is pressed again";
+
+fn check_release() -> Result<(), ActionError> {
+    match HELD.with_borrow(|held| held.as_ref().is_some_and(Held::is_taken_over)) {
+        true => Err(failed(TAKEN_OVER)),
+        false => Ok(()),
+    }
+}
+
+/// How deep in the program this is: the address of something on the stack, which grows down.
+#[inline(never)]
+fn depth() -> usize {
+    let here = 0_u8;
+    std::ptr::from_ref(std::hint::black_box(&here)).addr()
+}
+
+/// The person presses a button, and the program is about to hand that on.
+fn person_presses(event: &NSEvent, depth: usize) {
+    let press = Press {
+        window: event.windowNumber(),
+        is_right: event.r#type() == NSEventType::RightMouseDown,
+        is_over: false,
+    };
+    let release = HELD.with_borrow_mut(|held| {
+        let held = held.as_mut()?;
+        held.presses.push(press);
+        // Otherwise the widget is still in the handler of its press. That may wait for the
+        // release in the queue.
+        let has_returned = held.depth.is_some_and(|own| depth >= own);
+        if held.up.is_some() || !has_returned {
+            return None;
+        }
+        let event = held.release()?;
+        held.up = Some(Up::Given);
+        Some((held.window.clone(), event))
+    });
+    if let Some((window, event)) = release {
+        // While AppKit still has the widget for the pressed view.
+        IS_IN_HAND.set(true);
+        window.sendEvent(&event);
+        IS_IN_HAND.set(false);
+    }
+    // Theirs is a real one, and may drag something out.
+    drop(HELD.with_borrow_mut(|held| {
+        let held = held.as_mut().filter(|held| held.up.is_some())?;
+        held.buttons.take()
+    }));
+}
+
+/// The person has let go, and something in the program has got that.
+fn person_releases(event: &NSEvent) {
+    let is_right = match event.r#type() {
+        NSEventType::LeftMouseUp => false,
+        NSEventType::RightMouseUp => true,
+        _ => return,
+    };
+    HELD.with_borrow_mut(|held| {
+        let presses = held.iter_mut().flat_map(|held| &mut held.presses);
+        presses
+            .filter(|press| press.is_right == is_right)
+            .for_each(|press| press.is_over = true);
+    });
+}
+
+/// A control of the person's may take it out of the queue, past the watch.
+fn look_for_release_of_person() {
+    let is_awaited = |held: &Held| held.up.is_none() && held.presses.iter().any(|one| !one.is_over);
+    if HELD.with_borrow(|held| held.as_ref().is_some_and(is_awaited)) {
+        let app = MainThreadMarker::new().map(NSApplication::sharedApplication);
+        if let Some(event) = app.and_then(|app| app.currentEvent()) {
+            person_releases(&event);
+        }
+    }
 }
 
 /// Releases what is held here, if anything is. A control that follows the pointer takes it out
 /// of the queue, whatever else has happened.
 pub(crate) fn let_go() {
-    release();
-}
-
-fn release() -> Option<Sent> {
-    let held = HELD.try_with(RefCell::take).ok().flatten()?;
-    let is_person_pressing = events::real_buttons() != 0;
-    if held.of_person.is_some() && is_person_pressing {
-        // What follows their pointer would take it for its end.
-        return None;
-    }
-    if held.of_person == Some(held.window.windowNumber()) {
-        // AppKit gives it to the view that was pressed last in the window, which is theirs.
-        return None;
-    }
-    // What the control has left in the queue until now is not for it any more.
-    give_all_up();
-    let kind = match held.is_right {
-        true => NSEventType::RightMouseUp,
-        false => NSEventType::LeftMouseUp,
+    let up = HELD.try_with(|held| held.borrow().as_ref().map(|held| held.up));
+    let Ok(Some(up)) = up else {
+        return;
     };
-    let number = next_number();
-    let (window, place, flags) = (&held.window, held.place, held.flags);
-    let event = events::pointer_event(kind, window, place, flags, number, held.count)?;
-    // Before their press, should that be in the queue.
-    post(window, &event, is_person_pressing);
-    Some(Sent::of(&event))
+    if let Some(Up::Posted(sent)) = up {
+        // It still arrives.
+        forget(&sent);
+    }
+    give_all_up();
+    release();
+    HELD.take();
 }
 
-/// The same, once the person holds no button that something else has got the press of.
-async fn release_in_time(request: &InputRequest) {
-    let of_person = HELD.with_borrow(|held| held.as_ref().and_then(|held| held.of_person));
-    if of_person.is_some() {
-        // Theirs is a real one, and may drag something out.
-        drop(HELD.with_borrow_mut(|held| held.as_mut().and_then(|held| held.buttons.take())));
-        while events::real_buttons() != 0 {
-            round().await;
+/// Returns whether it goes before all that is in the queue, too.
+fn release() -> Option<(Sent, bool)> {
+    HELD.with_borrow_mut(|held| {
+        let held = held.as_mut().filter(|held| held.up.is_none())?;
+        let is_person_pressing = events::real_buttons() != 0;
+        let is_open = held.presses.iter().any(|press| !press.is_over);
+        if is_open || !held.presses.is_empty() && is_person_pressing {
+            // What follows their pointer would take it for its end.
+            return None;
         }
+        if held.is_taken_over() {
+            return None;
+        }
+        let event = held.release()?;
+        // Before their press, should that be in the queue.
+        post(&held.window, &event, is_person_pressing);
+        let sent = Sent::of(&event);
+        held.up = Some(Up::Posted(sent));
+        Some((sent, is_person_pressing))
+    })
+}
+
+/// Until the person holds no button that something else has got the press of. macOS says that
+/// they have let go before the program has the event, and what follows their pointer would take
+/// ours for it.
+async fn until_person_lets_go() {
+    let is_open = || {
+        HELD.with_borrow(|held| {
+            let held = held.as_ref().filter(|held| held.up.is_none());
+            held.map(|held| held.presses.iter().any(|press| !press.is_over))
+        })
+    };
+    if HELD.with_borrow(|held| held.as_ref().is_none_or(|held| held.presses.is_empty())) {
+        return;
     }
-    if let Some(sent) = release() {
-        arrived(sent, true, || Ok(()), request).await;
+    let mut left = PATIENCE;
+    while let Some(is_open) = is_open() {
+        if events::real_buttons() != 0 {
+            left = PATIENCE;
+        } else if !is_open || left.is_zero() {
+            break;
+        }
+        let since = Instant::now();
+        round().await;
+        left = left.saturating_sub(since.elapsed().min(ROUND));
+    }
+    HELD.with_borrow_mut(|held| {
+        let presses = held.iter_mut().flat_map(|held| &mut held.presses);
+        presses.for_each(|press| press.is_over = true);
+    });
+}
+
+/// The same, once the person has let go too. An error if the widget has not got the release, or
+/// not all that was left in the queue before it.
+async fn release_in_time(request: &InputRequest) -> Result<(), ActionError> {
+    let is_pressed = |held: &Held| !held.presses.is_empty();
+    // Theirs is a real one, and may drag something out.
+    drop(HELD.with_borrow_mut(|held| {
+        let held = held.as_mut().filter(|held| is_pressed(held))?;
+        held.buttons.take()
+    }));
+    until_person_lets_go().await;
+    let mut is_released = check_release();
+    let (mut has_come, mut is_first) = (false, false);
+    if let Some((sent, goes_first)) = release() {
+        is_first = goes_first;
+        let may_stay = HELD.with_borrow(|held| held.as_ref().is_none_or(|h| h.left.is_empty()));
+        let arrived = arrived(sent, may_stay, check_release, request).await;
+        has_come = arrived.is_some();
+        is_released = arrived.unwrap_or(Ok(()));
         // The widget waits for it, also if it comes late.
         forget(&sent);
     }
+    // What a control has left in the queue until now is not for it any more.
+    give_all_up();
+    let left = HELD.take().map(|held| held.left);
+    for (sent, step) in left.into_iter().flatten() {
+        match take_come(&sent) {
+            Some(result) => result?,
+            None if is_first => return Err(failed(HOLDS_BUTTON)),
+            // A control has taken it past the watch, or the release alone.
+            None if has_come => {}
+            None => return Err(failed(NOT_TAKEN)),
+        }
+        request.given(step);
+    }
+    is_released
+}
+
+/// Whether the release is still in the queue, so that all that comes before it was sent before.
+/// Nothing runs in this mode.
+fn is_in_queue(release: &Sent, is_right: bool) -> bool {
+    let kind = match is_right {
+        true => NSEventMask::RightMouseUp,
+        false => NSEventMask::LeftMouseUp,
+    };
+    let app = MainThreadMarker::new().map(NSApplication::sharedApplication);
+    let first = app.and_then(|app| {
+        let mode = NSString::from_str("NativaneLook");
+        app.nextEventMatchingMask_untilDate_inMode_dequeue(kind, None, &mode, false)
+    });
+    // One of the person's may be before it.
+    first.is_some_and(|event| event.timestamp() < release.time + 1e-6)
+}
+
+/// Whether a control has taken the release alone out of the queue, past the watch, and left this
+/// step there.
+fn is_after_release(sent: &Sent) -> bool {
+    let up = HELD.with_borrow(|held| held.as_ref().map(|held| (held.up, held.is_right)));
+    let Some((Some(Up::Posted(release)), is_right)) = up else {
+        return false;
+    };
+    if release == *sent || is_in_queue(&release, is_right) {
+        return false;
+    }
+    forget(&release);
+    COME.with_borrow_mut(|come| come.push((release, Ok(()))));
+    true
+}
+
+fn take_come(sent: &Sent) -> Option<Result<(), ActionError>> {
+    COME.with_borrow_mut(|come| {
+        let found = come.iter().position(|(one, _)| one == sent)?;
+        Some(come.remove(found).1)
+    })
 }
 
 /// Goes on in a loop that does not fall asleep, or not where the turns are.
@@ -218,6 +445,11 @@ pub(crate) fn is_in_hand() -> bool {
 /// It has come, or is not looked at any more.
 fn forget(sent: &Sent) {
     SENT.with_borrow_mut(|all| all.retain(|(one, _)| one != sent));
+}
+
+/// Whether nobody has seen it yet.
+fn is_waiting(sent: &Sent) -> bool {
+    SENT.with_borrow(|all| all.iter().any(|(one, _)| one == sent))
 }
 
 /// What has not come until now is too late.
@@ -265,6 +497,7 @@ impl Drop for Giving {
     fn drop(&mut self) {
         let_go();
         give_all_up();
+        COME.take();
         IS_IN_HAND.set(false);
         GIVES.take();
     }
@@ -277,6 +510,7 @@ fn is_key(event: &NSEvent) -> bool {
 impl HostInput {
     pub fn new(shared: Weak<Shared>) -> HostInput {
         let takes = move |event: &NSEvent| {
+            let depth = depth();
             if is_key(event) {
                 // Those that are made here go to the window. A page hands what it does not
                 // take to `NSApplication`, which would give it to whatever window is in front.
@@ -294,32 +528,36 @@ impl HostInput {
                 all.remove(found)
             });
             let has_come =
-                || COME.with_borrow(|come| come.as_ref().is_some_and(|(one, _)| one.is(event)));
+                || COME.with_borrow(|come| come.last().is_some_and(|(one, _)| one.is(event)));
             if sent.is_none() && has_come() {
                 // The watch of another backend has just let it through.
                 return false;
             }
             let Some((sent, is_allowed)) = sent else {
                 // One of a person, or a release that nobody waits for.
-                let is_press = matches!(
-                    event.r#type(),
-                    NSEventType::LeftMouseDown | NSEventType::RightMouseDown
-                );
                 IS_IN_HAND.set(false);
-                HELD.with_borrow_mut(|held| {
-                    if let Some(held) = held.as_mut().filter(|_| is_press) {
-                        held.of_person = Some(event.windowNumber());
-                    }
-                });
+                match is_press(event) {
+                    true => person_presses(event, depth),
+                    false => person_releases(event),
+                }
                 return false;
             };
-            let Some(is_allowed) = is_allowed else {
+            let Some(is_allowed) = is_allowed.filter(|_| !is_after_release(&sent)) else {
                 return true;
             };
             let result = is_allowed();
             let is_refused = result.is_err();
             IS_IN_HAND.set(!is_refused);
-            COME.set(Some((sent, result)));
+            COME.with_borrow_mut(|come| come.push((sent, result)));
+            if is_press(event) {
+                HELD.with_borrow_mut(|held| {
+                    if let Some(held) = held {
+                        held.depth = Some(depth);
+                        // Ours is the last one now.
+                        held.presses.clear();
+                    }
+                });
+            }
             is_refused
         };
         HostInput {
@@ -378,6 +616,7 @@ impl Shared {
         if sys::is_outermost() {
             IS_IN_HAND.set(false);
         }
+        look_for_release_of_person();
         let mut context = Context::from_waker(Waker::noop());
         let is_over = running.as_mut().poll(&mut context) == Poll::Ready(());
         if !is_over && !self.host_input.has_ended.get() {
@@ -724,11 +963,12 @@ fn is_password(focus: &NSView) -> bool {
         })
 }
 
+const HOLDS_BUTTON: &str = "the person at the computer holds a button of the pointer";
+
 /// Whether the person does not need the pointer and the keyboard.
 fn check_person(shared: &Shared) -> Result<(), ActionError> {
     if events::real_buttons() != 0 {
-        let reason = "the person at the computer holds a button of the pointer";
-        return Err(failed(reason));
+        return Err(failed(HOLDS_BUTTON));
     }
     let modifiers = Flags::Shift | Flags::Control | Flags::Option | Flags::Command;
     let key = shared.host_input.key.get();
@@ -742,12 +982,21 @@ fn check_person(shared: &Shared) -> Result<(), ActionError> {
 /// Whether the widget still has the pointer since the button went down here. If the person has
 /// pressed something else meanwhile, AppKit gives the rest to that.
 fn check_hold() -> Result<(), ActionError> {
-    match HELD.with_borrow(|held| held.as_ref().and_then(|held| held.of_person)) {
-        Some(_) => Err(failed(
+    match HELD.with_borrow(|held| held.as_ref().is_some_and(|held| !held.presses.is_empty())) {
+        true => Err(failed(
             "the person at the computer has pressed a button meanwhile",
         )),
-        None => Ok(()),
+        false => Ok(()),
     }
+}
+
+/// Whether all steps before this one could go on that a control had left in the queue.
+fn check_left() -> Result<(), ActionError> {
+    let refused = |come: &Vec<(Sent, Result<(), ActionError>)>| {
+        let mut all = come.iter().filter_map(|(_, result)| result.clone().err());
+        all.next()
+    };
+    COME.with_borrow(refused).map_or(Ok(()), Err)
 }
 
 /// Whether the widget has begun what macOS does with the real pointer. It has not come to that.
@@ -804,8 +1053,14 @@ async fn give(
     }
     let result = give_pointer(&target, request).await;
     // Before the next request.
-    release_in_time(request).await;
-    result
+    let released = release_in_time(request).await;
+    match (result, released) {
+        (Ok(()), released) => released,
+        (Err(error), Err(ActionError::Failed(also))) if also == TAKEN_OVER => {
+            Err(failed(format!("{error}; {TAKEN_OVER}")))
+        }
+        (Err(error), _) => Err(error),
+    }
 }
 
 /// Waits until this event is taken, and then for the turns that it has asked for. Returns
@@ -823,10 +1078,6 @@ async fn arrived(
             all.pop_front();
         }
     });
-    let come = || {
-        let come = COME.with_borrow_mut(|come| come.take_if(|(one, _)| *one == sent));
-        come.map(|(_, result)| result)
-    };
     let mut result = None;
     // A control that follows the pointer may take it out of the queue, past the watch. One that
     // wants the release alone leaves the rest there, as with a user. If it is taken before that
@@ -834,7 +1085,7 @@ async fn arrived(
     const LEFT: Duration = Duration::from_millis(100);
     let (since, mut rounds) = (Instant::now(), 0);
     until(|| {
-        result = come();
+        result = take_come(&sent);
         if result.is_none() && sent.is_current() {
             forget(&sent);
             result = Some(Ok(()));
@@ -960,13 +1211,21 @@ async fn give_pointer(target: &Target, request: &InputRequest) -> Result<(), Act
                 let is_allowed = move || {
                     check_person(&there.shared)?;
                     match held {
-                        Some(_) if there.is_there() => check_hold(),
+                        Some(_) if there.is_there() => check_hold().and_then(|()| check_left()),
                         Some(_) => Err(failed(GONE)),
                         None => there.check_place(to).map(drop).map_err(has_changed),
                     }
                 };
-                let arrived = arrived(Sent::of(&event), held.is_some(), is_allowed, request).await;
-                check_arrived(target, arrived, request, *step)?;
+                let sent = Sent::of(&event);
+                let arrived = arrived(sent, held.is_some(), is_allowed, request).await;
+                match arrived {
+                    // The answer waits for what becomes of it.
+                    Some(Ok(())) if is_waiting(&sent) => HELD.with_borrow_mut(|held| {
+                        let left = held.as_mut().map(|held| &mut held.left);
+                        left.into_iter().for_each(|left| left.push((sent, *step)));
+                    }),
+                    arrived => check_arrived(target, arrived, request, *step)?,
+                }
                 if held.is_some() {
                     pictures().await;
                     check_begun()?;
@@ -1006,7 +1265,10 @@ async fn give_pointer(target: &Target, request: &InputRequest) -> Result<(), Act
                     count,
                     first: Some(FirstClick::on(&found)),
                     buttons: Some(ButtonDown::new(is_right)),
-                    of_person: None,
+                    depth: None,
+                    presses: Vec::new(),
+                    left: Vec::new(),
+                    up: None,
                 }));
                 shared.host_input.pressed.set(Some(Instant::now()));
                 post(window, &event, false);
@@ -1027,7 +1289,8 @@ async fn give_pointer(target: &Target, request: &InputRequest) -> Result<(), Act
             }
             InputStep::Up(_) => {
                 check_hold()?;
-                release_in_time(request).await;
+                release_in_time(request).await?;
+                check_begun()?;
                 pictures().await;
                 if target.is_there() {
                     // While a button was held, AppKit tells of no area.
