@@ -106,15 +106,17 @@ internal static class AppKitTests
     {
         Begin();
         var window = global::AppKitProgram.Open(0);
-        StartTests.LoopUntil(() => SizeOf(window) == (560, 320));
+        var page = global::AppKitProgram.Pages[1];
+        StartTests.LoopUntil(() => SizeOf(page, "frame") == (400, 320));
         using (new Pool())
         {
             Resize(window, 200, 50);
         }
         // Once AppKit has laid it out.
         Pass();
-        var (width, height) = SizeOf(window);
-        Check.That(width >= 300 && height >= 140, $"{width} by {height}");
+        var (size, least) = (SizeOf(page, "frame"), SizeOf(page, "fittingSize"));
+        Check.That(least.Width > 100 && least.Height > 100, $"{least}");
+        Check.That(size.Width >= least.Width && size.Height >= least.Height, $"{size}, {least}");
         global::AppKitProgram.Running!.Quit();
         Close(window);
     }

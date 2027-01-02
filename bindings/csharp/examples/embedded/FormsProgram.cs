@@ -14,6 +14,8 @@ internal sealed class FormsProgram : Form
     // The window with its list and its own page.
     internal FormsProgram()
     {
+        // All sizes are those of 100 %. Windows Forms scales them at the end.
+        SuspendLayout();
         Text = "Preferences";
         AutoScaleDimensions = new SizeF(96, 96);
         AutoScaleMode = AutoScaleMode.Dpi;
@@ -36,5 +38,7 @@ internal sealed class FormsProgram : Form
         // The last one gets its place first.
         Controls.AddRange([general, appearance, list]);
         list.SelectedIndex = 1;
+        ResumeLayout(false);
+        PerformLayout();
     }
 }

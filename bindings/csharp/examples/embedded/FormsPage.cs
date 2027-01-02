@@ -72,7 +72,9 @@ internal sealed partial class FormsPage(Nativane.App app, Func<Ui, Window> build
     protected override void OnGotFocus(EventArgs e)
     {
         base.OnGotFocus(e);
-        SetFocus(GetNextDlgTabItem(page, 0, isBackwards ? 1 : 0));
+        var first = GetNextDlgTabItem(page, 0, 0);
+        // Before the first one comes the last.
+        SetFocus(isBackwards ? GetNextDlgTabItem(page, first, 1) : first);
         isBackwards = false;
     }
 

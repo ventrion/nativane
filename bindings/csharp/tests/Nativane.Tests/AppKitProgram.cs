@@ -70,12 +70,12 @@ internal static unsafe partial class AppKitProgram
     internal static void Resize(nint window, double width, double height) =>
         SendSize(window, Selector("setContentSize:"), new Size(width, height));
 
-    internal static (double Width, double Height) SizeOf(nint window)
+    internal static (double Width, double Height) SizeOf(nint view, string of)
     {
         using var pool = new Pool();
         // As a text, as what returns a structure is called in another way on each processor:
-        // `NSRect: {{0, 0}, {560, 320}}`.
-        var frame = Send(Send(window, "contentView"), "valueForKey:", Text("frame"));
+        // `NSRect: {{0, 0}, {560, 320}}`, or only the last part.
+        var frame = Send(view, "valueForKey:", Text(of));
         var text = Marshal.PtrToStringUTF8(Send(Send(frame, "description"), "UTF8String"))!;
         var size = text[(text.LastIndexOf('{') + 1)..].TrimEnd('}').Split(',');
         return (double.Parse(size[0], CultureInfo.InvariantCulture),

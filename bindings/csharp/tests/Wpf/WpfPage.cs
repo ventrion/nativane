@@ -64,9 +64,10 @@ internal sealed partial class WpfPage : HwndHost
     {
         var isLast = request.FocusNavigationDirection
             is FocusNavigationDirection.Last or FocusNavigationDirection.Previous;
-        var field = GetNextDlgTabItem(page, 0, isLast ? 1 : 0);
-        SetFocus(field);
-        return field != 0;
+        var first = GetNextDlgTabItem(page, 0, 0);
+        // Before the first one comes the last.
+        SetFocus(isLast ? GetNextDlgTabItem(page, first, 1) : first);
+        return first != 0;
     }
 
     // Tab goes from field to field, and after the last one to the next element.

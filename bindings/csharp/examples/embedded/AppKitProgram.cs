@@ -8,7 +8,7 @@ using static ObjC;
 internal static unsafe class AppKitProgram
 {
     private const int Side = 160;
-    private static readonly nint[] Pages = new nint[2];
+    internal static readonly nint[] Pages = new nint[2];
 
     internal static Running? Running { get; private set; }
 
@@ -71,7 +71,8 @@ internal static unsafe class AppKitProgram
     private static void Place(nint content, nint page)
     {
         Send(page, "setFrame:", new Rectangle(Side, 0, 560 - Side, 320));
-        // It gets wider and higher with the window.
+        // It gets wider and higher with the window, and AppKit makes that no smaller than the page
+        // needs.
         _ = Send(page, "setAutoresizingMask:", 2 | 16);
         _ = Send(content, "addSubview:", page);
     }
