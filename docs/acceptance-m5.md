@@ -64,6 +64,73 @@ All three found `nativane skill install` by themselves, installed it and built a
 ### What stays open
 
 - Whether `nativane skill install` should ask for `--language` where no file shows one, instead of installing all. It would change what [ADR 0032](adr/0032-the-command-installs-the-skill.md) says.
-- The guide has no dragging. It would be a part more for each platform and language.
-- Keys and pointer for a `NativeHost` through the inspection, or a way to test them that the skill shows.
-- Not tried: Rust, Windows, macOS and the browser, dark colours of the models' controls, and a second run of any pair. One of the three models is not a small one.
+- The guide has no code for dragging, only a sentence for GTK4. It would be a part more for each platform and language.
+- Not tried: Rust, Windows, macOS and the browser, dark colours of the models' controls, and a second run of a pair but for [the level](#the-level-again-with-a-pointer-and-keys-for-the-agent). One of the three models is not a small one.
+
+## The level again, with a pointer and keys for the agent
+
+Since the first trial an agent can try a control of its own: `press`, `drag`, `hover`, `wheel`, `key` and `type`, and the skill has a section on it. Taken on 2027-01-02 with the revision `54f43813`, on Linux with GTK4.
+
+### What was asked
+
+First, the C++ program of G that had crashed at the first movement of the mouse, built with the library of that revision. `nativane drag level 2,5 150,5` ends it, with the exit code 3 and this message:
+
+> nativane: drag on level: the application closed the connection before it answered: it may have ended. An action may still have taken effect. (unexpected end of file)
+
+The program itself printed nothing. The skill tells to read its stderr in that case.
+
+Then the level, with the same task, judge and way of keeping the runs apart: G three times in each of Python, C++ and Go, C once in each. One run says little, and three still say not much.
+
+### Results
+
+Of the calls of `nativane`, "new" are those of `press`, `drag`, `hover` (`h`), `key` and, in no run, `wheel` and `type`. "Refused" counts the new ones: `d` the node was disabled, mostly on purpose to try Lock; `f` the focus was not in the host; `n` `key` for another node; `o` another reason. "Found" says whether the run saw a wrong handler of its own by the new commands and repaired it.
+
+| Model | Language | Checks of 39 | Seconds | Starts (failed) | Calls of `nativane` | New: press, drag, key | Refused | Found |
+|---|---|---|---|---|---|---|---|---|
+| G | Python | 36 | 198 | 12 (1) | 73 | 2, 7, 5 | 1 d, 1 f | yes |
+| G | Python | 36 | 198 | 9 (0) | 118 | 12, 13, 15 | 1 d, 3 f, 1 n, 1 o | yes |
+| G | Python | 39 | 451 | 25 (3) | 100 | 3, 8, 15 | 1 d, 3 n | yes |
+| G | C++ | 33 | 278 | 21 (7) | 162 | 7, 4, 20 | 2 d, 3 f, 1 n, 1 o | no |
+| G | C++ | 39 | 252 | 5 (4) | 38 | 2, 3, 3 | 1 d | no |
+| G | C++ | 39 | 186 | 8 (4) | 82 | 5, 2, 6 | 3 d, 1 f | no |
+| G | Go | 39 | 246 | 10 (8) | 68 | 5, 5, 17 | 2 d, 1 f, 1 o | yes |
+| G | Go | 39 | 341 | 13 (8) | 67 | 4, 12, 10 | 1 d, 2 n | yes |
+| G | Go | 39 | 230 | 21 (9) | 92 | 14, 6, 8 | 1 d, 4 o | yes |
+| C | Python | 39 | 115 | 1 (0) | 28 | 2, 2, 2 | 1 d | no |
+| C | C++ | 38 | 187 | 3 (1) | 120 | 0, 8, 18 | 9 f, 4 o | yes |
+| C | Go | 38 | 174 | 5 (3) | 36 | 1, 1, 6 | 1 d, 1 f | no |
+| G, repeated | Python | 39 | 198 | 14 (1) | 128 | 7, 35, 10, 1 h | 2 d, 1 n, 9 o | yes |
+| G, repeated | Python | 39 | 99 | 5 (0) | 35 | 2, 2, 5 | 1 d, 1 o | no |
+
+The other reasons: a place outside the host, a part that there is none of, a widget that took no input, a command line that was wrong, and an application that was not running.
+
+All used `press` or `drag`; none took `click` where it meant `press`. Five also called `click` on a part of the level, which runs the application's handler for the part; one of them did so to tell its control from its handler.
+
+What was wrong at the end:
+
+- **A screen reader got no value** (G, Python, twice): the class did not implement `Gtk.AccessibleRange`. No command of `nativane` shows that: `node` gives the value of the host, which the application says itself. With the interface added by us, the first of the two passes all 39 checks.
+- **The level did not stop at the ends** (G, C++): a place beside the bar left the value as it was. A `drag` past an end would have shown it; the run dragged only within.
+- **A press on a segment chose another** (C, Go): the bar was drawn narrower than the widget. A `press` on a drawn segment and a picture would have shown it.
+- **Lock did not disable the host** (C, C++), only the widget in it, which a screen reader was not told. `tree` shows it.
+
+### What they stumbled over
+
+- **The value for a screen reader** in Python, two runs of three. The section of the guide on screen readers did not name the interface.
+- **The drag of GTK4** (G, in three Python and two Go runs of the first twelve): the arguments of `GtkGestureDrag`, which give how far the pointer is from where it was pressed. `drag` showed it, and all repaired it. In the first trial this was left wrong or crashed.
+- **Tab with `key` on a button or a checkbox**, four runs of the first twelve: they wanted to see Tab come into the control. That is refused, and the message names what the node has instead.
+- **Keys without the focus.** The message says what to do, and they did it.
+
+### What was repaired
+
+- The guide says that the class needs `GtkAccessibleRange`, and that nothing says so when it is missing. Both repeated runs in Python, whose skill had this sentence, implement it.
+- The skill says that `key` cannot try that Tab comes into the control from a node of Nativane. One of the repeated runs still tried it.
+- The skill says how to try the ends: a `drag` may leave the host, with `--` before a place that starts with `-`. The repeated runs had a first form of this sentence, which wrongly said that every place outside is refused; the text as it is now was not tried.
+- The guide says what the signals of `GtkGestureDrag` give. Not tried with a model.
+
+### What stays open
+
+- What a screen reader gets from a control of one's own cannot be tried with `nativane`.
+- Nor can Tab into it from a node of Nativane.
+- A place that starts with `-` needs `--` on the command line, where `wheel` takes `-3` without.
+- A program that the drag crashes in C++ may leave nothing in its output.
+- `wheel` and `type` were never used, and `hover` once: the task asks for neither a wheel nor text.

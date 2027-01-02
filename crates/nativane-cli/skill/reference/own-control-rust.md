@@ -471,6 +471,8 @@ export function makeStars(name, onChange) {
 
 What the mouse can do, the keys must do too. Here a click on a star chooses it. The arrows go one up or down, Home and End go to the ends, and a digit chooses directly.
 
+A control that is dragged has GTK4 follow it with `GtkGestureDrag`: its signal `drag-begin` gives the place of the press, and `drag-update` and `drag-end` give how far the pointer is from there, not where it is.
+
 - A click also takes the focus.
 - Tab must stop at the control. Each platform has a word for that, such as `focusable`.
 - Give back every key that you have no use for. Otherwise Tab, the shortcuts and Enter do not work while the control has the focus.
