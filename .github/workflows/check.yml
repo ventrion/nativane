@@ -527,7 +527,8 @@ jobs:
           if ($env:NVDA_EXTRA) {
             [IO.File]::WriteAllBytes("$env:RUNNER_TEMP/extra.zip", [Convert]::FromBase64String($env:NVDA_EXTRA))
             Expand-Archive "$env:RUNNER_TEMP/extra.zip" extra
-            if (Test-Path extra/steps.txt) { $steps = @("extra/steps.txt") }
+            $own = @(Get-ChildItem extra/steps*.txt | Sort-Object Name | ForEach-Object FullName)
+            if ($own) { $steps = $own }
           }
           scripts/windows/nvda/trial.ps1 -Steps $steps
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

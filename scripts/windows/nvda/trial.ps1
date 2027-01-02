@@ -46,7 +46,7 @@ public static class Keys {
     }
 }
 '@
-Add-Type -AssemblyName System.Drawing, System.Windows.Forms, UIAutomationClient, UIAutomationTypes
+Add-Type -AssemblyName System.Drawing, System.Windows.Forms
 
 # name = virtual key, scan code (0: ask Windows), whether the key is extended
 $names = @{
@@ -134,24 +134,6 @@ function Write-Speech([double] $patience = 2.0, [double] $quiet = 0.8, [double] 
     }
     if ($beeps) { Write-Line "  > ($beeps beeps)" }
     if (-not $said -and -not $beeps) { Write-Line '  > (nothing)' }
-}
-
-function Write-Tree($element, [int] $depth) {
-    $walker = [Windows.Automation.TreeWalker]::ControlViewWalker
-    $c = $element.Current
-    $parts = @(($c.ControlType.ProgrammaticName -replace 'ControlType.', ''), "'$($c.Name)'", $c.ClassName)
-    if ($c.HelpText) { $parts += "help='$($c.HelpText)'" }
-    if (-not $c.IsEnabled) { $parts += 'disabled' }
-    if ($c.HasKeyboardFocus) { $parts += 'focused' }
-    Write-Line ('  | ' + ('  ' * $depth) + ($parts -join ' '))
-    $child = $walker.GetFirstChild($element)
-    $count = 0
-    while ($child -and $count -lt 12) {
-        Write-Tree $child ($depth + 1)
-        $child = $walker.GetNextSibling($child)
-        $count++
-    }
-    if ($child) { Write-Line ('  | ' + ('  ' * ($depth + 1)) + '...') }
 }
 
 $script:program = $null
@@ -271,11 +253,6 @@ try {
                         $pen.CopyFromScreen(0, 0, 0, 0, $picture.Size)
                         $picture.Save((Join-Path $Out "$rest.png"))
                         $pen.Dispose(); $picture.Dispose()
-                    }
-                    # The tree of UI Automation, to tell who is at fault.
-                    'tree' {
-                        $window = [Keys]::GetForegroundWindow()
-                        Write-Tree ([Windows.Automation.AutomationElement]::FromHandle($window)) 0
                     }
                     default { throw "no step '$step'" }
                 }
