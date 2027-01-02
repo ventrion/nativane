@@ -377,7 +377,7 @@ gtk_tests() {
     local shard words filter skipped=() pids=() failed=() passed=()
     rm -rf "$dir"
     mkdir -p "$dir"
-    cargo test --locked -p nativane-gtk --features host-input --lib --test ends || return
+    cargo test --locked -p nativane-gtk --features host-input --lib --test ends --test color_scheme || return
     # A window that never closes ends here, long before the part's limit.
     for shard in "${!gtk_shards[@]}"; do
         read -ra words <<< "${gtk_shards[shard]}"
@@ -467,6 +467,9 @@ gtk_lane_rust() {
     # A program that ends by the input of an agent, as the command tells it.
     step input-test timeout --kill-after=10 120 \
         cargo test --locked -p nativane --features inspect --test input_that_ends
+    # What the inspection and other threads ask for in a loop that is never idle.
+    step never-idle-test timeout --kill-after=10 60 \
+        cargo test --locked -p nativane --features inspect --test never_idle
     # The handle of an extension, around a widget of a library in Rust.
     step extension-test timeout --kill-after=10 120 \
         cargo test --locked -p nativane-extension-test --features gtk --test extension_gtk

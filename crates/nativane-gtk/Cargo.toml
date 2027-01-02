@@ -16,6 +16,11 @@ categories = ["gui"]
 name = "ends"
 harness = false
 
+# A program of its own, as what it looks at happens once in a process.
+[[test]]
+name = "color_scheme"
+harness = false
+
 [lints]
 workspace = true
 

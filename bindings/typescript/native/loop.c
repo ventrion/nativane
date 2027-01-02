@@ -675,19 +675,21 @@ static napi_value loop_run(napi_env env, napi_callback_info info)
 }
 
 #ifdef NATIVANE_TEST_SUPPORT
-/* testLoop(): how many steps have run, how often libuv ran within one, and whether the
-   watcher can wait for libuv. */
+/* testLoop(): how many steps have run, how often libuv ran within one, whether the watcher can
+   wait for libuv, and whether this is within a step. */
 static napi_value test_loop(napi_env env, napi_callback_info info)
 {
     (void)info;
-    napi_value result, steps, within, watches;
+    napi_value result, steps, within, watches, stepping;
     if (napi_create_object(env, &result) != napi_ok
             || napi_create_double(env, here != NULL ? here->steps : 0, &steps) != napi_ok
             || napi_create_double(env, here != NULL ? here->rounds_within : 0, &within) != napi_ok
             || napi_get_boolean(env, here != NULL && !here->is_blind, &watches) != napi_ok
+            || napi_get_boolean(env, here != NULL && here->stepping != 0, &stepping) != napi_ok
             || napi_set_named_property(env, result, "steps", steps) != napi_ok
             || napi_set_named_property(env, result, "roundsWithin", within) != napi_ok
-            || napi_set_named_property(env, result, "watches", watches) != napi_ok)
+            || napi_set_named_property(env, result, "watches", watches) != napi_ok
+            || napi_set_named_property(env, result, "isStepping", stepping) != napi_ok)
         return NULL;
     return result;
 }

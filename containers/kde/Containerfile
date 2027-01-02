@@ -10,6 +10,7 @@ RUN apt-get update \
         dbus-user-session \
         gsettings-desktop-schemas \
         kwin-wayland \
+        plasma-integration \
         python3-dbus \
         wl-clipboard \
         xdg-desktop-portal \
