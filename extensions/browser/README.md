@@ -25,7 +25,7 @@ browser(ui).address(address).grow(1);
 
 With `.on_address(move |now| address.set(now))` the signal follows the user. Without it, a user who goes to another page comes back.
 
-[examples/browser.rs](https://github.com/ventrion/nativane/blob/main/extensions/browser/examples/browser.rs) is a small browser, which is also there in [C++](https://github.com/ventrion/nativane/blob/main/extensions/browser/examples/browser.cpp), [Python](https://github.com/ventrion/nativane/blob/main/extensions/browser/examples/browser.py) and [Go](https://github.com/ventrion/nativane/blob/main/extensions/browser/go/examples/browser/main.go). All functions are in [extension.toml](https://github.com/ventrion/nativane/blob/main/extensions/browser/extension.toml).
+[examples/browser.rs](https://github.com/ventrion/nativane/blob/main/extensions/browser/examples/browser.rs) is a small browser, which is also there in [C++](https://github.com/ventrion/nativane/blob/main/extensions/browser/examples/browser.cpp), [Python](https://github.com/ventrion/nativane/blob/main/extensions/browser/examples/browser.py), [Go](https://github.com/ventrion/nativane/blob/main/extensions/browser/go/examples/browser/main.go) and [TypeScript](https://github.com/ventrion/nativane/blob/main/extensions/browser/typescript/examples/browser.ts). All functions are in [extension.toml](https://github.com/ventrion/nativane/blob/main/extensions/browser/extension.toml).
 
 ## What it needs
 
@@ -38,7 +38,13 @@ On macOS nothing: WKWebView is part of the system. On Linux it needs GTK 4.14 an
 
 Nothing else of Nativane needs WebKitGTK.
 
-**Ubuntu 24.04 needs one thing more: an AppArmor profile for your application.** The sandbox of the engine needs user namespaces, which Ubuntu 24.04 gives only to a program whose profile says so. Without one the application ends at its first view, with `bwrap: setting up uid map: Permission denied`, also while you develop it. This file, say `/etc/apparmor.d/my-application`, allows it to the program that it names, and `sudo apparmor_parser -r /etc/apparmor.d/my-application` loads it. The package of your application should bring it along:
+**Ubuntu 24.04 needs one thing more: an AppArmor profile for your application.** The sandbox of the engine needs user namespaces, which Ubuntu 24.04 gives only to a program whose profile says so. Without one no view of the engine is made, also while you develop the application: the place of the view stays empty, the application runs on, each address or HTML that it gives is an `on_error`, and the first one also writes a line to the standard error. The error says:
+
+```text
+The sandbox of the web engine is not allowed for this program on this system, so no page is shown. On Ubuntu 24.04 give your program an AppArmor profile with `userns`, as in https://nativane.dev/docs/browser/#what-it-needs.
+```
+
+To find this out, the library runs `bwrap` once before the first view, which takes a few milliseconds. The sandbox stays on: nothing here switches it off. This file, say `/etc/apparmor.d/my-application`, allows it to the program that it names, and `sudo apparmor_parser -r /etc/apparmor.d/my-application` loads it. The package of your application should bring it along:
 
 ```text
 abi <abi/4.0>,
@@ -47,12 +53,12 @@ profile my-application /opt/my-application/my-application flags=(unconfined) {
 }
 ```
 
-In Python the program is the interpreter, such as that of a virtual environment of your application, at the place to which its link leads. Ubuntu 26.04 needed no profile when we tried it.
+In Python the program is the interpreter, such as that of a virtual environment of your application, at the place to which its link leads, and in TypeScript it is `node`. Ubuntu 26.04 needed no profile when we tried it.
 
 **If the engine is missing** when an application runs:
 
 - A program in Rust, C++ or Go does not start. The loader of the system names the file: `error while loading shared libraries: libwebkitgtk-6.0.so.4: cannot open shared object file: No such file or directory`.
-- In Python the application runs, and making a view is an error that ends with what to install: `the library nativane_browser cannot be loaded: libwebkitgtk-6.0.so.4: cannot open shared object file: No such file or directory. The variable NATIVANE_BROWSER_LIBRARY can name the file. The browser view needs WebKitGTK 6.0: install libwebkitgtk-6.0-4 on Debian and Ubuntu, or webkitgtk6.0 on Fedora`.
+- In Python and TypeScript the application runs, and making a view is an error that ends with what to install: `the library nativane_browser cannot be loaded: libwebkitgtk-6.0.so.4: cannot open shared object file: No such file or directory. The variable NATIVANE_BROWSER_LIBRARY can name the file. The browser view needs WebKitGTK 6.0: install libwebkitgtk-6.0-4 on Debian and Ubuntu, or webkitgtk6.0 on Fedora`.
 
 ## What it does
 
@@ -149,7 +155,7 @@ A menu that is open there, of the page or of a `<select>`, may stay until the us
 The browser view does not run on Windows or in a browser yet.
 
 - **In Rust** an application with it builds there and runs, but the place of the node stays empty: no page is shown, no event comes and no error says why.
-- **C++, Python and Go** have no package for Windows.
+- **C++, Python and Go** have no package for Windows. **That for TypeScript** can be installed there, but has no library for it: making a view is an error that says so.
 
 ## Tried
 

@@ -43,9 +43,12 @@ pub(crate) const FOLLOW: u32 = 5;
 /// The loop of a program has got Tab, and has done with it what it does.
 pub(crate) const TABBED: u32 = 6;
 
+/// The user has let go of what the groups for screen readers waited for.
+pub(crate) const GROUPS: u32 = 7;
+
 /// The pointer and keys of an agent may go on, see [`host_input`](crate::host_input).
 #[cfg(feature = "host-input")]
-pub(crate) const INPUT: u32 = 7;
+pub(crate) const INPUT: u32 = 8;
 
 /// How long messages may hold up a turn, if there is no end of them: a control
 /// that draws itself whenever it has done so, for example. Input alone comes no

@@ -50,7 +50,7 @@ pub(crate) use classes::{Listener, ProcessListener, new_content_view, open_menu,
 pub(crate) use clipboard::{Board, Clipboard};
 pub(crate) use embedded::{Monitor, Shell, Way as KeyWay, is_hidden, view_under, way_from};
 pub(crate) use files::{Panel, Wish};
-pub(crate) use group::{Group, put_into_group, told, told_around};
+pub(crate) use group::{Group, put_into_group, tell_gone, told, told_around};
 pub(crate) use host::{HostView, class_name, next_in_chain};
 pub(crate) use image::{ImageView, Picture, decode};
 pub(crate) use label::{new_label, set_font, set_style, set_title};

@@ -1,5 +1,7 @@
 # Put Nativane into an application that you have
 
+<!-- without: TypeScript -->
+
 <!-- summary: A page of a program that exists, with its own windows and loop, comes from Nativane. -->
 
 At the end you have a program of GTK, Win32 or AppKit whose window, sidebar and loop are its own, and whose page "Appearance" comes from Nativane. This is the way to write a settings page, a panel or a new part of a large program once and show it on each system, or to move a program over one part at a time.
@@ -16,7 +18,7 @@ At the end you have a program of GTK, Win32 or AppKit whose window, sidebar and 
   your program    the page of Nativane
 ```
 
-The program is the example `embedded`, in Rust, C++, Python and Go. The page is the same on every platform; the few lines that put it into the window are those of each platform. C has the same with `nva_app_new_within`, `nva_app_start` and `nva_gtk_window_widget`, `nva_win32_window_widget` or `nva_appkit_window_widget`. If you have not used Nativane yet, read [A form](form.md) first.
+The program is the example `embedded`, in Rust, C++, Python and Go. TypeScript cannot do this yet: its binding has no `start`. The page is the same on every platform; the few lines that put it into the window are those of each platform. C has the same with `nva_app_new_within`, `nva_app_start` and `nva_gtk_window_widget`, `nva_win32_window_widget` or `nva_appkit_window_widget`. If you have not used Nativane yet, read [A form](form.md) first.
 
 ## 1. The page
 

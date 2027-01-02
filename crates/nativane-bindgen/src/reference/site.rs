@@ -11,8 +11,8 @@ use std::io;
 use serde::Serialize;
 
 use super::{
-    Cpp, FILES, Go, METHODS, Page, Python, ReferenceError, Rust, Spelling, directive, methods_of,
-    note, spell,
+    Cpp, FILES, Go, METHODS, Page, Python, ReferenceError, Rust, Spelling, TypeScript, directive,
+    methods_of, note, spell,
 };
 use crate::rust::snake;
 use crate::{Children, Kind, Spec, Type};
@@ -302,7 +302,7 @@ const RECORDS: [&str; 11] = [
 ];
 
 /// The languages, in the order of [`FILES`] after the skill.
-const SPELLINGS: [&dyn Spelling; 4] = [&Rust, &Cpp, &Python, &Go];
+const SPELLINGS: [&dyn Spelling; 5] = [&Rust, &Cpp, &Python, &Go, &TypeScript];
 
 /// Puts the data together. `read` gets the content of a file by its path from
 /// the root of the repository.

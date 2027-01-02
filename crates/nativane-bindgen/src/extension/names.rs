@@ -6,7 +6,7 @@ use std::collections::HashSet;
 
 use super::{DRAW, Extension, go_package};
 use crate::rust::snake;
-use crate::{SpecError, cpp, go, python, rust_binding};
+use crate::{SpecError, cpp, go, python, rust_binding, typescript};
 
 /// What a name is of.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -92,6 +92,7 @@ const WORDS: &[(&str, &[&str])] = &[
         "a word of Rust",
         &["Self", "macro_rules", "raw", "safe", "union"],
     ),
+    ("a word of TypeScript", typescript::KEYWORDS),
 ];
 
 /// Names that the generated code or the frame uses, for a method of a handle. Those that
@@ -112,6 +113,14 @@ const METHODS: &[(&str, &[&str])] = &[
     (
         "a name that the code for Python uses",
         &["builtins", "self"],
+    ),
+    // With the `_` of a call that only the package uses, these are members of a handle.
+    (
+        "a name that the code for TypeScript uses",
+        &[
+            "app", "append", "change", "handle", "insert", "is_node", "is_open", "method", "on",
+            "property", "with",
+        ],
     ),
     (
         "a macro of <windows.h>, which code for C and C++ has",
@@ -188,6 +197,11 @@ const TYPES: &[(&str, &[&str])] = &[
     ),
     ("a name that the code for Python uses", &["builtins"]),
     ("a name that the code for Go uses", &["C", "New"]),
+    // What the generated code imports from the package `nativane`.
+    (
+        "a name that the code for TypeScript uses",
+        &["Handler", "Property", "Ui"],
+    ),
 ];
 
 /// A name for a package that the generated code has another use for.
@@ -220,26 +234,29 @@ pub(super) fn check(entry: &str, name: &str, role: Role) -> Result<(), SpecError
         }
     }
     // What the binding of the core for each language has already, on the frames too.
-    let by_core: [Option<&str>; 4] = match role {
+    let by_core: [Option<&str>; 5] = match role {
         Role::Method => [
             rust_binding::expected_property(name),
             cpp::expected_property(name),
             python::expected_property(name),
             go::expected_property(name),
+            typescript::expected_property(name),
         ],
         Role::Type => [
             rust_binding::expected_type(name),
             cpp::expected_type(name),
             python::expected_type(name),
             go::expected_type(name),
+            typescript::expected_type(name),
         ],
-        Role::Parameter | Role::Shape | Role::Other => [None; 4],
+        Role::Parameter | Role::Shape | Role::Other => [None; 5],
     };
     let languages = [
         "a name that the code for Rust uses",
         "a name that the code for C++ uses",
         "a name that the code for Python uses",
         "a name that the code for Go uses",
+        "a name that the code for TypeScript uses",
     ];
     match by_core
         .iter()

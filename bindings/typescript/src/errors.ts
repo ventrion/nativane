@@ -84,6 +84,15 @@ export interface Place {
 /** The directory of this package, as the frames of its functions have it. */
 const OURS = new URL(".", import.meta.url).href;
 
+/** Those of the bindings of extensions, whose frames no error names either. */
+const BINDINGS: string[] = [];
+
+/** Takes the directory of a module of the binding of an extension, by its URL. */
+export function addBinding(module: string): void {
+  const directory = new URL(".", module).href;
+  if (!BINDINGS.includes(directory)) BINDINGS.push(directory);
+}
+
 /**
  * A call, to name in its errors. It is made in the method that the application has called.
  *
@@ -102,6 +111,7 @@ export class Call {
     for (const frame of frames(this)) {
       const file = frame.getFileName();
       if (file === null || file === undefined || file.startsWith("node:")) continue;
+      if (BINDINGS.some((directory) => file.startsWith(directory))) continue;
       if (file.startsWith(OURS)) {
         if (frame.getFunctionName() !== RUN) continue;
         // The application has given the method itself to the binding, as in

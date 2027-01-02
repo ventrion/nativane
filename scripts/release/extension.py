@@ -95,6 +95,18 @@ def describe(directory: Path, nativane: str) -> None:
         if len(wanted) != 1 or not fits(wanted[0], nativane):
             fail(f"go/go.mod has to require {GO_NATIVANE} v{nativane}")
 
+    npm = extension.get("npm", "")
+    if npm:
+        manifest_file = directory / "typescript" / "package.json"
+        if not manifest_file.is_file():
+            fail("typescript/package.json is not there")
+        described = json.loads(manifest_file.read_text(encoding="utf-8"))
+        if described.get("name") != npm or described.get("version") != version:
+            fail(f'typescript/package.json has to say "name": "{npm}" and "version": "{version}"')
+        wanted = described.get("peerDependencies", {}).get("nativane", "")
+        if not re.fullmatch(r"~\d+\.\d+\.\d+", wanted) or not fits(wanted[1:], nativane):
+            fail(f'typescript/package.json has to have "nativane": "~{nativane}" as a peer dependency')
+
     if not (directory / "include" / f"{prefix}.hpp").is_file():
         fail(f"include/{prefix}.hpp is not there: run nativane-bindgen")
 
@@ -110,6 +122,7 @@ def describe(directory: Path, nativane: str) -> None:
         "version": version,
         "module": module,
         "python": python,
+        "npm": npm,
         "cargo_target": Path(metadata["target_directory"]).as_posix(),
     }
     for key, value in values.items():

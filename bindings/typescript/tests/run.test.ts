@@ -174,15 +174,16 @@ test("applications run one after the other and at the same time", { timeout: 20_
   one.close();
   await first;
   // The third begins in a handler of the second, and the second ends before it.
-  let third!: [Promise<void>, Window];
+  let third: [Promise<void>, Window] | undefined;
   let button!: Button;
   const [second, two] = open("Two", (ui) => (button = ui.button().onClick(() => (third = open("Three")))));
   await perform(button, "click");
-  await after(5);
+  // The limit of the test is that of this.
+  while (third === undefined) await stepped();
   two.close();
   await second;
+  await stepped();
   assert.deepEqual(closed, ["One", "Two"]);
-  await after(5);
   third[1].close();
   await third[0];
   assert.deepEqual(closed, ["One", "Two", "Three"]);

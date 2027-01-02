@@ -1,0 +1,18 @@
+{
+  "name": "@nativane/sample",
+  "version": "0.2.0",
+  "description": "A number with two buttons",
+  "private": true,
+  "license": "Apache-2.0",
+  "type": "module",
+  "exports": "./src/index.ts",
+  "engines": {
+    "node": ">=24"
+  },
+  "dependencies": {
+    "koffi": "3.6.0"
+  },
+  "peerDependencies": {
+    "nativane": "~0.2.0"
+  }
+}

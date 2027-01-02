@@ -6,17 +6,24 @@ At the end you have a window that sends off 100 parcels. A bar shows the progres
 
 <!-- picture: guide_thread main -->
 
-The program is `guide_thread`. It is in [docs/guides/thread](thread) in Rust, C++, Python and Go. All four do the same and use the same ids. If you have not used Nativane yet, read [A form](form.md) first.
+The program is `guide_thread`. It is in [docs/guides/thread](thread) in Rust, C++, Python, Go and TypeScript. All five do the same and use the same ids. If you have not used Nativane yet, read [A form](form.md) first.
 
 ## 1. The rule
 
-All handlers run on one thread, the thread of the application. While a handler works, the window does not react and is not drawn. So a handler must not wait and must not compute for long. It starts a thread and returns.
+All handlers run on one thread, the thread of the application. While a handler works, the window does not react and is not drawn. So a handler must not wait and must not compute for long. It starts a thread and returns. In TypeScript it starts an `async` function or a worker.
 
-The second rule: only the thread of the application uses nodes and states. A thread that works sends what it has found, and the application puts it into states. In Rust, `ui.sender` makes a sender for this. In the other languages, `ui.post` takes a function that runs on the thread of the application.
+The second rule: only the thread of the application uses nodes and states. A thread that works sends what it has found, and the application puts it into states. In Rust, `ui.sender` makes a sender for this. In C++, Python and Go, `ui.post` takes a function that runs on the thread of the application.
+
+TypeScript is different. Node runs the JavaScript of a program on one thread, and its threads share no data. Which way to take depends on what the work does.
+
+- Work that **waits**, for a server, a file or a timer, is an `async` function. At each `await` the thread is free, and the window reacts. It uses states directly. The program of this guide does this.
+- Work that **computes**, such as a long loop, keeps the thread, with or without `async`. Give it to a `Worker` of `node:worker_threads`. The worker sends messages. They arrive on the thread of the application, and your listener for `message` puts them into states. Listen for `error` too: without a listener, an error in the worker ends the program. `worker.terminate()` stops the worker, to cancel and after the window has closed.
 
 ## 2. What travels
 
 First decide what the thread tells the application: how far it is, and how it ended. Here the thread ends in one of three ways: all sent, cancelled, or failed.
+
+The `async` function in TypeScript sends nothing: it sets the states itself. What the program names here is the states that the function may set, and what it keeps of the function to stop it: an `AbortController` and the promise of the end.
 
 <!-- code: report -->
 
@@ -86,6 +93,23 @@ type progress struct {
 }
 ```
 
+**TypeScript**
+
+```ts
+/** What the work may change: the states that the window shows. */
+interface Report {
+  readonly sent: State<number>;
+  readonly status: State<string>;
+  readonly isRunning: State<boolean>;
+}
+
+/** The function at work: what asks it to stop, and the promise of its end. */
+interface Job {
+  readonly stop: AbortController;
+  readonly done: Promise<void>;
+}
+```
+
 <!-- end code -->
 
 ## 3. The work
@@ -97,6 +121,8 @@ It does three things that matter:
 - It looks between two steps whether it shall stop, and its wait ends at once if so.
 - It reports an error as one of the ways it can end. An exception or a panic in your own thread does not reach the window.
 - It stops when a report is refused. That happens once the application has ended.
+
+In TypeScript the signal of the `AbortController` ends the wait. An error is caught in the function, so that the window can say it. No report is refused: after the application has ended, setting a state does nothing and says nothing. So the function must be told to stop, or it goes on, and Node with it.
 
 <!-- code: work -->
 
@@ -207,11 +233,33 @@ loop:
 }
 ```
 
+**TypeScript**
+
+```ts
+/** Runs on the thread of the application, and gives it back at each `await`. */
+async function work(signal: AbortSignal, isBroken: boolean, report: Report): Promise<void> {
+  let end = "All parcels are sent";
+  try {
+    for (let parcel = 1; parcel <= PARCELS; parcel++) {
+      // Stands for the real work. Aborting ends the wait at once.
+      await sleep(50, undefined, { signal });
+      if (isBroken && parcel === 30) throw new Error("parcel 30 has no address");
+      report.sent.set(parcel);
+    }
+  } catch (error) {
+    end = signal.aborted ? "Cancelled" : `Failed: ${(error as Error).message}`;
+  }
+  // Says nothing if the window has closed meanwhile.
+  report.isRunning.set(false);
+  report.status.set(end);
+}
+```
+
 <!-- end code -->
 
 ## 4. Start
 
-The states hold what the window shows. The button is disabled while a thread is at work, so there is never more than one.
+The states hold what the window shows. The button is disabled while the work runs, so it never runs twice at once.
 
 <!-- code: state -->
 
@@ -249,6 +297,15 @@ sent := nativane.NewState(ui, 0.0)
 status := nativane.NewState(ui, "Ready")
 isRunning := nativane.NewState(ui, false)
 isBroken := nativane.NewState(ui, false)
+```
+
+**TypeScript**
+
+```ts
+const sent = ui.state(0);
+const status = ui.state("Ready");
+const isRunning = ui.state(false);
+const isBroken = ui.state(false);
 ```
 
 <!-- end code -->
@@ -354,11 +411,33 @@ start := ui.Button().ID("start").Text("Send parcels").Primary(true).
 	})
 ```
 
+**TypeScript**
+
+```ts
+const send = () => {
+  sent.set(0);
+  status.set("Sending");
+  isRunning.set(true);
+  const stop = new AbortController();
+  const done = work(stop.signal, isBroken.get(), { sent, status, isRunning });
+  jobs[0] = { stop, done };
+  // If the function throws after all, that is an error of this handler.
+  return done;
+};
+
+const start = ui.button()
+  .id("start")
+  .text("Send parcels")
+  .primary(true)
+  .enabled(isRunning.map((running) => !running))
+  .onClick(send);
+```
+
 <!-- end code -->
 
 ## 5. Cancel
 
-Cancel does not end the thread. It only asks. The thread notices, stops, and reports "Cancelled" as its end. Because one thread alone writes the status, a late report of progress cannot undo "Cancelled".
+Cancel does not end the thread. It only asks. The thread notices, stops, and reports "Cancelled" as its end. Because one thread alone writes the status, a late report of progress cannot undo "Cancelled". The same is true of the `async` function in TypeScript.
 
 <!-- code: cancel -->
 
@@ -410,6 +489,17 @@ cancel = (
 // Only asks: the goroutine reports when it has stopped.
 cancel := ui.Button().ID("cancel").Text("Cancel").BindEnabled(isRunning).
 	OnClick(func() { cancelJob() })
+```
+
+**TypeScript**
+
+```ts
+// Only asks: the function reports when it has stopped.
+const cancel = ui.button()
+  .id("cancel")
+  .text("Cancel")
+  .enabled(isRunning)
+  .onClick(() => jobs[0]?.stop.abort());
 ```
 
 <!-- end code -->
@@ -476,9 +566,25 @@ if err != nil {
 }
 ```
 
+**TypeScript**
+
+```ts
+// The work that was started last.
+const jobs: Job[] = [];
+try {
+  await run("dev.nativane.GuideThread", (ui) => build(ui, jobs));
+} finally {
+  // The window is closed. Ask the work to stop, and wait until it has.
+  for (const job of jobs) {
+    job.stop.abort();
+    await job.done;
+  }
+}
+```
+
 <!-- end code -->
 
-The window can also be closed while the thread is just reporting. What it sends then is dropped, and the call says so.
+The window can also be closed while the thread is just reporting. What it sends then is dropped, and the call says so. In TypeScript the call says nothing, and `await run(...)` returns once the application has ended. That is where the program stops the work.
 
 ## The window
 
@@ -579,6 +685,31 @@ ui.Window().ID("main").Title("Parcels").Width(360).Child(
 		ui.Row().Gap(8).Children(start, cancel),
 	),
 )
+```
+
+**TypeScript**
+
+```ts
+const bar = ui.progressBar()
+  .id("progress")
+  .accessibleLabel("Parcels sent")
+  .maximum(PARCELS)
+  .value(sent);
+const broken = ui.checkbox()
+  .id("broken")
+  .text("Lose an address")
+  .checked(isBroken)
+  .onChange((isChecked) => isBroken.set(isChecked));
+ui.window().id("main").title("Parcels").width(360).child(
+  ui.column()
+    .padding(16)
+    .gap(12)
+    .align("stretch")
+    .child(broken)
+    .child(bar)
+    .child(ui.label().id("status").text(status))
+    .child(ui.row().gap(8).child(start).child(cancel)),
+);
 ```
 
 <!-- end code -->
@@ -1079,9 +1210,117 @@ func build(all context.Context, ui nativane.UI, working *sync.WaitGroup) {
 }
 ```
 
+**TypeScript**
+
+```ts
+// The program of the guide "Work that takes long": it sends off 100 parcels.
+
+import { setTimeout as sleep } from "node:timers/promises";
+
+import { run, type State, type Ui } from "nativane";
+
+const PARCELS = 100;
+
+/** What the work may change: the states that the window shows. */
+interface Report {
+  readonly sent: State<number>;
+  readonly status: State<string>;
+  readonly isRunning: State<boolean>;
+}
+
+/** The function at work: what asks it to stop, and the promise of its end. */
+interface Job {
+  readonly stop: AbortController;
+  readonly done: Promise<void>;
+}
+
+/** Runs on the thread of the application, and gives it back at each `await`. */
+async function work(signal: AbortSignal, isBroken: boolean, report: Report): Promise<void> {
+  let end = "All parcels are sent";
+  try {
+    for (let parcel = 1; parcel <= PARCELS; parcel++) {
+      // Stands for the real work. Aborting ends the wait at once.
+      await sleep(50, undefined, { signal });
+      if (isBroken && parcel === 30) throw new Error("parcel 30 has no address");
+      report.sent.set(parcel);
+    }
+  } catch (error) {
+    end = signal.aborted ? "Cancelled" : `Failed: ${(error as Error).message}`;
+  }
+  // Says nothing if the window has closed meanwhile.
+  report.isRunning.set(false);
+  report.status.set(end);
+}
+
+function build(ui: Ui, jobs: Job[]): void {
+  const sent = ui.state(0);
+  const status = ui.state("Ready");
+  const isRunning = ui.state(false);
+  const isBroken = ui.state(false);
+
+  const send = () => {
+    sent.set(0);
+    status.set("Sending");
+    isRunning.set(true);
+    const stop = new AbortController();
+    const done = work(stop.signal, isBroken.get(), { sent, status, isRunning });
+    jobs[0] = { stop, done };
+    // If the function throws after all, that is an error of this handler.
+    return done;
+  };
+
+  const start = ui.button()
+    .id("start")
+    .text("Send parcels")
+    .primary(true)
+    .enabled(isRunning.map((running) => !running))
+    .onClick(send);
+
+  // Only asks: the function reports when it has stopped.
+  const cancel = ui.button()
+    .id("cancel")
+    .text("Cancel")
+    .enabled(isRunning)
+    .onClick(() => jobs[0]?.stop.abort());
+
+  const bar = ui.progressBar()
+    .id("progress")
+    .accessibleLabel("Parcels sent")
+    .maximum(PARCELS)
+    .value(sent);
+  const broken = ui.checkbox()
+    .id("broken")
+    .text("Lose an address")
+    .checked(isBroken)
+    .onChange((isChecked) => isBroken.set(isChecked));
+  ui.window().id("main").title("Parcels").width(360).child(
+    ui.column()
+      .padding(16)
+      .gap(12)
+      .align("stretch")
+      .child(broken)
+      .child(bar)
+      .child(ui.label().id("status").text(status))
+      .child(ui.row().gap(8).child(start).child(cancel)),
+  );
+}
+
+// The work that was started last.
+const jobs: Job[] = [];
+try {
+  await run("dev.nativane.GuideThread", (ui) => build(ui, jobs));
+} finally {
+  // The window is closed. Ask the work to stop, and wait until it has.
+  for (const job of jobs) {
+    job.stop.abort();
+    await job.done;
+  }
+}
+```
+
 <!-- end code -->
 
-In the Nativane repository, `cargo run -p nativane --example guide_thread` starts the Rust program. The other languages are built as their bindings describe: [C++](../../bindings/cpp/README.md), [Python](../../bindings/python/README.md), [Go](../../bindings/go/README.md).
+In the Nativane repository, `cargo run -p nativane --example guide_thread` starts the Rust program. The other languages are built as their bindings describe: [C++](../../bindings/cpp/README.md), [Python](../../bindings/python/README.md), [Go](../../bindings/go/README.md), [TypeScript](../../bindings/typescript/README.md).
 
 ## What to look out for
 
@@ -1091,9 +1330,11 @@ In the Nativane repository, `cargo run -p nativane --example guide_thread` start
 - C++: `std::jthread` needs a recent compiler. Older versions of Apple's Clang need `-fexperimental-library` for it.
 - Python: without `join`, the program waits for the thread anyway when it ends, but it does not ask it to stop.
 - Go: run your tests with `-race`. A state that is used on the wrong goroutine is found that way.
+- TypeScript: `await` gives the thread away only if there is something to wait for. A loop that awaits values which are there already keeps the window waiting.
+- TypeScript: a handler goes on after each `await`, and the user may have done something meanwhile. Read a state again if you need what it is now.
 - In a browser there are no threads. There, a Rust future sends in the same way.
 
 ## Where to read on
 
 - The next guide: [A control of your own](own-control.md).
-- Other threads in the reference for [Rust](../../skills/nativane/reference/rust.md#other-threads), [C++](../../skills/nativane/reference/cpp.md#other-threads), [Python](../../skills/nativane/reference/python.md#other-threads) and [Go](../../skills/nativane/reference/go.md#other-goroutines).
+- Other threads in the reference for [Rust](../../skills/nativane/reference/rust.md#other-threads), [C++](../../skills/nativane/reference/cpp.md#other-threads), [Python](../../skills/nativane/reference/python.md#other-threads), [Go](../../skills/nativane/reference/go.md#other-goroutines) and [TypeScript](../../skills/nativane/reference/typescript.md#other-threads).

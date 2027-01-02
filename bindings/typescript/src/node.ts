@@ -58,6 +58,11 @@ export abstract class Node {
     return `<${this.constructor.name} 0x${this.handle_.toString(16)}>`;
   }
 
+  /** @internal The name of a method for an error, such as "Stepper.width". */
+  protected method_(method: string): string {
+    return `${this.constructor.name}.${method}`;
+  }
+
   /** Whether calls with it do something. Else there is nobody to tell of an error either. */
   protected get isOpen_(): boolean {
     return this.handle_ !== 0n && !this.app_.isOver;

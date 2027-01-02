@@ -13,6 +13,8 @@ mod context_menu;
 mod dialog;
 mod embedded;
 mod files;
+mod group_changes;
+mod groups;
 #[cfg(feature = "host-input")]
 mod host_input;
 mod image;

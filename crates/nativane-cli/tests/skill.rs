@@ -16,7 +16,7 @@ use support::{Place, code, err, finish, out};
 
 const VERSION: &str = env!("CARGO_PKG_VERSION");
 const SKILL: &str = ".agents/skills/nativane";
-const ALL: [&str; 4] = ["cpp", "go", "python", "rust"];
+const ALL: [&str; 5] = ["cpp", "go", "python", "rust", "typescript"];
 
 /// A project with a `.git`, and a folder outside of it.
 struct Project {
@@ -105,7 +105,10 @@ impl Project {
         let (guides, names): (Vec<String>, Vec<String>) = names
             .into_iter()
             .partition(|name| name.starts_with("own-control-"));
-        let expected: Vec<String> = names.iter().map(|n| format!("own-control-{n}")).collect();
+        let expected: Vec<String> = names
+            .iter()
+            .map(|name| format!("own-control-{name}"))
+            .collect();
         assert_eq!(guides, expected);
         for name in &names {
             let reference = self.read(&format!("{folder}/reference/{name}.md"));
@@ -183,7 +186,7 @@ fn the_whole_skill_goes_to_the_root_of_the_project() {
     assert_eq!(code(&output), 0, "{}", err(&output));
     let said = out(&output);
     assert!(said.contains(VERSION), "{said}");
-    assert!(said.contains("cpp, go, python, rust"), "{said}");
+    assert!(said.contains("cpp, go, python, rust, typescript"), "{said}");
     // How to keep only one, as an empty project shows none.
     assert!(said.contains("skill install --language"), "{said}");
     assert!(said.contains("project"), "{said}");
@@ -199,7 +202,7 @@ fn the_whole_skill_goes_to_the_root_of_the_project() {
     }
     let skill = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../skills/nativane");
     assert_eq!(fs::read_dir(&skill).unwrap().count(), 2);
-    assert_eq!(fs::read_dir(skill.join("reference")).unwrap().count(), 8);
+    assert_eq!(fs::read_dir(skill.join("reference")).unwrap().count(), 10);
     assert!(source("SKILL.md").contains(&format!("version: \"{VERSION}\"")));
     // No agent has left a sign.
     assert!(!project.path(".claude").exists());
@@ -221,6 +224,8 @@ fn what_the_project_uses_chooses_the_references() {
         ("CMakeLists.txt", "cpp"),
         ("pyproject.toml", "python"),
         ("go.mod", "go"),
+        ("tsconfig.json", "typescript"),
+        ("package.json", "typescript"),
     ] {
         let project = Project::new();
         project.write(file, "");
@@ -229,6 +234,24 @@ fn what_the_project_uses_chooses_the_references() {
         assert_eq!(project.references(SKILL), [language]);
         project.assert_links_hold(SKILL);
     }
+}
+
+#[test]
+fn a_package_json_alone_says_nothing_next_to_another_language() {
+    let project = Project::new();
+    project.write("Cargo.toml", "");
+    project.write("package.json", "{}");
+    let said = project.install(&[]);
+    assert_eq!(project.references(SKILL), ["rust"], "{said}");
+
+    // With a tsconfig.json, the project has both.
+    let project = Project::new();
+    project.write("Cargo.toml", "");
+    project.write("package.json", "{}");
+    project.write("tsconfig.json", "{}");
+    let said = project.install(&[]);
+    assert!(said.contains("Cargo.toml, tsconfig.json"), "{said}");
+    assert_eq!(project.references(SKILL), ["rust", "typescript"]);
 }
 
 #[test]

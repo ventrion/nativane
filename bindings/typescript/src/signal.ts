@@ -21,6 +21,8 @@ import { native } from "./native.ts";
 export class Cell<T> {
   value: T | undefined;
   hasValue = false;
+  /** How often it was given a value, for those that ask whether there is a newer one. */
+  version = 0;
   /** What computes it, which lives as long as this does. */
   readonly source: Computed | undefined;
 
@@ -31,6 +33,7 @@ export class Cell<T> {
   put(value: T): void {
     this.value = value;
     this.hasValue = true;
+    this.version += 1;
   }
 }
 
@@ -232,8 +235,17 @@ export class State<T> extends Signal<T> {
   }
 }
 
+/** A function that computes from signals: which it may read, and whether it was told. */
+export interface Computation {
+  readonly given: Given;
+  /** The handles of the signals that it may read. */
+  readonly inputs: readonly bigint[];
+  /** Whether the function has read something that is no input. */
+  isTold: boolean;
+}
+
 /** Computes the value of a derived signal. */
-export class Recomputation implements Computed {
+export class Recomputation implements Computed, Computation {
   readonly given: Given;
   /** The handles of the signals that it may read. */
   readonly inputs: readonly bigint[];

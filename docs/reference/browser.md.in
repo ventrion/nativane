@@ -12,6 +12,7 @@
 | C++ | the archive `nativane-browser` of the release, with `find_package(nativane-browser)` and the target `nativane-browser::nativane-browser` | `#include <nativane_browser.hpp>`, after the header of the platform |
 | Python | the package `nativane-browser` | `from nativane_browser import browser` |
 | Go | the module `github.com/ventrion/nativane/extensions/browser/go` | `import browser "github.com/ventrion/nativane/extensions/browser/go"` |
+| TypeScript | the package `@nativane/browser` | `import { browser } from "@nativane/browser"` |
 
 {{section extensions/browser/README.md What it needs}}
 
@@ -34,6 +35,10 @@ In Python:
 In Go:
 
 {{snippet extensions/browser/go/examples/browser/main.go program}}
+
+In TypeScript:
+
+{{snippet extensions/browser/typescript/examples/browser.ts program}}
 
 {{section extensions/browser/README.md What it does}}
 

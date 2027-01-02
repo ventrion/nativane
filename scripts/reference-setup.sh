@@ -4,7 +4,7 @@
 # command `nativane` and closes it. `cargo xtask gen` copies the steps between
 # the markers into the skill, so what it says is what is run here.
 #
-#   scripts/reference-setup.sh rust|cpp|python|go
+#   scripts/reference-setup.sh rust|cpp|python|go|typescript
 #
 # It needs GTK4 and a display, so it runs in the container of scripts/check.sh,
 # after the command has been built. On macOS it runs as it is, and follows the steps for
@@ -26,7 +26,7 @@ checkout=$work/nativane
 nativane=$target/debug/nativane
 
 usage() {
-    echo "usage: scripts/reference-setup.sh rust|cpp|python|go" >&2
+    echo "usage: scripts/reference-setup.sh rust|cpp|python|go|typescript" >&2
     exit 2
 }
 
@@ -138,6 +138,26 @@ run_go() {
     # snippet: go-run
     NATIVANE_INSPECT=1 go run .
     # end: go-run
+}
+
+build_typescript() {
+    cp "$checkout/bindings/typescript/examples/tasks.ts" notes.ts
+    export npm_config_offline=true npm_config_audit=false npm_config_fund=false
+    # snippet: typescript-build
+    # The library of Nativane, and the addon with which Node calls it.
+    (cd ../nativane && cargo build -p nativane-ffi && scripts/typescript-addon.sh target/debug)
+    export NATIVANE_ADDON="$PWD/../nativane/target/debug/nativane.node"
+    # The application.
+    npm init --yes
+    npm pkg set type=module
+    npm install ../nativane/bindings/typescript
+    # end: typescript-build
+}
+
+run_typescript() {
+    # snippet: typescript-run
+    NATIVANE_INSPECT=1 node notes.ts
+    # end: typescript-run
 }
 
 [[ -n $language && $(type -t "build_$language") == function ]] || usage
