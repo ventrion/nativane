@@ -2,6 +2,7 @@
   <!-- The package for C#. Generated.g.cs is made from extension.toml, and Pen.cs is written by hand. -->
   <PropertyGroup>
     <!-- The version is that of Cargo.toml, which scripts/release/extension.sh gives. -->
+    <Authors>Nativane</Authors>
     <Description>A browser view: pages of the web, or HTML of the application, in an extension of Nativane</Description>
     <PackageLicenseExpression>Apache-2.0</PackageLicenseExpression>
     <PackageTags>gui;browser;webview;native</PackageTags>

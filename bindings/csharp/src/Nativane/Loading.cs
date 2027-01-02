@@ -25,16 +25,38 @@ internal static class Loading
                 + "ARM64, for macOS, and for Windows on x64. Windows on ARM64 runs what is built for "
                 + "win-x64";
         }
-        return OperatingSystem.IsLinux()
-            ? $"{start}{reason}. It needs GTK 4.14 or later and glibc 2.39 or later, not musl, which the "
-                + "system has to provide"
-            : $"{start}{reason}";
+        return $"{start}{reason}" + (
+            OperatingSystem.IsLinux()
+                ? ". It needs GTK 4.14 or later and glibc 2.39 or later, not musl, which the system has to "
+                    + "provide"
+            : !OperatingSystem.IsWindows() ? ""
+            : e is BadImageFormatException ? ". It is for programs on x64"
+            : ". It needs the runtime of Visual C++ (vcruntime140.dll), which most computers have and "
+                + "the \"Visual C++ Redistributable\" brings");
     }
 
     // For that of an extension, which is loaded after that of Nativane.
     internal static string OfExtension(Exception e, string library) =>
         $"the library {library} cannot be loaded: "
         + (Reason(e, library) ?? Missing());
+
+    // Where .NET has the files of the program: beside it, and for one that is for all platforms or
+    // in one file in directories that it names.
+    private static string? Find(string library)
+    {
+        var file = OperatingSystem.IsWindows() ? $"{library}.dll"
+            : OperatingSystem.IsMacOS() ? $"lib{library}.dylib"
+            : $"lib{library}.so";
+        var named = AppContext.GetData("NATIVE_DLL_SEARCH_DIRECTORIES") as string ?? "";
+        foreach (var place in (string[])[AppContext.BaseDirectory, .. named.Split(Path.PathSeparator)])
+        {
+            if (place != "" && File.Exists(Path.Combine(place, file)))
+            {
+                return Path.Combine(place, file);
+            }
+        }
+        return null;
+    }
 
     private static string Missing() =>
         $"there is none beside the program, which runs on {RuntimeInformation.RuntimeIdentifier}";
@@ -48,8 +70,7 @@ internal static class Loading
         {
             return Said(e);
         }
-        // The first line is of .NET, and on Windows the only one. There a library needs only what
-        // Windows has.
+        // The first line is of .NET, and on Windows the only one.
         foreach (var each in e.Message.Split('\n')[1..])
         {
             var line = each.Trim();
@@ -58,7 +79,10 @@ internal static class Loading
                 return line.TrimEnd('.');
             }
         }
-        return null;
+        // Windows does not say whether the file is missing or what it needs.
+        return Find(library) is not { } path ? null
+            : OperatingSystem.IsWindows() ? $"{path}: {Said(e).Split("dependencies: ")[^1]}"
+            : $"{path} is there, but the system does not take it";
     }
 
     // Whether a line says that the library is not at one of the places. What it says is in the

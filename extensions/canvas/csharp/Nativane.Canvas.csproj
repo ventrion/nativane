@@ -2,6 +2,7 @@
   <!-- The package for C#. Generated.g.cs is made from extension.toml, and Pen.cs is written by hand. -->
   <PropertyGroup>
     <!-- The version is that of Cargo.toml, which scripts/release/extension.sh gives. -->
+    <Authors>Nativane</Authors>
     <Description>A drawing by the application, for Nativane: charts, ratings and diagrams</Description>
     <PackageLicenseExpression>Apache-2.0</PackageLicenseExpression>
     <PackageTags>gui;canvas;chart;drawing;native</PackageTags>

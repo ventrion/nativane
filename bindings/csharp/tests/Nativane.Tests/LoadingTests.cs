@@ -24,18 +24,46 @@ internal static class LoadingTests
 
     public static void ALibraryThatDoesNotLoadSaysWhyAndWhatItNeeds()
     {
-        var file = OperatingSystem.IsWindows() ? "nativane_ffi.dll"
-            : OperatingSystem.IsMacOS() ? "libnativane_ffi.dylib"
-            : "libnativane_ffi.so";
-        var said = Said(place => File.WriteAllText(Path.Combine(place, file), "no library"));
-        Check.Contains(Start, said);
-        Check.That(!said.Contains("there is none"));
-        Check.Equal(1, said.Split('\n').Length);
+        var said = Said(place => File.WriteAllText(Path.Combine(place, LibraryFile), "no library"));
+        IsThere(said);
         if (OperatingSystem.IsLinux())
         {
-            Check.Contains($"{file}: ", said);
             Check.Contains("It needs GTK 4.14 or later and glibc 2.39 or later", said);
         }
+        else if (OperatingSystem.IsWindows())
+        {
+            Check.Contains("It is for programs on x64", said);
+        }
+    }
+
+    // For this Linux says of a file which is there that there is none.
+    [Only(Platform.Headless | Platform.Gtk)]
+    public static void ALibraryForAnotherProcessorIsNotCalledMissing()
+    {
+        if (!OperatingSystem.IsLinux())
+        {
+            return;
+        }
+        IsThere(Said(place =>
+        {
+            var library = File.ReadAllBytes(Path.Combine(AppContext.BaseDirectory, LibraryFile));
+            // The machine in the header of ELF, here one that nobody has.
+            (library[18], library[19]) = (0xee, 0xee);
+            File.WriteAllBytes(Path.Combine(place, LibraryFile), library);
+        }));
+    }
+
+    private static string LibraryFile =>
+        OperatingSystem.IsWindows() ? "nativane_ffi.dll"
+        : OperatingSystem.IsMacOS() ? "libnativane_ffi.dylib"
+        : "libnativane_ffi.so";
+
+    private static void IsThere(string said)
+    {
+        Check.Contains(Start, said);
+        Check.Contains(LibraryFile, said);
+        Check.That(!said.Contains("there is none"));
+        Check.Equal(1, said.Split('\n').Length);
     }
 
     internal static bool Runs(string name)

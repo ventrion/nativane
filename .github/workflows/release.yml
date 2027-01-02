@@ -401,13 +401,17 @@ jobs:
         uses: NuGet/login@8d196754b4036150537f80ac539e15c2f1028841 # v1.2.0
         with:
           user: ${{ secrets.NUGET_USER }}
-      # With each goes that of its symbols, which is beside it. What is there already is left out,
-      # so that a run can be repeated after a failure.
+      # What is there already is left out, so that a run can be repeated after a failure. The
+      # symbols go by themselves: those beside a package that is left out would not be sent.
       - run: |
-          for one in nuget/Nativane.[0-9]*.nupkg nuget/Nativane.[A-Z]*.nupkg; do
-              dotnet nuget push "$one" --api-key "$NUGET_API_KEY" --skip-duplicate \
+          push() {
+              dotnet nuget push "$@" --api-key "$NUGET_API_KEY" --skip-duplicate \
                   --source https://api.nuget.org/v3/index.json
+          }
+          for one in nuget/Nativane.[0-9]*.nupkg nuget/Nativane.[A-Z]*.nupkg; do
+              push "$one" --no-symbols
           done
+          for one in nuget/*.snupkg; do push "$one"; done
         env:
           NUGET_API_KEY: ${{ steps.login.outputs.NUGET_API_KEY }}
 

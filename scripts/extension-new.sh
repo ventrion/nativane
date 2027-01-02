@@ -90,6 +90,7 @@ perl -pi -e '
     s{(nativane~=|^version = ")[0-9.]+}{$1$ENV{VERSION}};
     s/^description = "A number with two buttons"$/description = "$ENV{KIND}, an extension of Nativane"/;
     s/^license = "Apache-2.0"\n//;
+    s{(<Authors>).*(</Authors>)}{$1$ENV{NAMESPACE}$2};
     s{(<Description>).*(</Description>)}{$1$ENV{KIND}, an extension of Nativane$2};
     s{^ *<PackageLicenseExpression>.*\n}{};
 ' "${files[@]}"

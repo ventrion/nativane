@@ -27,7 +27,7 @@ new App("dev.nativane.Counter").Run(ui =>
 - .NET 10 or later. No other package.
 - On Linux, on x64 or ARM64, GTK 4.14 or later and glibc 2.39 or later from the system, as in Ubuntu 24.04, Debian 13 and Fedora 40. Systems with musl, such as Alpine, do not work.
 - On macOS, with either processor, nothing else. `App.Run` works on the first thread of the process only, so there must be no `await` in `Main` before it.
-- On Windows, on x64, nothing else. Windows on ARM64 runs a program that is built with `-r win-x64`. With `<OutputType>WinExe</OutputType>` no console opens beside the application.
+- On Windows, on x64, the runtime of Visual C++ (`vcruntime140.dll`), which most computers have and the "Visual C++ Redistributable" brings. Windows on ARM64 runs a program that is built with `-r win-x64`. With `<OutputType>WinExe</OutputType>` no console opens beside the application.
 
 The package contains the library for all of these, and a program that is published for one platform gets only that one. `PublishTrimmed` and `PublishAot` work. For a single file without AOT, set `IncludeNativeLibrariesForSelfExtract` too.
 

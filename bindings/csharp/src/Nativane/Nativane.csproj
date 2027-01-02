@@ -6,6 +6,7 @@
     <VersionPrefix>0.2.0</VersionPrefix>
     <!-- As long as the binding is experimental. The packages of extensions have it from here. -->
     <VersionSuffix>alpha</VersionSuffix>
+    <Authors>Nativane</Authors>
     <Description>Native user interfaces, written as code: one API that drives the controls of GTK 4, Win32 and AppKit</Description>
     <PackageTags>gui;ui;native;desktop;gtk;win32;appkit;cross-platform</PackageTags>
     <PackageLicenseExpression>Apache-2.0</PackageLicenseExpression>
