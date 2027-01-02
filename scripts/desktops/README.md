@@ -32,6 +32,25 @@ Places are logical pixels of the screen, so at a scale of 2 half those of a pict
 | `shot name` | the whole screen with the pointer, `/out/name.png` |
 | `eval javascript` | GNOME only, in the Shell: `global.display.focus_window.get_frame_rect()` |
 
+## With the screen reader
+
+The image of GNOME has Orca. Its voice says nothing: what it would say is in its debug log, and
+`hear` prints it, utterance by utterance, in order.
+
+```sh
+scripts/desktops.sh run gnome sh -c 'contacts > /tmp/app.log 2>&1 &'
+scripts/desktops.sh run gnome hear start          # Orca, once for each session
+scripts/desktops.sh run gnome hear key Tab        # any command of seat, then what Orca says
+scripts/desktops.sh run gnome hear wait 5         # what it says by itself
+scripts/desktops.sh run gnome atree contacts      # the tree that it reads
+```
+
+The flat review and "where am I" are on the number pad: `hear key KP_7`, `KP_8`, `KP_9` for the
+line before, this one and the next, `KP_Enter` for where the focus is. The whole log is in
+`target/desktops-out/orca-debug.log`. Its echo of a key, such as `tab`, is among the utterances.
+Orca sometimes says a name of the program before. Start it again (`pkill -x orca`) before taking
+such a line for true.
+
 ## Settings of the desktop
 
 With GNOME, `gsettings set org.gnome.desktop.interface color-scheme prefer-dark`,
@@ -56,10 +75,18 @@ gdbus emit --session --object-path /KGlobalSettings --signal org.kde.KGlobalSett
 
 ## What was tried
 
-On 2027-01-02, with GTK 4.18, GNOME Shell 48.7 and KWin 6.3.6, without a graphics card: the examples
+On 2027-01-02, with Orca 48.1 on GNOME, by keyboard: `contacts`, `signup`, `progress`, the canvas
+(`chart`, `stars`), and a program in Python with a Dialog over a Dialog, Messages, a Slider, a
+ProgressBar, and a Table and a List of 1000 rows, each compared with plain GTK where something was
+missing. Also saving a file through the portal to the end, Dialogs over each other in dark and high
+contrast, an agent's `drag`, `press`, `wheel`, `key` and `type` with `dots`, and a look at the
+other examples and the programs of the guides. `press`, `drag` and `wheel` are refused until the
+desktop has a pointer: `seat move` once.
+
+Before that, on the same day, with GTK 4.18, GNOME Shell 48.7 and KWin 6.3.6, without a graphics card: the examples
 `contacts` and `dots`, with Windows, menus, popups, the dialogs for files, Messages, the clipboard
 and an agent beside the person. With GNOME also scales of 1.5 and 2, high contrast, a larger font
 and no animations. What was found is in [docs/state.md](../../docs/state.md).
 
 Not with KWin: other scales than 1, and the settings of a desktop but the dark colours. Not at all: a session of Plasma,
-two monitors, screen readers, input methods, saving a file through the portal, and the other examples.
+GTK 4.20 or later, X11 desktops, two monitors, input methods, Braille, and Orca with KDE.

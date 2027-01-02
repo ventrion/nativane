@@ -12,6 +12,8 @@ case $1 in
         height=$(awk "BEGIN { print int(1024 * $SCALE) }")
         gsettings set org.gnome.mutter experimental-features "['scale-monitor-framebuffer']"
         gsettings set org.gnome.shell welcome-dialog-last-shown-version 999
+        # The pointer of `seat` first goes into the corner, which would open the overview.
+        gsettings set org.gnome.desktop.interface enable-hot-corners false
         gnome-shell --wayland --headless --virtual-monitor "${width}x$height" --unsafe-mode \
             --wayland-display wayland-0 > /tmp/compositor.log 2>&1 &
         ;;
