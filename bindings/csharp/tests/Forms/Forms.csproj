@@ -16,6 +16,8 @@
   </PropertyGroup>
   <ItemGroup>
     <Compile Include="../../examples/embedded/FormsPage.cs" />
+    <Compile Include="../../examples/embedded/FormsProgram.cs" />
+    <Compile Include="../../examples/embedded/Page.cs" />
     <Compile Include="../Nativane.Tests/Platforms.cs" />
     <Compile Include="../Nativane.Tests/Runner.cs" />
     <Compile Include="../Nativane.Tests/Support.cs" />

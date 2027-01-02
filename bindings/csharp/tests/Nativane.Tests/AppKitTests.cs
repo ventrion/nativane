@@ -100,4 +100,21 @@ internal static class AppKitTests
             yield return null;
         }
     }
+
+    [Only(Platform.AppKit)]
+    public static void The_window_of_the_example_is_never_too_small_for_the_page()
+    {
+        Begin();
+        var window = global::AppKitProgram.Open(0);
+        StartTests.LoopUntil(() => WidthOf(window) == 560);
+        using (new Pool())
+        {
+            Resize(window, 200, 50);
+        }
+        // Once AppKit has laid it out.
+        Pass();
+        Check.That(WidthOf(window) >= 300, $"{WidthOf(window)} wide");
+        global::AppKitProgram.Running!.Quit();
+        Close(window);
+    }
 }

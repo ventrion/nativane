@@ -12,7 +12,7 @@ internal sealed class FormsProgram : Form
     }
 
     // The window with its list and its own page.
-    private FormsProgram()
+    internal FormsProgram()
     {
         Text = "Preferences";
         AutoScaleDimensions = new SizeF(96, 96);

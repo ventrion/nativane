@@ -100,11 +100,29 @@ internal static unsafe partial class Win32Program
         return 0;
     }
 
-    private static bool IsOf(nint window, string name)
+    private static bool IsOf(nint window, string name) =>
+        ClassOf(window).Equals(name, StringComparison.OrdinalIgnoreCase);
+
+    internal static string ClassOf(nint window)
     {
         var text = stackalloc char[256];
-        return new string(text, 0, GetClassNameW(window, text, 256))
-            .Equals(name, StringComparison.OrdinalIgnoreCase);
+        return new string(text, 0, GetClassNameW(window, text, 256));
+    }
+
+    // Presses Tab where the focus is, with Shift or without, for the loop of the thread to find.
+    internal static void PressTab(bool isBackwards)
+    {
+        Shift(isBackwards);
+        Check.That(PostMessageW(GetFocus(), 0x0100, 0x09, 0x000F0001) != 0);
+    }
+
+    // Holds Shift, as far as this thread is concerned, or lets it go.
+    internal static void Shift(bool isHeld)
+    {
+        var keys = stackalloc byte[256];
+        Check.That(GetKeyboardState(keys) != 0);
+        keys[0x10] = (byte)(isHeld ? 0x80 : 0);
+        Check.That(SetKeyboardState(keys) != 0);
     }
 
     // In physical pixels.
@@ -248,7 +266,16 @@ internal static unsafe partial class Win32Program
     internal static partial uint GetDpiForWindow(nint window);
 
     [LibraryImport("user32")]
+    private static partial int GetKeyboardState(byte* keys);
+
+    [LibraryImport("user32")]
+    private static partial int SetKeyboardState(byte* keys);
+
+    [LibraryImport("user32")]
     internal static partial nint GetFocus();
+
+    [LibraryImport("user32")]
+    internal static partial nint SetFocus(nint window);
 
     [LibraryImport("user32")]
     internal static partial nint GetParent(nint window);

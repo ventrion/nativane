@@ -10,6 +10,8 @@ internal static unsafe class AppKitProgram
     private const int Side = 160;
     private static readonly nint[] Pages = new nint[2];
 
+    internal static Running? Running { get; private set; }
+
     internal static void Run()
     {
         // Loads AppKit, whose classes are found by their names.
@@ -27,14 +29,7 @@ internal static unsafe class AppKitProgram
                 ("applicationShouldTerminateAfterLastWindowClosed:",
                     (nint)(delegate* unmanaged<nint, nint, nint, byte>)&EndsWithWindow, "c@:@")), "new");
             _ = Send(application, "setDelegate:", target);
-            // With a title, and the buttons to close, to minimize and to resize it.
-            var window = NewWindow(new(0, 0, 560, 320), 1 | 2 | 4 | 8);
-            _ = Send(window, "setTitle:", Text("Preferences"));
-            var content = Send(window, "contentView");
-            Pages[0] = Send(Class("NSTextField"), "labelWithString:", Text("A page of AppKit"));
-            Place(content, Pages[0]);
-            AddAppearance(content);
-            AddList(content, target);
+            var window = Open(target);
             _ = Send(window, "center");
             if (isInBackground)
             {
@@ -50,10 +45,24 @@ internal static unsafe class AppKitProgram
         _ = Send(application, "run");
     }
 
+    // The window with its list and its pages.
+    internal static nint Open(nint target)
+    {
+        // With a title, and the buttons to close, to minimize and to resize it.
+        var window = NewWindow(new(0, 0, 560, 320), 1 | 2 | 4 | 8);
+        _ = Send(window, "setTitle:", Text("Preferences"));
+        var content = Send(window, "contentView");
+        Pages[0] = Send(Class("NSTextField"), "labelWithString:", Text("A page of AppKit"));
+        Place(content, Pages[0]);
+        AddAppearance(content);
+        AddList(content, target);
+        return window;
+    }
+
     // snippet: embedded-appkit
     // Adds the page that Nativane shows, to the right of the list.
     private static void AddAppearance(nint content) =>
-        new App("dev.nativane.Embedded").Start(ui =>
+        Running = new App("dev.nativane.Embedded").Start(ui =>
         {
             Pages[1] = Page.Appearance(ui).Widget();
             Place(content, Pages[1]);
