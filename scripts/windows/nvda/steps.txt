@@ -1,0 +1,41 @@
+say sanity: Notepad
+run notepad.exe
+type hello
+key nvda+tab
+close
+say plain Win32
+run python extra/plain.py
+shot plain
+key nvda+tab
+key tab x14
+key shift+tab x2
+say contacts
+run target/debug/examples/contacts.exe
+shot contacts
+tree
+key nvda+tab
+key tab x16
+say signup
+run target/debug/examples/signup.exe
+key tab x5
+say progress
+run target/debug/examples/progress.exe
+key tab x2
+key space
+wait 5
+say dialogs
+run python extra/dialogs.py
+shot dialogs
+tree
+key nvda+tab
+key tab x12
+say chart
+run target/debug/examples/chart.exe
+shot chart
+key tab x2
+key right x2
+say stars
+run target/debug/examples/stars.exe
+shot stars
+key tab x2
+key right x2
