@@ -1148,6 +1148,45 @@ static napi_value callbacks(napi_env env, napi_callback_info info)
     return from_number(env, (double)environment_of(env)->living);
 }
 
+/* ---- The libraries of extensions ---- */
+
+/* keepLibrary(path): has a library that is loaded stay until the process ends. What has loaded
+   it closes it at the end of its environment, also that of the program, before the process is
+   over. Threads that the library has begun, as those of WebKit, would go on without their code,
+   and the platform keeps the types and the windows that it has registered. So it is opened once
+   more here, and never closed. */
+static napi_value keep_library(napi_env env, napi_callback_info info)
+{
+    napi_value argument;
+    size_t size = 0;
+    if (!take(env, info, 1, &argument, NULL))
+        return NULL;
+#ifdef _WIN32
+    if (napi_get_value_string_utf16(env, argument, NULL, 0, &size) != napi_ok) {
+        refuse(env, "a string is expected");
+        return NULL;
+    }
+    WCHAR *wide = calloc(size + 1, sizeof *wide);
+    if (wide == NULL) {
+        no_memory(env);
+        return NULL;
+    }
+    napi_get_value_string_utf16(env, argument, (char16_t *)wide, size + 1, &size);
+    bool is_kept = LoadLibraryW(wide) != NULL;
+    free(wide);
+    if (!is_kept)
+        napi_throw_error(env, NULL, "Windows does not find it once more");
+#else
+    char *path;
+    if (!to_text(env, argument, &path, &size))
+        return NULL;
+    if (dlopen(path, RTLD_LAZY | RTLD_LOCAL) == NULL)
+        napi_throw_error(env, NULL, dlerror());
+    free(path);
+#endif
+    return NULL;
+}
+
 /* ---- Widgets of the platform ----
 
    Only the library with the backend of the platform has these functions, and not the one
@@ -1434,6 +1473,7 @@ NAPI_MODULE_INIT()
             && add(env, exports, "lastError", last_error, NULL)
             && add(env, exports, "lastFunction", last_function, NULL)
             && add(env, exports, "callbacks", callbacks, NULL)
+            && add(env, exports, "keepLibrary", keep_library, NULL)
             && add(env, exports, "nativeHostSetContent", native_host_set_content, NULL)
             && add(env, exports, "nativeHostRemoveContent", native_host_remove_content, NULL)
             && add(env, exports, "win32Control", win32_control, NULL)
