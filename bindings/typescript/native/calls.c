@@ -497,7 +497,9 @@ static bool enter(void *user_data, int which, running *now)
     if (kept->of->is_gone)
         return false;
     if (is_elsewhere(kept->of)) {
-        fail("JavaScript cannot run on this stack");
+        /* Seen only if the interface has not been shown yet. Else see `lost`. */
+        fail("JavaScript cannot run, as a function that was called with a package such as koffi "
+             "runs a loop of the platform");
         return false;
     }
     now->env = kept->of->env;

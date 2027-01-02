@@ -21,7 +21,7 @@ import type { Computation } from "./signal.ts";
 
 const LOST = "a function that was called with a package such as koffi has run a loop of the " +
   "platform, as one that shows a modal dialog does. JavaScript cannot run within it, so " +
-  "handlers that were due have not run";
+  "handlers that were due have not run. Call it within a handler, before the first await";
 
 // Of the C ABI.
 const ERROR_LIMIT = -13;

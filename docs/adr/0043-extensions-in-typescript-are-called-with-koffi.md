@@ -14,7 +14,7 @@ An extension is a shared library with a C ABI (ADR 0035). TypeScript needs somet
 
 - One maintainer.
 - About 6 MB in the project of an application that uses an extension.
-- It runs C on a stack of its own, where the functions of our addon cannot call JavaScript. A turn that runs while a function called with koffi has a loop of the platform loses what it calls, and the application gets an error for it. No function of our extensions has such a loop, and the architecture forbids it. What was lost cannot be called later: the library has given it its turn, and wants the answer of some at once.
+- It runs C on a stack of its own, where the functions of our addon cannot call JavaScript. A turn that runs while a function called with koffi has a loop of the platform loses what it calls, and the application gets an error for it. That does not happen within a handler, which is in a turn already, but in a timer of Node or after an `await`. No function of our extensions has such a loop, and the architecture forbids it. What was lost cannot be called later: the library has given it its turn, and wants the answer of some at once.
 - A wrong signature crashes the process. The generator writes the signatures from the description that the header is made from, and no one writes one by hand.
 
 ## What was rejected
