@@ -8,6 +8,7 @@
     <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
   </PropertyGroup>
   <ItemGroup>
+    <Compile Include="../examples/embedded/ObjC.cs" />
     <ProjectReference Include="../src/Nativane/Nativane.csproj" />
   </ItemGroup>
 </Project>

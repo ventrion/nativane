@@ -20,6 +20,8 @@ import zipfile
 from pathlib import Path
 
 GO_NATIVANE = "github.com/ventrion/nativane/bindings/go"
+# The systems of which packages are made, as Cargo.toml of an extension may name them.
+PLATFORMS = ("linux", "macos", "windows")
 
 
 def fail(message: str) -> None:
@@ -110,7 +112,13 @@ def describe(directory: Path, nativane: str) -> None:
     if not (directory / "include" / f"{prefix}.hpp").is_file():
         fail(f"include/{prefix}.hpp is not there: run nativane-bindgen")
 
+    metadata_of_ours = (package.get("metadata") or {}).get("nativane") or {}
+    platforms = metadata_of_ours.get("platforms", list(PLATFORMS))
+    if not platforms or not set(platforms) <= set(PLATFORMS):
+        fail(f"Cargo.toml: package.metadata.nativane.platforms has to name some of {PLATFORMS}")
+
     values = {
+        "platforms": " ".join(platforms),
         "name": name,
         "prefixed": prefix,
         "version": version,

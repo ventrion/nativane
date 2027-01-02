@@ -62,7 +62,7 @@ pub(crate) struct Node {
     context_menu: Option<NodeId>,
     /// The Label whose `names` is this node.
     named_by: Option<NodeId>,
-    /// Only values that differ from the default.
+    /// Only values that differ from the default, and the `checked` of a MenuItem once set.
     properties: Vec<(PropertyId, Value)>,
     handlers: Vec<(EventKind, Handler)>,
     /// The effects that end with the node.
@@ -929,8 +929,12 @@ impl Tree {
         let node = self.node_mut(id)?;
         let value = property.normalize(node.kind, value);
         node.tells_value |= property == PropertyId::HostedValue;
-        let old = node.value(property);
-        if old == value {
+        let mut old = node.value(property);
+        // A MenuItem whose `checked` was set, also to the default, has a box.
+        if node.has_box_from_now(property) {
+            // Unlike any value of it: the mirror has none.
+            old = Value::Node(None);
+        } else if old == value {
             return Ok(());
         }
         if let (Value::Length(height), Some(list)) = (&value, &mut node.list)
@@ -1237,10 +1241,24 @@ impl Node {
     }
 
     fn store(&mut self, property: PropertyId, value: Value) {
+        let is_kept = value != property.default_value() || self.is_mark(property);
         self.properties.retain(|(stored, _)| *stored != property);
-        if value != property.default_value() {
+        if is_kept {
             self.properties.push((property, value));
         }
+    }
+
+    /// Whether this is the mark of a MenuItem, which is kept once it is set.
+    fn is_mark(&self, property: PropertyId) -> bool {
+        self.kind == WidgetKind::MenuItem && property == PropertyId::Checked
+    }
+
+    fn has_box_from_now(&self, property: PropertyId) -> bool {
+        let is_set = self
+            .properties
+            .iter()
+            .any(|(stored, _)| *stored == property);
+        self.is_mark(property) && !is_set
     }
 
     fn is_off(&self, property: PropertyId) -> bool {

@@ -6,9 +6,10 @@ use std::rc::Rc;
 
 use nativane_core::{
     Action, ActionError, Align, Around, Backend, BackendError, BackendInfo, Capability,
-    CaptureError, CopyRequest, EnumValue, FilesShown, Image, ImageFileError, InputSink, Insets,
-    LayoutMode, MeasureRequest, NodeId, Observed, Op, PasteRequest, PropertyId, Rect, Scale,
-    ScrollAxis, Size, TextStyle, Value, View, WidgetKind, grid, positions_to_show, progress_shown,
+    CaptureError, CopyRequest, EnumValue, FilesShown, Image, ImageFileError, InputRequest,
+    InputSink, InputStep, Insets, LayoutMode, MeasureRequest, NodeId, Observed, Op, PasteRequest,
+    PropertyId, Rect, Scale, ScrollAxis, Size, TextStyle, Value, View, WidgetKind, grid,
+    positions_to_show, progress_shown,
 };
 use wasm_bindgen::{JsCast, JsValue};
 use web_sys::{
@@ -2243,6 +2244,29 @@ impl Backend for WebBackend {
 
     fn content_type(&self, node: NodeId) -> Option<String> {
         self.page.hosts.content(node).map(|c| c.local_name())
+    }
+
+    /// What a script makes, a page can tell from a user: nothing gets the focus or a text by
+    /// it, and a drag cannot hold the pointer.
+    fn input(&mut self, node: NodeId, request: InputRequest) {
+        let nodes = self.page.nodes.borrow();
+        let corner = nodes.get(&node).map(|host| rect(&host.element));
+        let what = match (request.steps().first(), corner) {
+            (Some(InputStep::Move { x, y }), Some(corner)) => {
+                let (x, y) = (corner.x + x, corner.y + y);
+                let (x, y) = ((x * 100.0).round() / 100.0, (y * 100.0).round() / 100.0);
+                format!(
+                    "Use the mouse of what drives the page: this place is at {x},{y} in the page, \
+                     in Playwright `page.mouse.click({x}, {y})`. If it is not in view there, \
+                     scroll to it and ask again, as it is elsewhere then"
+                )
+            }
+            _ => "Use the keyboard of what drives the page, in Playwright \
+                  `page.keyboard.press(\"ArrowRight\")`, after the action \"focus\""
+                .into(),
+        };
+        let reason = format!("a page cannot make the input of a user. {what}");
+        request.answer(Err(ActionError::NotPossible(reason)));
     }
 
     fn perform(&mut self, node: NodeId, action: &Action) -> Result<(), ActionError> {

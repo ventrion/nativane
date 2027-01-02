@@ -6,26 +6,62 @@ using System.Runtime.InteropServices;
 using System.Threading;
 using System.Threading.Tasks;
 using Nativane;
+using Nativane.AppKit;
 using Nativane.Gtk;
+using Nativane.Win32;
 using static Scenarios;
 
 // What comes from outside the binding: widgets of the platform, and work from another thread,
 // as in `platform.rs` of the program in Rust.
 internal static partial class Outside
 {
-    // A widget of GTK in a NativeHost, replaced, given the focus and taken out. The suite does
-    // not ask for it without a screen.
+    // A widget of the platform in a NativeHost, replaced, given the focus and taken out. The suite
+    // does not ask for it without a screen. The program ends soon, so it keeps its references.
     internal static void Content(Ui ui)
     {
         var log = new Log(ui);
-        var host = ui.NativeHost().Id("host").Content(gtk_drawing_area_new());
+        var host = Put(ui.NativeHost().Id("host"), Drawing(ui));
         ui.Window().Id("main").Child(
             ui.Column().Children(
                 host,
-                Button(ui, log, "replace", () => host.Content(gtk_entry_new())),
+                Button(ui, log, "replace", () => Put(host, Field(ui))),
                 Button(ui, log, "focus", () => host.Focus()),
-                Button(ui, log, "remove", () => host.RemoveContent()),
+                Button(ui, log, "remove", () => Remove(host)),
                 log.Label()));
+    }
+
+    private static nint Drawing(Ui ui) =>
+        OperatingSystem.IsWindows() ? ui.Control("Static", "", 0, 100, 20)
+        : OperatingSystem.IsMacOS() ? ObjC.New("NSView")
+        : gtk_drawing_area_new();
+
+    private static nint Field(Ui ui)
+    {
+        const uint tabStop = 0x00010000;
+        return OperatingSystem.IsWindows() ? ui.Control("Edit", "", tabStop, 100, 20)
+            : OperatingSystem.IsMacOS() ? ObjC.New("NSTextField")
+            : gtk_entry_new();
+    }
+
+    private static NativeHost Put(NativeHost host, nint widget) =>
+        OperatingSystem.IsWindows() ? Win32Extensions.Content(host, widget)
+        : OperatingSystem.IsMacOS() ? AppKitExtensions.Content(host, widget)
+        : GtkExtensions.Content(host, widget);
+
+    private static void Remove(NativeHost host)
+    {
+        if (OperatingSystem.IsWindows())
+        {
+            Win32Extensions.RemoveContent(host);
+        }
+        else if (OperatingSystem.IsMacOS())
+        {
+            AppKitExtensions.RemoveContent(host);
+        }
+        else
+        {
+            GtkExtensions.RemoveContent(host);
+        }
     }
 
     [LibraryImport("libgtk-4.so.1")]

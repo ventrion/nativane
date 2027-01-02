@@ -9,6 +9,7 @@ using System.Linq;
 using System.Runtime.CompilerServices;
 using System.Runtime.ExceptionServices;
 using System.Runtime.InteropServices;
+using System.Runtime.Versioning;
 using System.Text;
 using System.Threading;
 
@@ -64,6 +65,10 @@ internal static class Support
                 ui.Quit();
             }
         });
+        if (failure is not null && errors.Count > 0)
+        {
+            Console.Error.WriteLine(string.Join("\n", errors));
+        }
         failure?.Throw();
         Check.Equal("", string.Join("\n", errors.Select(error => error.Message)));
     }
@@ -106,8 +111,14 @@ internal static class Support
     // The line of the call, or one so many below it.
     internal static int Line(int below = 0, [CallerLineNumber] int line = 0) => line + below;
 
+    // The same on a thread of its own, in the apartment that Windows Forms and WPF want. On Windows,
+    // `Run` leaves its thread with one scale for each monitor.
+    [SupportedOSPlatform("windows")]
+    internal static void RunApart(Func<Ui, IEnumerable> steps) =>
+        OnThread(() => Run(steps), thread => thread.SetApartmentState(ApartmentState.STA));
+
     // Runs something on a thread of its own, and waits for that.
-    internal static void OnThread(Action run)
+    internal static void OnThread(Action run, Action<Thread>? prepare = null)
     {
         ExceptionDispatchInfo? failure = null;
         var thread = new Thread(() =>
@@ -121,6 +132,7 @@ internal static class Support
                 failure = ExceptionDispatchInfo.Capture(e);
             }
         });
+        prepare?.Invoke(thread);
         thread.Start();
         thread.Join();
         failure?.Throw();

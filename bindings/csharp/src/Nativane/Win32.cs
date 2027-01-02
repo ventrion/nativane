@@ -75,9 +75,13 @@ public static unsafe class Win32Extensions
     /// parent is <c>HWND_MESSAGE</c> and that the thread of the application has made. It belongs to the
     /// application, as do its messages, its focus and its looks. The host keeps it until it gets another
     /// one, until <see cref="RemoveContent"/>, or until the node is destroyed.
-    /// <para>Windows Forms gives a control without a parent one that is hidden. Call
+    /// <para>The host does not show it: it needs the style <c>WS_VISIBLE</c>.</para>
+    /// <para>Windows Forms puts a control without a parent into a hidden window. Call
     /// <c>SetParent(control.Handle, HWND_MESSAGE)</c> before this, where <c>HWND_MESSAGE</c> is
-    /// -3.</para>
+    /// -3. An element of WPF goes into an <c>HwndSource</c> that has this as its
+    /// <c>ParentWindow</c>, and the styles <c>WS_CHILD | WS_VISIBLE</c>. Text is typed into it only
+    /// if a hook of the <c>HwndSource</c> answers <c>WM_GETDLGCODE</c> with <c>DLGC_WANTCHARS</c>.
+    /// </para>
     /// <para>It is an error to give it a window that has another parent, belongs to another thread, or is
     /// no child window.</para>
     /// </remarks>

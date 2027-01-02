@@ -5,7 +5,7 @@
 //! thread itself neither reads nor writes: it only looks, without waiting,
 //! whether the client of a request that waits is still there.
 
-use std::io::{ErrorKind, Result as IoResult};
+use std::io::{Error as IoError, ErrorKind, Result as IoResult, Write};
 use std::net::Shutdown;
 use std::ops::ControlFlow;
 use std::path::{Path, PathBuf};
@@ -70,7 +70,7 @@ struct InLine {
     work: Work,
     /// The connection, to see whether the client is still there; `None` if that
     /// cannot be told.
-    client: Option<UnixStream>,
+    client: Option<Arc<UnixStream>>,
     /// Whether the UI thread has begun with it, and waits for the application to
     /// settle.
     is_begun: bool,
@@ -252,6 +252,28 @@ fn spawn(work: impl FnOnce() + Send + 'static) -> IoResult<()> {
     thread.spawn(work).map(drop)
 }
 
+/// Tells the developer why a connection has ended for which the client cannot know the
+/// reason. An application is only inspected if it was started for that.
+fn tell(error: &IoError) {
+    // Not `eprintln!`, which panics if stderr is broken.
+    let _ = writeln!(
+        std::io::stderr(),
+        "nativane-inspect: a connection was closed: {error}"
+    );
+}
+
+/// Whether a connection fails because the client has left, or takes longer than it may.
+fn is_up_to_client(error: &IoError) -> bool {
+    let has_left = [
+        ErrorKind::BrokenPipe,
+        ErrorKind::ConnectionAborted,
+        ErrorKind::ConnectionReset,
+        ErrorKind::NotConnected,
+    ];
+    let takes_too_long = [ErrorKind::TimedOut, ErrorKind::WouldBlock];
+    has_left.contains(&error.kind()) || takes_too_long.contains(&error.kind())
+}
+
 impl Shared {
     /// Accepts connections until the other end of `ended` is closed.
     fn accept(self: &Arc<Self>, listener: &UnixListener, ended: &UnixStream) {
@@ -292,8 +314,15 @@ impl Shared {
                 self.refuse(stream);
                 continue;
             }
+            let serve = move || {
+                if let Err(error) = connection.serve(stream, IDLE_TIMEOUT) {
+                    tell(&error);
+                }
+            };
             // Without a thread, the connection closes.
-            let _ = spawn(move || connection.serve(stream, IDLE_TIMEOUT));
+            if let Err(error) = spawn(serve) {
+                tell(&error);
+            }
         }
     }
 
@@ -340,7 +369,7 @@ impl Shared {
     fn ask<W>(
         self: &Arc<Self>,
         id: Id,
-        client: Option<UnixStream>,
+        client: Option<Arc<UnixStream>>,
         work: impl FnOnce(Reply) -> W,
         patience: Duration,
         drawing_patience: Duration,
@@ -384,7 +413,7 @@ impl Shared {
                 return ControlFlow::Break(Ok(()));
             };
             // Nobody would get the answer, and those behind it should not wait.
-            if request.has_waited && request.client.as_ref().is_some_and(has_left) {
+            if request.has_waited && request.client.as_deref().is_some_and(has_left) {
                 return ControlFlow::Break(Ok(()));
             }
             let handled = (request.work)(app, turn);
@@ -475,8 +504,9 @@ impl Drop for Connection {
 
 impl Connection {
     /// Answers one request after the other until the client is gone, takes
-    /// longer than `idle` to send one, or takes too long to read an answer.
-    fn serve(self, stream: UnixStream, idle: Duration) {
+    /// longer than `idle` to send one, or takes too long to read an answer. An error is
+    /// one of this side.
+    fn serve(self, stream: UnixStream, idle: Duration) -> IoResult<()> {
         let mut lines = Lines::new(stream);
         loop {
             let deadline = Instant::now() + idle;
@@ -486,11 +516,7 @@ impl Connection {
                     Ok(request) => {
                         let id = request.id.clone();
                         let work = |reply| carry_out(request, SETTLING_TIMEOUT, reply);
-                        // Without a second handle the request simply stays.
-                        let client = match TELLS_WHO_LEFT {
-                            true => lines.stream.try_clone().ok(),
-                            false => None,
-                        };
+                        let client = TELLS_WHO_LEFT.then(|| Arc::clone(&lines.stream));
                         self.0
                             .ask(id, client, work, ANSWER_TIMEOUT, DRAWING_TIMEOUT)
                     }
@@ -501,13 +527,16 @@ impl Connection {
                     let error = Error::new(codes::MESSAGE_TOO_LONG, message);
                     (Response::new(None, Err(error)), None)
                 }
-                Ok(Line::End) | Err(_) => return,
+                Ok(Line::End) => return Ok(()),
+                Err(error) if is_up_to_client(&error) => return Ok(()),
+                Err(error) => return Err(error),
             };
             let deadline = Instant::now() + WRITE_TIMEOUT;
             let written = lines.write(&response.to_json(), deadline);
             drop(sending);
-            if written.is_err() {
-                return;
+            match written {
+                Err(error) if is_up_to_client(&error) => return Ok(()),
+                written => written?,
             }
         }
     }

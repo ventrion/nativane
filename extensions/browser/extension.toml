@@ -6,6 +6,7 @@ doc = "A page of the web, or HTML of the application, shown by the engine of the
 version = { major = 0, minor = 1 }
 go = "github.com/ventrion/nativane/extensions/browser/go"
 csharp = "Nativane.Browsing"
+more = "[using.md](using.md) says what the system needs, has a small browser in each language, and says what a page may do and may not."
 
 [[property]]
 name = "address"

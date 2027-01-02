@@ -10,18 +10,11 @@ internal static unsafe partial class GtkProgram
     private const string GObject = "libgobject-2.0.so.0";
     private const string GLib = "libglib-2.0.so.0";
 
-    private static bool hasBegun;
-
-    // Comes before the first window of the program.
     internal static void Begin()
     {
-        if (!hasBegun)
-        {
-            hasBegun = true;
-            gtk_init();
-            // So that no round waits for long.
-            _ = g_timeout_add(10, &Tick, null);
-        }
+        gtk_init();
+        // So that no round waits for long.
+        _ = g_timeout_add(10, &Tick, null);
     }
 
     // One round of the loop of the program.
@@ -49,28 +42,18 @@ internal static unsafe partial class GtkProgram
     internal static nint NewWindow() => gtk_window_new();
 
     // A window of the program, with a box in it.
-    internal sealed class Around : IDisposable
+    internal static nint Open()
     {
-        private readonly nint box = gtk_box_new(1, 0);
-        private nint window = gtk_window_new();
-
-        internal Around()
-        {
-            gtk_window_set_child(window, box);
-            gtk_window_present(window);
-        }
-
-        internal void Put(nint widget) => gtk_box_append(box, widget);
-
-        public void Dispose()
-        {
-            if (window != 0)
-            {
-                gtk_window_destroy(window);
-            }
-            window = 0;
-        }
+        var window = gtk_window_new();
+        gtk_window_set_child(window, gtk_box_new(1, 0));
+        gtk_window_present(window);
+        return window;
     }
+
+    internal static void Put(nint window, nint widget) =>
+        gtk_box_append(gtk_window_get_child(window), widget);
+
+    internal static void Close(nint window) => gtk_window_destroy(window);
 
     // A new widget, and whether it is still there.
     internal sealed class DrawingArea
@@ -119,6 +102,9 @@ internal static unsafe partial class GtkProgram
 
     [LibraryImport(Gtk)]
     private static partial void gtk_window_set_child(nint window, nint child);
+
+    [LibraryImport(Gtk)]
+    private static partial nint gtk_window_get_child(nint window);
 
     [LibraryImport(Gtk)]
     private static partial void gtk_window_present(nint window);

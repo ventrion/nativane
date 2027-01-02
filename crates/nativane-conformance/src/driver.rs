@@ -16,7 +16,7 @@ use nativane_inspect::protocol::{
 use serde_json::json;
 
 use crate::Log;
-use crate::coverage::{Coverage, action_name, is_unfinished};
+use crate::coverage::{Coverage, is_unfinished};
 
 /// How many pixels a frame may be off.
 const TOLERANCE: f64 = 1.0;
@@ -257,6 +257,13 @@ impl Driver {
         self.expect_refusal(&format!("click {part} on {target}"), call, reason, &[]);
     }
 
+    /// Expects that the pointer or keys are refused for this reason, and nothing happens.
+    #[track_caller]
+    pub fn refuse_input(&mut self, target: &str, action: ActionKind, value: &str, reason: Refusal) {
+        let call = action_call(target, action, Some(Argument::String(value.into())));
+        self.expect_refusal(&format!("{} on {target}", action.name()), call, reason, &[]);
+    }
+
     /// Expects that the application is asked for a value of a widget and does not take it,
     /// and that the answer tells which one the widget still has.
     #[track_caller]
@@ -383,7 +390,7 @@ impl Driver {
     /// Expects that an action is refused for this reason, and does nothing.
     #[track_caller]
     pub fn expect_refused(&mut self, target: &str, action: ActionKind, reason: Refusal) {
-        let what = format!("{} on {target}", action_name(action));
+        let what = format!("{} on {target}", action.name());
         let value = match action {
             // A number that no slider allows by default, so that one that is
             // refused for no other reason is refused for its limits.
@@ -435,7 +442,7 @@ impl Driver {
         let kind = self.node(target).kind;
         let result: ActionResult = self.call(action_call(target, action, value));
         if let Some(error) = &result.turn_error {
-            self.fail(format!("{} on {target}: {error}", action_name(action)));
+            self.fail(format!("{} on {target}: {error}", action.name()));
         }
         self.coverage.action(&kind, action);
         result
@@ -974,11 +981,7 @@ fn issue_line(id: &str, path: &str, issue: &Issue) -> String {
 }
 
 fn action_call(target: &str, action: ActionKind, value: Option<Argument>) -> Call {
-    Call::Action(ActionParams {
-        target: target.into(),
-        action,
-        value,
-    })
+    Call::Action(ActionParams::new(target, action, value))
 }
 
 fn keys_argument(keys: &[&str]) -> Argument {

@@ -107,7 +107,7 @@ pub enum Moment {
 
 /// On whose behalf the backend is being called.
 #[derive(Clone, Copy, PartialEq)]
-enum Caller {
+pub(crate) enum Caller {
     /// `perform`, which causes input.
     User,
     /// Anything else, which must not.
@@ -675,21 +675,8 @@ impl Application {
             _ => None,
         };
         let action = normal.as_ref().unwrap_or(action);
+        self.check_reach(node, action)?;
         {
-            let tree = self.inner.tree.borrow();
-            tree.node(node).map_err(|_| ActionError::StaleNode(node))?;
-            match tree.obstacle(node) {
-                Some(Obstacle::Hidden) => return Err(ActionError::Hidden),
-                // The user can look at it.
-                Some(Obstacle::Covered(_) | Obstacle::Disabled)
-                    if matches!(action, Action::ScrollTo | Action::ScrollToKey(_)) => {}
-                Some(Obstacle::Covered(front)) => return Err(ActionError::Covered(front)),
-                Some(Obstacle::Disabled) => return Err(ActionError::Disabled),
-                None if tree.has_unsent() || self.inner.signals.borrow().is_pending() => {
-                    return Err(ActionError::NotReady);
-                }
-                _ => {}
-            }
             let kind = self.kind(node);
             let kind = kind.map_err(|_| ActionError::StaleNode(node))?;
             action.check(kind)?;
@@ -775,6 +762,27 @@ impl Application {
             .unwrap_or(Err(ActionError::NotReady))
     }
 
+    /// Whether the user can get at a node with this action.
+    pub(crate) fn check_reach(&self, node: NodeId, action: &Action) -> Result<(), ActionError> {
+        let tree = self.inner.tree.borrow();
+        tree.node(node).map_err(|_| ActionError::StaleNode(node))?;
+        match tree.obstacle(node) {
+            Some(Obstacle::Hidden) => Err(ActionError::Hidden),
+            // The user can look at it.
+            Some(Obstacle::Covered(_) | Obstacle::Disabled)
+                if matches!(action, Action::ScrollTo | Action::ScrollToKey(_)) =>
+            {
+                Ok(())
+            }
+            Some(Obstacle::Covered(front)) => Err(ActionError::Covered(front)),
+            Some(Obstacle::Disabled) => Err(ActionError::Disabled),
+            None if tree.has_unsent() || self.inner.signals.borrow().is_pending() => {
+                Err(ActionError::NotReady)
+            }
+            None => Ok(()),
+        }
+    }
+
     fn page_action(&self, tabs: NodeId, name: &str) -> Result<Action, ActionError> {
         let tree = self.inner.tree.borrow();
         let failed = |reason: String| Err(ActionError::Failed(reason));
@@ -836,7 +844,7 @@ impl Application {
     }
 
     /// Before another action, which is refused itself if the node cannot be shown.
-    fn scroll_to(&self, node: NodeId) {
+    pub(crate) fn scroll_to(&self, node: NodeId) {
         let _ = self.inner.with_backend(Caller::User, |backend| {
             backend.perform(node, &Action::ScrollTo)
         });
@@ -930,7 +938,7 @@ impl Inner {
     }
 
     /// Returns `None` inside another call to the backend.
-    fn with_backend<T>(
+    pub(crate) fn with_backend<T>(
         &self,
         caller: Caller,
         call: impl FnOnce(&mut dyn Backend) -> T,

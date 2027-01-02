@@ -10,7 +10,7 @@ on:
       part:
         description: The job to run; windows is both of its jobs
         type: choice
-        options: [all, core, gtk, web, browser, windows, windows-backend, windows-bindings, macos, cpp-install]
+        options: [all, core, gtk, web, browser, windows, windows-backend, windows-bindings, macos, cpp-install, csharp]
         default: all
   pull_request:
     types: [labeled]
@@ -425,3 +425,46 @@ jobs:
           --server-args="-screen 0 1280x1024x24 -noreset" scripts/cpp-install.sh
       - if: runner.os != 'Linux'
         run: scripts/cpp-install.sh
+
+  # The binding for C#, which is experimental and not in `all` nor behind the label.
+  csharp:
+    if: inputs.part == 'csharp'
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2025, macos-15, macos-26]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    env:
+      CARGO_INCREMENTAL: "0"
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install Rust
+        run: |
+          rustup toolchain install 1.98 --profile minimal
+          rustup default 1.98
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          dotnet-version: "10.0.x"
+      # The images have a newer SDK, which would be taken otherwise.
+      - run: dotnet new globaljson --sdk-version 10.0.100 --roll-forward latestFeature
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            target
+          key: csharp-${{ matrix.os }}-${{ hashFiles('**/Cargo.lock') }}
+          restore-keys: csharp-${{ matrix.os }}-
+      # The script goes on after a failure, and names all in the end.
+      - name: Test without a screen
+        if: "!cancelled()"
+        run: scripts/binding-tests.sh csharp headless
+      - name: Test with the controls of the platform
+        if: "!cancelled()"
+        run: scripts/binding-tests.sh csharp ${{ runner.os == 'Windows' && 'win32' || 'appkit' }}

@@ -6,6 +6,7 @@ using System.Linq;
 using System.Threading;
 using static Nativane.Tests.Library;
 using static Nativane.Tests.Support;
+using static Nativane.Tests.Surroundings;
 
 namespace Nativane.Tests;
 
@@ -121,6 +122,29 @@ internal static class RunTests
         Array.ForEach(threads, thread => thread.Start());
         Array.ForEach(threads, thread => thread.Join());
         Check.Equal("1 2 3", string.Join(" ", found));
+    }
+
+    // Not in a handler, but in a function that the loop calls. Not on macOS, by a fault of the
+    // library: the end of the inner one also stops the loop of the outer one, as `NSApplication`
+    // has only one state for both, and the outer one then sleeps until an event comes.
+    [Only(Platform.Gtk | Platform.Win32)]
+    public static void An_application_runs_in_the_loop_of_another()
+    {
+        var order = new List<string>();
+        new App(Id).Run(outer =>
+        {
+            outer.Window().OnClosed(() => order.Add("outer"));
+            Later(() =>
+            {
+                new App("dev.nativane.Inner").Run(inner =>
+                {
+                    inner.Window().OnClosed(() => order.Add("inner"));
+                    inner.Post(inner.Quit);
+                });
+                outer.Quit();
+            });
+        });
+        Check.Lines(["inner", "outer"], order);
     }
 
     public static void Reasons_not_to_start_are_thrown()

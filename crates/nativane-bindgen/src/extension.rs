@@ -41,6 +41,8 @@ pub struct Extension {
     pub go: Option<String>,
     /// The namespace and the name of the package for C#, if there is one.
     pub csharp: Option<String>,
+    /// A paragraph of the skill that leads to more, such as a page written by hand.
+    pub more: Option<String>,
     /// The enums that properties, events and calls may use.
     pub enums: Vec<Enum>,
     /// Every property. The kinds refer to them.
@@ -232,6 +234,7 @@ struct RawExtension {
     version: AbiVersion,
     go: Option<String>,
     csharp: Option<String>,
+    more: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -294,6 +297,7 @@ impl Extension {
             version,
             go,
             csharp,
+            more,
         } = raw.extension;
         package(&name, &doc)?;
         let entry = format!("extension \"{name}\"");
@@ -392,6 +396,7 @@ impl Extension {
             version,
             go,
             csharp,
+            more,
             enums,
             properties,
             events,

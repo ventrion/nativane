@@ -7,9 +7,10 @@
 use std::process::{Child, Command};
 use std::time::{Duration, Instant};
 
-use nativane_inspect::client::{self, Client};
+use nativane_inspect::client::{self, Client, ClientError};
 use nativane_inspect::protocol::{
-    ActionKind, ActionParams, ActionResult, Argument, Call, Issues, Node, NodeParams, PropertyValue,
+    ActionKind, ActionParams, ActionResult, Argument, Call, Issues, Node, NodeParams,
+    PropertyValue, Refusal,
 };
 
 // The tests of the engine need more of it.
@@ -63,13 +64,19 @@ impl Program {
         Program { process, client }
     }
 
+    fn ask(
+        &mut self,
+        target: &str,
+        action: ActionKind,
+        value: Option<Argument>,
+    ) -> Result<ActionResult, ClientError> {
+        let action = Call::Action(ActionParams::new(target, action, value));
+        self.client.call(action).map(|reply| reply.read().unwrap())
+    }
+
     fn act(&mut self, target: &str, action: ActionKind, value: Option<&str>) {
-        let action = Call::Action(ActionParams {
-            target: target.into(),
-            action,
-            value: value.map(|text| Argument::String(text.into())),
-        });
-        let result: ActionResult = self.client.call(action).unwrap().read().unwrap();
+        let value = value.map(|text| Argument::String(text.into()));
+        let result = self.ask(target, action, value).unwrap();
         assert_eq!(result.turn_error, None);
     }
 
@@ -119,4 +126,45 @@ fn an_agent_goes_from_page_to_page() {
     program.act("main", ActionKind::Close, None);
     let status = soon(|| program.process.try_wait().unwrap());
     assert!(status.success(), "{status}");
+}
+
+/// Section 7 of the architecture document: the pointer and keys for what is in a NativeHost. A
+/// page takes them as those of a user. The engine would drag the link out of the window, for
+/// which GTK takes the real pointer.
+#[test]
+fn a_page_gets_the_pointer_and_keys_but_no_drag() {
+    let server = server::Server::start();
+    server.html(
+        "/input",
+        "<title>Input</title><style>* { position: absolute; margin: 0; left: 10px }</style>
+        <button style='top: 10px; width: 90px; height: 30px'
+            onclick='document.title = `pressed ${event.isTrusted}`; note.focus()'>Press</button>
+        <input id=note style='top: 60px' oninput='document.title = value'>
+        <a href='/other' style='top: 100px'>A link</a>",
+    );
+    let place = tempfile::tempdir().unwrap();
+    let mut program = Program::start(place.path(), &server.at("/input"));
+    program.shows("Input", &server.at("/input"));
+    let is_unsupported = |refused| {
+        let Err(ClientError::Refused(error)) = refused else {
+            panic!("{refused:?}");
+        };
+        let data = error.data.unwrap();
+        assert_eq!((data.reason, data.done), (Some(Refusal::Unsupported), None));
+    };
+    if cfg!(target_os = "macos") {
+        // The backend there has no pointer and no keys for it yet.
+        let press = Some(Argument::String("50,25".into()));
+        return is_unsupported(program.ask("page", ActionKind::Press, press));
+    }
+    // Until the page is painted, the view takes nothing, from a user either.
+    soon(|| {
+        program.act("page", ActionKind::Press, Some("50,25"));
+        (program.text("main", "title") == "pressed true").then_some(())
+    });
+    program.act("page", ActionKind::Type, Some("abc"));
+    soon(|| (program.text("main", "title") == "abc").then_some(()));
+    let places = ["20,110", "60,200", "90,300"].map(String::from).to_vec();
+    let drag = Some(Argument::Strings(places));
+    is_unsupported(program.ask("page", ActionKind::Drag, drag));
 }

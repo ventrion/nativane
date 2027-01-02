@@ -7,7 +7,7 @@
 #   scripts/binding-tests.sh go headless|gtk|win32|appkit [race]
 #   scripts/binding-tests.sh typescript headless|gtk|win32|appkit [address]
 #   scripts/binding-tests.sh blood headless|gtk|appkit [address]
-#   scripts/binding-tests.sh csharp headless|gtk
+#   scripts/binding-tests.sh csharp headless|gtk|win32|appkit
 #   scripts/binding-tests.sh browser gtk|appkit
 #
 # With `address` everything runs with AddressSanitizer, which on Linux also finds
@@ -22,7 +22,8 @@
 #
 # The binding for Blood is experimental, so no part of scripts/check.sh and no job runs it.
 # It needs `blood` in the version of bindings/blood/workspace.blood, and Clang.
-# So is the one for C#, which is not whole yet. It needs the SDK of .NET 10.
+# So is the one for C#, which has a part of its own in .github/workflows/check.yml. It needs the
+# SDK of .NET 10.
 #
 # Every language has its files in bindings/<language>, and here a function
 # test_<language>. That builds what there is to build, runs the tests that only
@@ -55,12 +56,11 @@ usage() {
     echo "       scripts/binding-tests.sh go headless|gtk|win32|appkit [race]" >&2
     echo "       scripts/binding-tests.sh typescript headless|gtk|win32|appkit [address]" >&2
     echo "       scripts/binding-tests.sh blood headless|gtk|appkit [address]" >&2
-    echo "       scripts/binding-tests.sh csharp headless|gtk" >&2
+    echo "       scripts/binding-tests.sh csharp headless|gtk|win32|appkit" >&2
     echo "       scripts/binding-tests.sh browser gtk|appkit" >&2
     exit 2
 }
 [[ $language-$backend != blood-win32 ]] || usage
-[[ $language != csharp || $backend == headless || $backend == gtk ]] || usage
 # The browser view has an engine only for these, and its stand-in has no programs.
 [[ $language != browser || $backend == gtk || $backend == appkit ]] || usage
 # The binding for TypeScript is not whole yet: it has no examples and no program for the suite.
@@ -83,6 +83,10 @@ if [[ ! $is_windows && ! $is_macos ]]; then
     triple=$(rustc -vV | sed -n 's/^host: //p' | tr 'a-z-' 'A-Z_')
     export "CARGO_TARGET_${triple}_RUNNER=env -u LD_LIBRARY_PATH"
 fi
+
+# What the name of a program ends with.
+suffix=''
+[[ ! $is_windows ]] || suffix=.exe
 
 # Where everything goes that is made here.
 out=$target/bindings/$language/$backend${sanitizer:+-$sanitizer}
@@ -216,7 +220,7 @@ browser_program() {
         cargo test --locked -p nativane-browser --features c-abi --test program \
         | tee "$out/browser.log"
     unlock_builds
-    grep -q "^test result: ok. 1 passed" "$out/browser.log"
+    grep -q "^test result: ok. [1-9][0-9]* passed" "$out/browser.log"
 }
 
 # The library in whose hand a test has the clock of the canvas, for the tests of the pens.
@@ -254,6 +258,23 @@ run() {
     timeout --kill-after=5 "$limit" "$@" || status=$?
     ((status != 124)) || echo "ended after $limit s, the limit" >&2
     return "$status"
+}
+
+# part <command...>: a part of the tests of a language, which goes on after a failure and names
+# all in the end, as a run on Windows or macOS is expensive. In a process of its own, as Bash
+# does not end a function at its first failure where somebody asks whether it has failed.
+failed_parts=()
+part() {
+    local status=0
+    set +e
+    (set -e; "$@")
+    status=$?
+    set -e
+    ((status == 0)) || { echo "FAILED: $*" >&2; failed_parts+=("$*"); }
+}
+
+end_of_parts() {
+    ((${#failed_parts[@]} == 0)) || { printf 'failed: %s\n' "${failed_parts[@]}" >&2; exit 1; }
 }
 
 # The programs of the guides in docs/guides, and the test of each.
@@ -298,31 +319,87 @@ suite() {
 
 test_csharp() {
     local build=$out/dotnet tests=$out/tests examples=$out/examples refused=bindings/csharp/tests/Refused
-    local example built=(counter form tasks) fsharp=$out/fsharp conformance=$out/conformance
+    local example program scale built=(counter form tasks) fsharp=$out/fsharp conformance=$out/conformance
+    local extensions=$out/extensions
     export DOTNET_CLI_TELEMETRY_OPTOUT=1 DOTNET_NOLOGO=1
-    dotnet build --artifacts-path "$build" -o "$tests" bindings/csharp/tests/Nativane.Tests
-    # A program takes the libraries that are beside it, here that of an extension too.
-    # The canvas has the clock in the hand of the tests.
+    part csharp_beside_tests
+    part csharp_tests
+    part csharp_tests_aot
+    part csharp_refusals
+    part csharp_fsharp
+    if [[ $backend == win32 ]]; then
+        for program in Forms Wpf; do
+            for scale in System PerMonitor; do
+                part csharp_within "$program" "$scale"
+            done
+        done
+    elif [[ ! $is_windows && ! $is_macos && $backend == headless ]]; then
+        # They run on Windows alone, but compile everywhere.
+        part csharp_for_windows
+    fi
+    part csharp_example_programs
+    [[ $backend == headless ]] ||
+        part examples "$examples" the_embedded_page_works_in_the_window_of_another_application
+    part examples "$examples"
+    part csharp_suite
+    part csharp_shapes
+    part csharp_sample
+    if [[ $backend != headless ]]; then
+        part csharp_canvas
+    fi
+    end_of_parts
+}
+
+csharp_build() {
+    dotnet build --artifacts-path "$build" "$@"
+}
+
+# csharp_library <directory> [library...]: a program takes the library that is beside it, and that
+# of each extension. A new file each time, as macOS ends a program whose library was written over.
+csharp_library() {
+    local one into=$1
+    shift
+    for one in "$library" "$@"; do
+        rm -f "$into/${one##*/}"
+        cp "$one" "$into"
+    done
+}
+
+# What the tests have beside them, in both forms.
+csharp_beside_tests() {
     build_extension_test
     build_canvas_stand_in
-    cp "$library" "$extension_test" "$tests"
-    cp "$canvas_stand_in" "$tests/$(basename "$canvas")"
     # A package that was compiled with a Nativane before this one.
-    dotnet build --artifacts-path "$build" -o "$out/older" \
-        bindings/csharp/tests/Older/OlderPackage.csproj
+    csharp_build -o "$out/older" bindings/csharp/tests/Older/OlderPackage.csproj
+}
+
+# csharp_test_libraries <directory>: the canvas has the clock in the hand of the tests.
+csharp_test_libraries() {
+    csharp_library "$1" "$extension_test"
+    rm -f "$1/${canvas##*/}"
+    cp "$canvas_stand_in" "$1/${canvas##*/}"
+}
+
+csharp_tests() {
+    csharp_build -o "$tests" bindings/csharp/tests/Nativane.Tests
+    csharp_test_libraries "$tests"
     mkdir -p "$tests/older"
     cp "$out/older/OlderPackage.dll" "$tests/older"
-    run 60 dotnet "$tests/Nativane.Tests.dll"
+    run 120 dotnet "$tests/Nativane.Tests.dll"
+}
 
-    # The same again, compiled ahead of time, which has to do without a warning. It needs Clang.
+# The same again, compiled ahead of time, which has to do without a warning. It needs Clang, and
+# on Windows Visual Studio.
+csharp_tests_aot() {
     dotnet publish --artifacts-path "$build" -p:PublishAot=true -o "$tests-aot" \
         bindings/csharp/tests/Nativane.Tests
-    cp "$library" "$extension_test" "$tests-aot"
-    cp "$canvas_stand_in" "$tests-aot/$(basename "$canvas")"
-    run 60 "$tests-aot/Nativane.Tests"
+    csharp_test_libraries "$tests-aot"
+    run 120 "$tests-aot/Nativane.Tests$suffix"
+}
 
-    # What must not compile has the errors that its lines say, and no others.
-    if dotnet build --artifacts-path "$build" "$refused" >"$out/refused.log"; then
+# What must not compile has the errors that its lines say, and no others.
+csharp_refusals() {
+    if csharp_build "$refused" >"$out/refused.log"; then
         echo "error: $refused compiles" >&2
         return 1
     fi
@@ -330,66 +407,104 @@ test_csharp() {
         "$out/refused.log" | sort -u) \
         <(awk 'sub(/^.* \/\/ wrong: /, "") { for (i = 1; i <= NF; i++) print NR, $i }' \
             "$refused/Program.cs" | sort -u)
+}
 
-    # A program in F#. Its library comes with the SDK.
-    dotnet build --artifacts-path "$build" -o "$fsharp" bindings/csharp/tests/FSharp
-    cp "$library" "$fsharp"
-    run 60 "$fsharp/fsharp"
+# A program in F#. Its library comes with the SDK.
+csharp_fsharp() {
+    csharp_build -o "$fsharp" bindings/csharp/tests/FSharp
+    csharp_library "$fsharp"
+    run 60 "$fsharp/fsharp$suffix"
+}
 
+# csharp_within Forms|Wpf System|PerMonitor: a page in a program of Windows Forms or WPF, with one
+# scale for all monitors or one for each, which a process says before its first window.
+csharp_within() {
+    local place=$out/$1-$2
+    csharp_build -o "$place" "-p:Scale=$2" "bindings/csharp/tests/$1"
+    csharp_library "$place"
+    run 120 "$place/$1.exe"
+}
+
+csharp_for_windows() {
+    local project
+    for project in tests/Forms tests/Wpf examples/embedded; do
+        csharp_build -p:EnableWindowsTargeting=true -p:ForWindows=true "bindings/csharp/$project"
+    done
+}
+
+csharp_example_programs() {
     [[ $backend == headless ]] || built+=(embedded)
     for example in "${built[@]}"; do
-        dotnet build --artifacts-path "$build" -o "$examples" "bindings/csharp/examples/$example"
+        csharp_build -o "$examples" "bindings/csharp/examples/$example"
     done
     # All programs of the guides, also those that draw.
-    dotnet build --artifacts-path "$build" "-p:OutDir=$examples/" \
-        bindings/csharp/tests/Guides/Guides.proj
-    cp "$library" "$examples"
-    if [[ $backend != headless ]]; then
-        csharp_libraries "$examples"
-        examples "$examples" the_embedded_page_works_in_the_window_of_another_application
-    fi
-    examples "$examples"
-    dotnet build --artifacts-path "$build" -o "$conformance" bindings/csharp/conformance
-    cp "$library" "$conformance"
+    csharp_build "-p:OutDir=$examples/" bindings/csharp/tests/Guides/Guides.proj
+    csharp_library "$examples"
+    [[ $backend == headless ]] || csharp_libraries "$examples"
+}
+
+csharp_suite() {
+    csharp_build -o "$conformance" bindings/csharp/conformance
+    csharp_library "$conformance"
     suite "$conformance/conformance"
-    csharp_extensions "$build"
+}
+
+# The descriptions that are only compiled, and the browser view, which has no program in C#.
+csharp_shapes() {
+    local project
+    for project in bindings/extension-shapes/*/csharp extensions/browser/csharp; do
+        csharp_build "$project"
+    done
+}
+
+# The programs of the extensions, as in the other languages.
+csharp_sample() {
+    csharp_build -o "$extensions/sample" extensions/sample/csharp/examples/number
+    build_sample
+    csharp_library "$extensions/sample" "$sample"
+    sample_program "$extensions/sample/number$suffix"
+}
+
+csharp_canvas() {
+    local program place=$extensions/canvas
+    for program in chart stars; do
+        csharp_build -o "$place" "extensions/canvas/csharp/examples/$program"
+    done
+    build_canvas
+    csharp_library "$place" "$canvas"
+    canvas_programs "$place/chart$suffix" "$place/stars$suffix"
 }
 
 # The files in C of the guides that draw, as libraries beside the programs.
 csharp_libraries() {
-    local flags
+    local flags guides=$root/docs/guides
+    if [[ $is_macos ]]; then
+        clang -dynamiclib -fobjc-arc -O2 "$guides/own-control/stars_appkit.m" -o "$1/libstars.dylib" \
+            -framework AppKit
+        clang -dynamiclib -fobjc-arc -O2 "$guides/3d/solid_appkit.m" -o "$1/libsolid.dylib" \
+            -framework AppKit -framework Metal -framework MetalKit
+        return
+    elif [[ $is_windows ]]; then
+        (
+            # shellcheck source=scripts/windows/msvc.sh
+            source scripts/windows/msvc.sh
+            use_msvc
+            cd "$1"
+            cl -nologo -LD -O2 "$guides/own-control/stars_win32.c" -link -EXPORT:stars_new \
+                -EXPORT:stars_show -EXPORT:stars_enable -OUT:stars.dll comctl32.lib gdi32.lib \
+                gdiplus.lib ole32.lib oleacc.lib user32.lib uuid.lib uxtheme.lib
+            cl -nologo -LD -O2 "$guides/3d/solid_win32.c" -link -EXPORT:solid_new \
+                -EXPORT:solid_show -EXPORT:solid_paint -EXPORT:solid_turn -OUT:solid.dll \
+                d3d11.lib d3dcompiler.lib dxgi.lib dxguid.lib gdi32.lib user32.lib
+        )
+        return
+    fi
     flags=$(pkg-config --cflags --libs gtk4 epoxy)
     # They are many words.
     read -ra flags <<< "$flags"
-    "${CC:-cc}" -shared -fPIC -O2 docs/guides/own-control/stars_gtk.c -o "$1/libstars.so" \
+    "${CC:-cc}" -shared -fPIC -O2 "$guides/own-control/stars_gtk.c" -o "$1/libstars.so" \
         "${flags[@]}" -lm
-    "${CC:-cc}" -shared -fPIC -O2 docs/guides/3d/solid_gtk.c -o "$1/libsolid.so" \
-        "${flags[@]}" -lm
-}
-
-# csharp_extensions <build>: the descriptions that are only compiled, the browser view, which has no
-# program in C#, and the programs of the sample and of the canvas, the latter with a screen, as in
-# the other languages.
-csharp_extensions() {
-    local build=$1 programs=$out/extensions suffix='' program
-    [[ ! $is_windows ]] || suffix=.exe
-    for program in bindings/extension-shapes/*/csharp extensions/browser/csharp; do
-        dotnet build --artifacts-path "$build" "$program"
-    done
-    dotnet build --artifacts-path "$build" -o "$programs/sample" \
-        extensions/sample/csharp/examples/number
-    build_sample
-    cp "$library" "$sample" "$programs/sample"
-    sample_program "$programs/sample/number$suffix"
-
-    [[ $backend != headless ]] || return 0
-    for program in chart stars; do
-        dotnet build --artifacts-path "$build" -o "$programs/canvas" \
-            "extensions/canvas/csharp/examples/$program"
-    done
-    build_canvas
-    cp "$library" "$canvas" "$programs/canvas"
-    canvas_programs "$programs/canvas/chart$suffix" "$programs/canvas/stars$suffix"
+    "${CC:-cc}" -shared -fPIC -O2 "$guides/3d/solid_gtk.c" -o "$1/libsolid.so" "${flags[@]}" -lm
 }
 
 test_cpp() {

@@ -1388,3 +1388,37 @@ fn an_application_of_an_administrator_is_closed_to_the_users_other_programs() {
     let says = normal("killed");
     assert!(says.contains("no application"), "{says}");
 }
+
+/// The widget of the application may well end it, and then the name says what has done it.
+#[test]
+fn input_that_ends_the_application_is_named() {
+    let place = Place::new();
+    let (sender, sent) = std::sync::mpsc::channel();
+    let _app = FakeApp::start(&place, move |request| {
+        let _ = sender.send(request["params"].clone());
+        HANG_UP
+    });
+    let output = place.run(&["drag", "level", "10,12", "92,12", "--with", "Shift"]);
+    assert_eq!(code(&output), 3);
+    let message = err(&output);
+    assert!(message.contains("drag on level: "), "{message}");
+    assert!(message.contains("it may have ended"), "{message}");
+    let params = sent.recv().unwrap();
+    let places = json!(["10,12", "92,12"]);
+    let drag = json!({"target": "level", "action": "drag", "value": places, "with": "Shift"});
+    assert_eq!(params, drag);
+    place.run(&["press", "stars", "4", "--double", "--button", "right"]);
+    let press = json!({
+        "target": "stars", "action": "press", "value": "4", "button": "right", "double": true
+    });
+    assert_eq!(sent.recv().unwrap(), press);
+    place.run(&["wheel", "level", "92,12", "-3"]);
+    assert_eq!(sent.recv().unwrap()["value"], json!(["92,12", "-3"]));
+    place.run(&["key", "level", "Right", "-", "Shift+End"]);
+    assert_eq!(
+        sent.recv().unwrap()["value"],
+        json!(["Right", "-", "Shift+End"])
+    );
+    place.run(&["type", "level", "-1.5"]);
+    assert_eq!(sent.recv().unwrap()["value"], json!("-1.5"));
+}
