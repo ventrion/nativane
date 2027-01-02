@@ -32,7 +32,7 @@ Start the application, here with the inspection switched on, which the library h
 
 {{snippet scripts/windows/reference-setup.ps1 csharp-run}}
 
-From the first release with C# on, the package brings the library for all platforms along. `dotnet add package Nativane --prerelease` then takes the place of the two kinds of reference in the project, and Rust is not needed. Until then that command finds an empty package, which only keeps the name.
+After the first release this installs it, with the library for all platforms: `dotnet add package Nativane --prerelease`. The two kinds of reference in the project go then, and Rust is not needed. Until then NuGet has an empty package, which only keeps the name.
 
 - On Windows, `<OutputType>WinExe</OutputType>` leaves out the console that opens beside the application, where printed errors are seen.
 - `PublishTrimmed` and `PublishAot` work. One file without AOT needs `IncludeNativeLibrariesForSelfExtract` as well, or the library stays beside it.

@@ -25,7 +25,7 @@ browser(ui).address(address).grow(1);
 
 With `.on_address(move |now| address.set(now))` the signal follows the user. Without it, a user who goes to another page comes back.
 
-[examples/browser.rs](https://github.com/ventrion/nativane/blob/main/extensions/browser/examples/browser.rs) is a small browser, which is also there in [C++](https://github.com/ventrion/nativane/blob/main/extensions/browser/examples/browser.cpp), [Python](https://github.com/ventrion/nativane/blob/main/extensions/browser/examples/browser.py) and [Go](https://github.com/ventrion/nativane/blob/main/extensions/browser/go/examples/browser/main.go). All functions are in [extension.toml](https://github.com/ventrion/nativane/blob/main/extensions/browser/extension.toml).
+[examples/browser.rs](https://github.com/ventrion/nativane/blob/main/extensions/browser/examples/browser.rs) is a small browser, which is also there in [C++](https://github.com/ventrion/nativane/blob/main/extensions/browser/examples/browser.cpp), [Python](https://github.com/ventrion/nativane/blob/main/extensions/browser/examples/browser.py), [Go](https://github.com/ventrion/nativane/blob/main/extensions/browser/go/examples/browser/main.go) and [C#](https://github.com/ventrion/nativane/blob/main/extensions/browser/csharp/examples/browser/Program.cs). All functions are in [extension.toml](https://github.com/ventrion/nativane/blob/main/extensions/browser/extension.toml).
 
 ## What it needs
 
@@ -155,7 +155,7 @@ A menu that is open there, of the page or of a `<select>`, may stay until the us
 The browser view does not run on Windows or in a browser yet.
 
 - **In Rust** an application with it builds there and runs, but the place of the node stays empty: no page is shown, no event comes and no error says why.
-- **C++, Python and Go** have no package for Windows.
+- **C++, Python, Go and C#** have no package for Windows.
 
 ## Tried
 

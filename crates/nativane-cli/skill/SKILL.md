@@ -37,7 +37,7 @@ Do not search for these, they do not exist yet:
 - No styling of controls: no fonts, colors or borders of your own. Controls look as the platform draws them; what you draw yourself goes on a canvas.
 - The browser has only Rust, and shows no Menus, context menus or dialogs for files (Rust can ask for both): it runs without them, so give what matters a Button too.
 - The browser view does not run on Windows or in the browser, and has no packages yet: they are made and tried for Linux and macOS, and the next release publishes them.
-- C# has no packages yet: they are made and tried, and wait for its first release. Until then you build it from the repository, as its [reference](../skills/nativane/reference/csharp.md#install-it) says.
+- C# has no packages yet: they are made and tried, and wait for its first release. Until then [you build it from the repository](https://nativane.dev/docs/start/csharp/).
 - C++ packages are not in the registries of vcpkg and Conan: the repository has [recipes for both](https://nativane.dev/docs/install-cpp/), and each release an archive.
 
 ## How an application is written

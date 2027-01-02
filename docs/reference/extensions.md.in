@@ -12,7 +12,7 @@ Make an empty directory next to `../nativane`, and in it run this with three nam
 
 {{snippet scripts/extension-setup.sh copy}}
 
-It copies all that is written by hand, and writes your names where the sample has `nativane-sample`, `nativane_sample`, `NATIVANE_SAMPLE`, `Stepper`, `stepper`, `Nativane.Sample` and its module for Go. No command below has a name in it.
+It copies all that is written by hand, and writes your names where the sample has `nativane-sample`, `nativane_sample`, `NATIVANE_SAMPLE`, `Stepper`, `stepper`, `Nativane.Sample` and its module for Go. No command below has a name in it. Without the SDK of .NET 10 it leaves out C#, and says so.
 
 Everything that an application sees is in one file, `extension.toml`. Make it describe your widget:
 

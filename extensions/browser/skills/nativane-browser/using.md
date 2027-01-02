@@ -579,4 +579,4 @@ A menu that is open there, of the page or of a `<select>`, may stay until the us
 The browser view does not run on Windows or in a browser yet.
 
 - **In Rust** an application with it builds there and runs, but the place of the node stays empty: no page is shown, no event comes and no error says why.
-- **C++, Python and Go** have no package for Windows.
+- **C++, Python, Go and C#** have no package for Windows.
