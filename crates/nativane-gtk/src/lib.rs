@@ -118,6 +118,7 @@ mod image;
 mod list;
 mod menu;
 mod message;
+mod ours;
 mod progress;
 mod radio;
 mod select;
@@ -133,6 +134,7 @@ use std::collections::HashMap;
 use std::rc::Rc;
 use std::time::{Duration, Instant};
 
+use crate::ours::Ours;
 use gtk4::prelude::*;
 use gtk4::{gio, glib};
 use nativane_core::{Application, BackendError, NodeId, TurnError, UsageError};
@@ -296,7 +298,7 @@ pub fn widget_to_place(app: &Application, window: NodeId) -> Result<gtk4::Widget
 thread_local! {
     /// What [`start`] has started. This is what keeps it. It is torn down when the thread
     /// ends, with what still runs, so nothing may fail that asks for it then.
-    static STARTED: RefCell<HashMap<u64, Started>> = RefCell::default();
+    static STARTED: Ours<RefCell<HashMap<u64, Started>>> = Ours::new(RefCell::default());
 }
 
 struct Started {
@@ -338,7 +340,7 @@ pub fn start_application(gtk: &Gtk, end: impl FnOnce() + 'static) -> Running {
     };
     let id = gtk.on_end(end_started);
     if let Some(id) = id {
-        STARTED.with_borrow_mut(|all| all.insert(id, started));
+        STARTED.with(|all| all.borrow_mut().insert(id, started));
     }
     // So the widgets know what size they need when the program shows its window.
     gtk.run_turn_now();
@@ -486,7 +488,7 @@ const WORK: Duration = Duration::from_millis(8);
 /// `GApplication` has no steps, so the main context is that of the program meanwhile, and a
 /// `quit` of the `gtk::Application` that is not ours has no effect.
 pub struct Steps {
-    platform: gtk4::Application,
+    platform: Ours<gtk4::Application>,
     gtk: Gtk,
     /// Whether the application is finished, or the platform has failed.
     is_over: Rc<Cell<bool>>,
@@ -503,7 +505,7 @@ impl Steps {
         let is_over = Rc::new(Cell::new(app.is_finished()));
         let quit = Rc::clone(&is_over);
         gtk.attach(platform, move || quit.set(true));
-        let (platform, gtk) = (platform.clone(), gtk.clone());
+        let (platform, gtk) = (Ours::new(platform.clone()), gtk.clone());
         Ok(Steps {
             platform,
             gtk,
@@ -534,6 +536,9 @@ impl Steps {
 
 impl Drop for Steps {
     fn drop(&mut self) {
+        if !self.platform.is_own() {
+            return;
+        }
         // Only `g_application_run` has GTK do what it does at the end, such as leaving the
         // clipboard to others, and takes the application off the session bus. It gets to its
         // loop no more, as `quit` ends it while it is activated.

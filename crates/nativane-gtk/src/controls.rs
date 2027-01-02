@@ -19,6 +19,7 @@ use crate::host::Host;
 use crate::image::{self, ImageView};
 use crate::list;
 use crate::message::{self, Message};
+use crate::ours::Ours;
 use crate::progress::Progress;
 use crate::radio::RadioGroup;
 use crate::select::Select;
@@ -358,10 +359,10 @@ pub(crate) fn insets(view: &gtk4::ScrolledWindow, axis: ScrollAxis) -> Insets {
     thread_local! {
         /// Its bars take room whatever the setting is. Those of a view that has
         /// just followed the setting grow to that size with an animation.
-        static MODEL: gtk4::ScrolledWindow = {
+        static MODEL: Ours<gtk4::ScrolledWindow> = {
             let view = gtk4::ScrolledWindow::new();
             view.set_overlay_scrolling(false);
-            view
+            Ours::new(view)
         };
     }
     if view.settings().is_gtk_overlay_scrolling() {

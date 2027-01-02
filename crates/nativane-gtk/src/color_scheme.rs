@@ -11,6 +11,8 @@ use std::rc::Rc;
 use gtk4::prelude::*;
 use gtk4::{gio, glib};
 
+use crate::ours::Ours;
+
 const NAME: &str = "org.freedesktop.portal.Desktop";
 const PATH: &str = "/org/freedesktop/portal/desktop";
 const INTERFACE: &str = "org.freedesktop.portal.Settings";
@@ -26,7 +28,7 @@ const PATIENCE_MS: i32 = 100;
 /// What lasts as long as the thread of GTK.
 struct Follower {
     /// Keeps the changes coming.
-    _changes: gio::SignalSubscription,
+    _changes: Ours<gio::SignalSubscription>,
     /// What the setting of GTK was before the desktop preferred anything.
     before: Cell<Option<bool>>,
     /// Whether the portal has told of a change, which is newer than a late answer.
@@ -71,7 +73,7 @@ pub(crate) fn follow() {
         },
     );
     let follower = Rc::new(Follower {
-        _changes: changes,
+        _changes: Ours::new(changes),
         before: Cell::new(None),
         has_changed: Cell::new(false),
     });

@@ -1,15 +1,17 @@
 //! A program that runs an application with [`nativane_gtk::start`] ends cleanly, in
 //! whatever order the thread has first used what it keeps for itself. That shows after
 //! `main`, so this program starts itself once for each order and looks at how it ended.
+//! A fork of it leaves an application as it is.
 
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
 use std::cell::RefCell;
 use std::process::Command;
 
+use gtk4::glib;
 use gtk4::prelude::*;
 use nativane_core::{Application, PropertyId, WidgetKind};
-use nativane_gtk::Running;
+use nativane_gtk::{GtkBackend, Running, Steps};
 
 /// Names what a started program is to do.
 const ORDER: &str = "NATIVANE_TEST_END";
@@ -19,6 +21,8 @@ const OPENED_AGAIN: &str = "opened again";
 /// The program keeps the application for itself in a thread-local that it has used first,
 /// so that this is the last to be torn down.
 const KEPT: &str = "kept";
+/// The program drops an application in a process that it has forked.
+const FORKED: &str = "forked";
 
 type BoxError = Box<dyn std::error::Error + Send + Sync>;
 
@@ -43,7 +47,7 @@ thread_local! {
 fn main() {
     match std::env::var(ORDER) {
         Ok(order) => run(&order),
-        Err(_) => [OPENED_AGAIN, KEPT].into_iter().for_each(check),
+        Err(_) => [OPENED_AGAIN, KEPT, FORKED].into_iter().for_each(check),
     }
 }
 
@@ -60,6 +64,9 @@ fn check(order: &str) {
 }
 
 fn run(order: &str) {
+    if order == FORKED {
+        return drop_in_a_fork();
+    }
     if order == KEPT {
         // The first use, before any of Nativane.
         KEEPS.with_borrow(|kept| assert!(kept.is_none()));
@@ -100,4 +107,45 @@ fn open(place: &gtk4::Box) -> (Application, Running) {
     })
     .unwrap();
     (made.unwrap(), running)
+}
+
+/// A fork has copies of the windows and of the connections of its parent, but none of the
+/// threads that hold their locks, so it must not give any of it back.
+#[allow(unsafe_code)]
+fn drop_in_a_fork() {
+    // After a loop of `run_application`, the next application is taken apart at once and
+    // not when a loop comes round, so the fork would see it.
+    let platform = nativane_gtk::platform("dev.nativane.test.Ends").unwrap();
+    let (first, gtk) = nativane_gtk::application().unwrap();
+    Steps::begin(&platform, &first, &gtk)
+        .unwrap()
+        .end()
+        .unwrap();
+    let mut gtk = None;
+    let app = Application::new(|sink| {
+        let backend = GtkBackend::new(sink)?;
+        gtk = Some(backend.handle());
+        Ok(backend)
+    })
+    .unwrap();
+    let gtk = gtk.unwrap();
+    let window = app.create(WidgetKind::Window).unwrap();
+    app.run_turn().unwrap();
+    // SAFETY: the child only drops what this thread has made, and ends with `_exit`.
+    let child = unsafe { libc::fork() };
+    assert!(child >= 0, "cannot fork");
+    if child == 0 {
+        drop(app);
+        let is_left = gtk.widget(window).is_some();
+        // SAFETY: ends the process at once, which is all that is left to do.
+        unsafe { libc::_exit(i32::from(!is_left)) }
+    }
+    let mut status = 0;
+    // SAFETY: `status` is a place for the status of the child made above.
+    assert_eq!(unsafe { libc::waitpid(child, &mut status, 0) }, child);
+    assert_eq!(status, 0, "the fork has taken the application apart");
+    drop(app);
+    while glib::MainContext::default().iteration(false) {}
+    assert!(gtk.widget(window).is_none());
+    println!("done");
 }
