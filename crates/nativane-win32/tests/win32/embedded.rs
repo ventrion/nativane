@@ -3,13 +3,13 @@
 use std::cell::Cell;
 use std::rc::Rc;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, mpsc};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError, mpsc};
 use std::time::Instant;
 
 use nativane_core::{
     Action, ActionError, EventKind, Insets, Length, NodeId, PropertyId, UsageError, WidgetKind,
 };
-use nativane_win32::windows::Win32::Foundation::HWND;
+use nativane_win32::windows::Win32::Foundation::{HWND, LPARAM, LRESULT, POINT, WPARAM};
 use nativane_win32::windows::Win32::UI::HiDpi::{
     AreDpiAwarenessContextsEqual, DPI_AWARENESS_CONTEXT_UNAWARE, GetThreadDpiAwarenessContext,
     SetThreadDpiAwarenessContext,
@@ -23,10 +23,8 @@ use nativane_win32::windows::core::w;
 use nativane_win32::{Sizes, attach, control, sizes};
 
 use crate::around::{Around, DEFAULT, Page, Scene, be_aware, focus, is_in, page, step, wait_for};
-use crate::support::{
-    PATIENCE, alone, client, content, is_dragging, is_in_menu, outer, post, thread,
-};
-use crate::user::{click, middle, press, right_click_at, type_text};
+use crate::support::{PATIENCE, alone, client, content, is_in_menu, outer, post, thread};
+use crate::user::{click, middle, press, right_click_at, type_text, wait_until};
 
 const ESCAPED: usize = wm::IDCANCEL.0 as usize;
 
@@ -608,6 +606,31 @@ fn it_is_dark_as_the_window_around_the_first_one_is() {
     });
 }
 
+/// Where the pointer was when the loop of the test heard of it last.
+static HEARD: Mutex<Option<POINT>> = Mutex::new(None);
+
+fn heard() -> MutexGuard<'static, Option<POINT>> {
+    HEARD.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+unsafe extern "system" fn hear(code: i32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
+    // SAFETY: Windows calls this with a message, and it is passed on.
+    unsafe {
+        let message = &*(lparam.0 as *const wm::MSG);
+        if message.message == wm::WM_MOUSEMOVE {
+            *heard() = Some(message.pt);
+        }
+        wm::CallNextHookEx(None, code, wparam, lparam)
+    }
+}
+
+fn pointer() -> POINT {
+    let mut place = POINT::default();
+    // SAFETY: takes a place for the answer.
+    unsafe { wm::GetCursorPos(&mut place) }.unwrap();
+    place
+}
+
 /// Alt+Space, Size, the arrows and Enter.
 #[test]
 fn the_keys_are_those_of_windows_while_the_user_sizes_the_window_around() {
@@ -622,22 +645,31 @@ fn the_keys_are_those_of_windows_while_the_user_sizes_the_window_around() {
     page.wait_focus(first);
     let width = || outer(around.window).right - outer(around.window).left;
     let before = width();
+    // SAFETY: the function has the signature of such a hook, and the thread is this one.
+    let hook = unsafe { wm::SetWindowsHookExW(wm::WH_GETMESSAGE, Some(hear), None, thread()) };
+    let mut last = pointer();
     post(around.window, wm::WM_SYSCOMMAND, wm::SC_SIZE as usize, 0);
-    let own = thread();
-    // Windows runs the loop while it lasts. Escape ends it if it has not got Enter.
+    // Windows runs the loop while it lasts. It puts the pointer into the middle of the window,
+    // and elsewhere with each arrow. The edge follows what the loop hears of that, which may
+    // come after a key that is pressed at once, and the edge is where the pointer was then.
     let user = std::thread::spawn(move || {
-        let since = Instant::now();
-        while !is_dragging(own) {
-            assert!(since.elapsed() < PATIENCE, "no loop");
-            std::thread::yield_now();
-        }
-        for key in [VK_RIGHT, VK_RIGHT, VK_RETURN, VK_ESCAPE] {
+        be_aware();
+        for key in [VK_RIGHT, VK_RIGHT, VK_RETURN] {
+            wait_until("the loop knows where the pointer is", || {
+                let now = pointer();
+                now != last && *heard() == Some(now)
+            });
+            last = pointer();
             press(&[], key);
         }
+        // Ends the loop if it has not got Enter.
+        press(&[], VK_ESCAPE);
     });
     let commands = &around.state.commands;
     wait_for("Escape", || !commands.borrow().is_empty());
     user.join().unwrap();
+    // SAFETY: the hook is the one from above.
+    unsafe { wm::UnhookWindowsHookEx(hook.unwrap()) }.unwrap();
     assert!(width() > before, "{} {before}", width());
     assert!(page.has_focus(first));
     assert!(page.clicked.borrow().is_empty());
