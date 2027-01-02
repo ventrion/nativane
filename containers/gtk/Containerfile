@@ -54,7 +54,9 @@ RUN set -eu; version=v24.24.0; \
     rm /tmp/node.tar.xz; \
     node --version
 
-# One named font and no hinting, so that text measures the same on every host.
+# One named font and no hinting, so that text measures the same on every host. GTK's own
+# input method, as it would take that of Fcitx below, which is only there for the tests
+# that start it.
 RUN mkdir -p /etc/gtk-4.0 \
  && printf '%s\n' \
         '[Settings]' \
@@ -62,6 +64,7 @@ RUN mkdir -p /etc/gtk-4.0 \
         'gtk-xft-antialias=1' \
         'gtk-xft-hinting=0' \
         'gtk-xft-rgba=none' \
+        'gtk-im-module=gtk-im-context-simple' \
         > /etc/gtk-4.0/settings.ini
 
 # X11 on a virtual display with software rendering. GTK does not use the bus of
@@ -71,3 +74,12 @@ RUN mkdir -p /etc/gtk-4.0 \
 ENV GDK_BACKEND=x11 \
     GSK_RENDERER=cairo \
     GTK_A11Y=test
+
+# An input method with an engine for Chinese and one for Korean, with which the tests type.
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends \
+        fcitx5 \
+        fcitx5-frontend-gtk4 \
+        fcitx5-hangul \
+        fcitx5-pinyin \
+ && rm -rf /var/lib/apt/lists/*

@@ -17,6 +17,7 @@ mod focus;
 mod host_input;
 mod image;
 mod input;
+mod input_method;
 mod layout;
 mod lifecycle;
 mod list;

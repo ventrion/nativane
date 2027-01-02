@@ -490,10 +490,18 @@ pub(crate) fn caret_after(
     Some(caret - i32::try_from(gone.count()).unwrap_or(0))
 }
 
-/// Before `value` replaces the content of a TextArea.
+/// Before `value` replaces the content of a text control: what an input method composes
+/// for the old content must not come into the new one.
 pub(crate) fn end_composition(widget: &gtk4::Widget, property: PropertyId, value: &Value) {
-    if let Some(area) = widget.downcast_ref::<TextArea>()
-        && property == PropertyId::Value
+    if property != PropertyId::Value {
+        return;
+    }
+    if let Some(entry) = widget.downcast_ref::<gtk4::Entry>() {
+        if entry.text() != text(value).as_str() {
+            // GtkText does nothing if no input method has taken a key since the last time.
+            entry.reset_im_context();
+        }
+    } else if let Some(area) = widget.downcast_ref::<TextArea>()
         && area.is_composing()
         && area.text() != text(value)
     {
