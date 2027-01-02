@@ -412,11 +412,14 @@ csharp_refusals() {
             "$refused/Program.cs" | sort -u)
 }
 
-# A program in F#. Its library comes with the SDK.
+# A program in F#, and the counter. Their library comes with the SDK.
 csharp_fsharp() {
     csharp_build -o "$fsharp" bindings/csharp/tests/FSharp
     csharp_library "$fsharp"
     run 60 "$fsharp/fsharp$suffix"
+    csharp_build -o "$fsharp/examples" bindings/csharp/examples/fsharp
+    csharp_library "$fsharp/examples"
+    examples "$fsharp/examples" the_counter_counts
 }
 
 # csharp_within Forms|Wpf System|PerMonitor: a page in a program of Windows Forms or WPF, with one
