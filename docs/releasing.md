@@ -35,7 +35,10 @@ The binding is experimental. Its packages have jobs of their own, `nuget` and `t
   2. Ask NuGet to reserve the prefix `Nativane.` for the organization, by e-mail to the address that [its page on prefixes](https://learn.microsoft.com/en-us/nuget/nuget-org/id-prefix-reservation) names. Until it is reserved or the package is there, somebody else can take `Nativane.Canvas`.
   3. Look at the artifact `nuget` of a run with the label `run-release`.
   4. `gh variable set PUBLISH_NUGET --repo ventrion/nativane --body true`. This is the switch: a variable of the repository, as one of the environment is not seen where the job is decided. From then on each tag publishes C# too, after the approval of the environment. `gh variable delete PUBLISH_NUGET --repo ventrion/nativane` turns it off.
-  5. Before its tag, take the sentence on the empty package out of `bindings/csharp/README.md`, which is the page of the package. After it, set `published` of the two packages in `site/src/data/packages.json` to `true`, take "has no packages yet" out of [docs/state.md](state.md), and put the package in place of the checkout in "Install it" of `docs/reference/csharp.md.in`.
+  5. Before its tag, take the sentence on the empty package out of `bindings/csharp/README.md`, which is the page of the package. After it:
+     - In `site/src/data/packages.json`, set `published` of the three packages for C# to `true`, and give `Nativane.Browser` its command in `install`.
+     - Take "has no packages yet" for C# out of [docs/state.md](state.md).
+     - Put the package in place of the checkout in the first lines and in "Install it" of `docs/reference/csharp.md.in`, with `docs/reference/apps/Notes.csproj`, in the table "Use it" of the [README](../README.md), and in the table and the paragraph "C# from a checkout" of [docs/canvas.md](canvas.md) and `docs/reference/browser.md.in`. Then run `cargo xtask gen`.
 - **The first release of another extension** needs nothing new on nuget.org, as its name begins with `Nativane.` and the policy allows new packages.
 
 ## The first release on npm

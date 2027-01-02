@@ -1519,7 +1519,7 @@ static void SendParcels(bool losesAddress, IProgress<int> progress, Cancellation
 
 <!-- end code -->
 
-In the Nativane repository, `cargo run -p nativane --example guide_thread` starts the Rust program. The other languages are built as their bindings describe: [C++](../../bindings/cpp/README.md), [Python](../../bindings/python/README.md), [Go](../../bindings/go/README.md), [TypeScript](../../bindings/typescript/README.md), [C#](../../bindings/csharp/README.md).
+In the Nativane repository, `cargo run -p nativane --example guide_thread` starts the Rust program. The other languages are built as their bindings describe: [C++](../../bindings/cpp/README.md), [Python](../../bindings/python/README.md), [Go](../../bindings/go/README.md), [TypeScript](../../bindings/typescript/README.md), [C#](../../skills/nativane/reference/csharp.md#install-it).
 
 ## What to look out for
 

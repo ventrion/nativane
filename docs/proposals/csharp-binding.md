@@ -13,7 +13,7 @@ On 2027-01-02. What holds is in section 10 and 11 of the [architecture](../archi
 **Open, for the owner** ([how](../releasing.md#c)):
 
 - The prefix `Nativane.` is not reserved yet. Until then somebody else can take `Nativane.Canvas`.
-- The first release: the variable `PUBLISH_NUGET`. With it `published` in `site/src/data/packages.json` becomes `true`, and "has no packages yet" goes out of [docs/state.md](../state.md) and the [reference](../reference/csharp.md.in).
+- The first release: the variable `PUBLISH_NUGET`. Step 5 there names what changes after it.
 
 **Open, of the [conditions](#what-it-costs) for "no longer experimental":**
 

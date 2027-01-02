@@ -348,7 +348,7 @@ void *stars_new(const char *name, void (*on_change)(void *data, int value), void
 }
 ```
 
-C# needs a class around the functions in C: the file [Stars.cs](https://github.com/ventrion/nativane/blob/main/docs/guides/own-control/Stars.cs). Its first lines have the commands that build the library. C gets a handle for the handler, which keeps it alive until the control says that it is gone.
+C# needs a class around the functions in C: the file [Stars.cs](https://github.com/ventrion/nativane/blob/main/docs/guides/own-control/Stars.cs). Its first lines have the commands that build the library. It uses `LibraryImport`, which needs `<AllowUnsafeBlocks>true</AllowUnsafeBlocks>` in the project. C gets a handle for the handler, which keeps it alive until the control says that it is gone.
 
 ## 4. Mouse, keys and focus
 

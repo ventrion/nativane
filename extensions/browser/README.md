@@ -59,6 +59,7 @@ In Python the program is the interpreter, such as that of a virtual environment 
 
 - A program in Rust, C++ or Go does not start. The loader of the system names the file: `error while loading shared libraries: libwebkitgtk-6.0.so.4: cannot open shared object file: No such file or directory`.
 - In Python the application runs, and making a view is an error that ends with what to install: `the library nativane_browser cannot be loaded: libwebkitgtk-6.0.so.4: cannot open shared object file: No such file or directory. The variable NATIVANE_BROWSER_LIBRARY can name the file. The browser view needs WebKitGTK 6.0: install libwebkitgtk-6.0-4 on Debian and Ubuntu, or webkitgtk6.0 on Fedora`.
+- In C# making a view is the same error, without the variable. `Run` throws it if the view is made in the build function, and `OnError` is told of a later one.
 
 ## What it does
 

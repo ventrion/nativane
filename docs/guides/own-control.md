@@ -1128,7 +1128,7 @@ export function makeStars(name, onChange) {
 
 C++ and Go need a few lines around the functions in C, so that a function of the language can be the handler: `make_stars` in the C++ program, and the file [stars.go](own-control/stars.go). The handler lives as long as the control, which says at its end that it is gone. <!-- for: cpp go -->
 
-C# needs a class around the functions in C: the file [Stars.cs](own-control/Stars.cs). Its first lines have the commands that build the library. C gets a handle for the handler, which keeps it alive until the control says that it is gone. <!-- for: csharp -->
+C# needs a class around the functions in C: the file [Stars.cs](own-control/Stars.cs). Its first lines have the commands that build the library. It uses `LibraryImport`, which needs `<AllowUnsafeBlocks>true</AllowUnsafeBlocks>` in the project. C gets a handle for the handler, which keeps it alive until the control says that it is gone. <!-- for: csharp -->
 
 ## 4. Mouse, keys and focus
 
@@ -3431,7 +3431,7 @@ static string InWords(int stars) => stars switch
 
 <!-- end code -->
 
-In the Nativane repository, `cargo run -p nativane --example guide_own_control` starts the Rust program. The other languages are built as their bindings describe: [C++](../../bindings/cpp/README.md), [Python](../../bindings/python/README.md), [Go](../../bindings/go/README.md), [C#](../../bindings/csharp/README.md). <!-- guide only -->
+In the Nativane repository, `cargo run -p nativane --example guide_own_control` starts the Rust program. The other languages are built as their bindings describe: [C++](../../bindings/cpp/README.md), [Python](../../bindings/python/README.md), [Go](../../bindings/go/README.md), [C#](../../skills/nativane/reference/csharp.md#install-it). <!-- guide only -->
 
 ## What to look out for
 

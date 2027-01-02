@@ -22,6 +22,7 @@ Use a checkout of the repository, here in `../nativane`, and build the library w
   <PropertyGroup>
     <OutputType>Exe</OutputType>
     <TargetFramework>net10.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
   </PropertyGroup>
   <ItemGroup>
@@ -329,7 +330,7 @@ new Thread(() =>
 
 ## Errors
 
-A wrong call of a method of nodes and states throws nothing. `Run` throws all wrong calls of the build function together, as an `InterfaceException` with them in `InnerExceptions`, and shows nothing. Later ones, and exceptions of handlers, go to the handler of `OnError`, or to stderr, and the application goes on. An error is a `NativaneException` with `Method`, `Reason`, `File` and `Line`; it reads `Column.Gap: property "gap" takes numbers >= 0, not -1 (Program.cs:14)`. What does throw: `Value` of a signal that has none, and `Map`, `Combine`, `Update` and sorting when their function throws.
+A wrong call of a method of nodes and states throws nothing. `Run` throws all wrong calls of the build function together, as an `InterfaceException` with them in `InnerExceptions`, and shows nothing. Later ones, and exceptions of handlers, go to the handler of `OnError`, or to stderr, and the application goes on. An error is a `NativaneException` with `Method`, `Reason`, `File` and `Line`; it reads `Column.Gap: property "gap" takes numbers >= 0, not -1 (Program.cs:14)`. What does throw: `Value` of a signal that has none, and `Update` and sorting when their function throws. `Map` and `Combine` throw what their function throws the first time, inside the call; later the signal keeps its value, and `OnError` learns of it.
 
 ```csharp
 var app = new App("dev.nativane.Notes")
@@ -364,7 +365,7 @@ The application ends when its last window closes. `ui.Quit()` closes all windows
 var quit = ui.Button().Text("Quit").OnClick(ui.Quit);
 ```
 
-`window.Close()` closes one window, without asking. To ask before the user closes a window, give it `OnCloseRequested`, as in the example of [Window](#window). A MenuItem with the role `Role.Quit` asks each window in the same way.
+`window.Close()` closes one window, without asking. To ask before the user closes a window, give it `OnCloseRequested`, as in the example of [Window](#window). A MenuItem with the role `MenuRole.Quit` asks each window in the same way.
 
 Ctrl-C calls `Quit`, and the exit code is 130. A program that sets `Cancel` in `Console.CancelKeyPress` decides itself. A `PosixSignalRegistration` is called too, but does not keep the application from ending.
 
@@ -376,7 +377,9 @@ For a chart, a rating or a diagram with parts that the user chooses, take [the c
 
 **Make a file for each platform.** `Content` is in each of the namespaces `Nativane.Gtk`, `Nativane.Win32` and `Nativane.AppKit`, and with two of them in one file the compiler cannot choose. Where one file has to have all, name the class: `GtkExtensions.Content(host, widget)`.
 
-On Linux it is one of GTK. This needs `<AllowUnsafeBlocks>true</AllowUnsafeBlocks>` in the project, as it gives C a function:
+**`LibraryImport` needs `<AllowUnsafeBlocks>true</AllowUnsafeBlocks>` in the project,** and `using System.Runtime.InteropServices;` in the file. Most of the code for a platform has it, here and in the next section.
+
+On Linux it is one of GTK:
 
 ```csharp
 internal static unsafe partial class HostedGtk
@@ -524,7 +527,7 @@ var appearance = new FormsPage(new Nativane.App("dev.nativane.Embedded"), Page.A
 };
 ```
 
-In WPF an `HwndHost` shows it, as in the [program for WPF](https://github.com/ventrion/nativane/tree/main/bindings/csharp/tests/Wpf) in the tests. Call `Dispose` of the `HwndHost` in `Closed` of the window, or the page does not end with it. In a file for WPF, `App` is the class of the program: write `Nativane.App`. Start the program with the awareness of the scale that the window around has.
+In WPF an `HwndHost` shows it, as in the [program for WPF](https://github.com/ventrion/nativane/tree/main/bindings/csharp/tests/Wpf) in the tests. Call `Dispose` of the `HwndHost` in `Closed` of the window, or the page does not end with it. Start the program with the awareness of the scale that the window around has.
 
 Windows Forms and WPF know nothing of the fields in the page. So both controls lead Tab through them, and give the focus back to the last one after another window was in front.
 
