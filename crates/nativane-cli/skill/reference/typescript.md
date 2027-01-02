@@ -415,7 +415,75 @@ Ctrl-C calls `quit`, and the exit code is 130; a program that listens for `SIGIN
 
 ## Widgets of the platform
 
-TypeScript has no function yet that puts a widget of the platform into a `NativeHost`, so a control of your own, a video or a 3D view cannot be in an application in TypeScript. No extension has a package for TypeScript yet either, the canvas among them.
+For a chart, a rating or a diagram with parts that the user chooses, [the canvas](https://nativane.dev/docs/canvas/), the extension `nativane-canvas`, does it in other languages. What else no kind of node offers, such as a video, is a widget of the platform in a `NativeHost`. Before you write a control that draws itself, read [A control of your own](own-control-typescript.md): it has the code for each platform, with keys, focus, a name for screen readers, dark colours and animation. [Show 3D](https://github.com/ventrion/nativane/blob/main/docs/guides/3d.md) has the graphics card draw, with OpenGL, Direct3D or Metal.
+
+`host.content(widget)` takes the address of a widget, a `bigint`, and shows it in the host. A wrong address ends the program. `host.removeContent()` takes the widget out again. `host.follow(signal, show)` has the widget follow a state, and `host.parts(tell)` tells an agent what is in it. JavaScript cannot call C by itself: the package [koffi](https://koffi.dev/) does, as `bigint` for a pointer and `null` for 0. A control that draws itself is best written in C, or in Objective-C on macOS, and built as a library beside the program.
+
+On Linux it is one of GTK. The GTK that the program uses is the one that `koffi.load` finds:
+
+```ts
+// The functions of GTK that this takes, with the package koffi: `npm install koffi`.
+const gtk = koffi.load("libgtk-4.so.1");
+const newScale = gtk.func(
+  "void *gtk_scale_new_with_range(int orientation, double min, double max, double step)",
+);
+const getValue = gtk.func("double gtk_range_get_value(void *range)");
+const setValue = gtk.func("void gtk_range_set_value(void *range, double value)");
+const connect = gtk.func(
+  "unsigned long g_signal_connect_data(void *instance, str signal, void *handler, " +
+    "void *data, void *destroy, int flags)",
+);
+
+const volume = ui.state(50);
+const scale = newScale(0, 0, 100, 1) as bigint;
+// What happens in the widget comes into the interface through a state.
+const type = koffi.pointer(koffi.proto("void", ["void *", "void *"]));
+const changed = koffi.register(() => volume.set(getValue(scale) as number), type);
+connect(scale, "value-changed", changed, null, null, 0);
+
+// A widget asks for little space, so say what it gets.
+const host = ui.nativeHost()
+  .id("volume")
+  .width(240)
+  .height(40)
+  .content(scale)
+  // What changes the state gets to the widget through this.
+  .follow(volume, (value) => setValue(scale, value));
+const mute = ui.button().text("Mute").onClick(() => volume.set(0));
+const label = ui.label().text(volume.map((volume) => `${volume.toFixed(0)} %`));
+return ui.column().child(host).child(label).child(mute);
+```
+
+On Windows it is a window, given by its `HWND`. `control` from `nativane/win32` makes one of the controls that Windows has:
+
+```ts
+// The class "SysMonthCal32" with no text, and the natural size in logical pixels. With
+// WS_TABSTOP, Tab stops at it. From "nativane/win32".
+const WS_TABSTOP = 0x00010000;
+const calendar = control(ui, "SysMonthCal32", "", WS_TABSTOP, 230, 165);
+const host = ui.nativeHost().id("calendar").content(calendar);
+```
+
+An `HWND` of any other origin is a child window of the thread of the application whose parent is `HWND_MESSAGE`. It belongs to the application, which destroys it once the host has let it go. What a control tells its parent, such as `WM_NOTIFY`, comes back to the control with `OCM__BASE` added to the number of the message, where a procedure set with `SetWindowSubclass` gets it.
+
+On macOS it is a view of AppKit:
+
+```ts
+// The runtime of Objective-C, with the package koffi: `npm install koffi`.
+const objc = koffi.load("/usr/lib/libobjc.A.dylib");
+const classOf = objc.func("void *objc_getClass(const char *name)");
+const selector = objc.func("void *sel_registerName(const char *name)");
+const send = objc.func("void *objc_msgSend(void *object, void *selector)");
+
+const picker = send(classOf("NSDatePicker"), selector("new")) as bigint;
+const host = ui.nativeHost().id("date").content(picker);
+// The host keeps it now, so what `new` has made is let go.
+send(picker, selector("release"));
+```
+
+Any `NSView` that is in no other view will do, and the host keeps it. Its natural size is what AppKit knows of it, and otherwise the size that it has when it comes, so a view that only draws is made with a frame, or the node gets a width and a height.
+
+No extension has a package for TypeScript yet either, the canvas among them.
 
 ## In an application that you have
 
@@ -1420,8 +1488,6 @@ Hosts one platform widget supplied by the application.
 
 What no kind of node offers, such as a drawing, a video or a browser view, is a widget of the platform in a NativeHost. It is a leaf in the layout. Give it `grow`, or a `width` and a `height`, where the widget has no size of its own. The widget gets the wheel first. An agent sees only its type and frame, unless `kind_name`, `value` and `parts` tell more. It sets a value and clicks on a part only through `onSetValue` and `onClickPart`, which do what the user does there.
 
-There is no function yet that puts a widget into it, so it stays empty.
-
 `ui.nativeHost()` makes one, a `NativeHost`. It has no children.
 
 | Property | Default | What it is |
@@ -1436,11 +1502,13 @@ Shared properties: [common](#shared-common), [control](#shared-control), [item](
 | `onSetValue(handler)` | `Handler<string>` | An agent asks for a value: do what the user does to choose it. Never sent for what the user does. The handler gets `value`: The value that the widget is to have. |
 | `onClickPart(handler)` | `Handler<string>` | An agent clicks on one of the `parts`: do what a click of the user there does. Never sent for one of the user. The handler gets `part`: The name of the part. |
 
-[Other methods](#other-methods): `focus()`, `scrollIntoView()`, `contextMenu(menu)`, `removeContextMenu()`, `detach()`, `destroy()`, `follow(signal, show)`, `parts(tell)`.
+[Other methods](#other-methods): `focus()`, `scrollIntoView()`, `contextMenu(menu)`, `removeContextMenu()`, `detach()`, `destroy()`, `content(widget)`, `removeContent()`, `follow(signal, show)`, `parts(tell)`.
 
 ```ts
-// No function puts a widget of the platform into it yet: it keeps its place, and is empty.
 const video = ui.nativeHost().id("video").accessibleLabel("Video").width(320).height(180);
+// `widget` is the address of a widget of the platform, see "Widgets of the platform".
+// Without one the host keeps its place, and is empty.
+if (widget !== undefined) video.content(widget);
 ```
 
 ## Shared properties
@@ -1500,6 +1568,8 @@ How a node takes part in its container's layout. Every kind except `Window` and 
 | `close()` | Window, Dialog | Closes the window: runs the handler of `closed`, and then destroys it with all that is in it. The Dialogs over it are closed before it, and a Message over it goes without an answer. It does not ask `close_requested`. |
 | `detach()` | Column, Row, Grid, ScrollView, Tabs, Tab, Label, Button, TextInput, TextArea, Checkbox, Toggle, Slider, ProgressBar, Image, Select, RadioGroup, Table, TableColumn, Separator, Menu, MenuItem, List, NativeHost | Takes it out of its parent. It keeps its state and can be a child again. |
 | `destroy()` | Message, OpenDialog, SaveDialog, Column, Row, Grid, ScrollView, Tabs, Tab, Label, Button, TextInput, TextArea, Checkbox, Toggle, Slider, ProgressBar, Image, Select, RadioGroup, Table, TableColumn, Separator, Menu, MenuItem, List, NativeHost | Destroys it with all that is in it. Its handlers are dropped, and using it again is an error. |
+| `content(widget)` | NativeHost | Shows a widget of the platform in it, in place of the one it has. |
+| `removeContent()` | NativeHost | Takes the widget out of it, so that it can be used elsewhere. |
 | `follow(signal, show)` | NativeHost | Has the widget in it follow a state or signal: the function gets the value and shows it in the widget. It runs once the interface is built, and again after each handler that has changed the signal, until the node is destroyed. It may do what a handler may. A second call adds a function. |
 | `parts(tell)` | NativeHost | Has a function tell an agent the parts of the widget, such as the bars of a chart, each with a name, a text and a frame in the host. It is asked whenever an agent looks, reads states and sets none. |
 

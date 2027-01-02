@@ -144,7 +144,27 @@ Ctrl-C calls `quit`, and the exit code is 130; a program that listens for `SIGIN
 
 ## Widgets of the platform
 
-TypeScript has no function yet that puts a widget of the platform into a `NativeHost`, so a control of your own, a video or a 3D view cannot be in an application in TypeScript. No extension has a package for TypeScript yet either, the canvas among them.
+For a chart, a rating or a diagram with parts that the user chooses, [the canvas](https://nativane.dev/docs/canvas/), the extension `nativane-canvas`, does it in other languages. What else no kind of node offers, such as a video, is a widget of the platform in a `NativeHost`. Before you write a control that draws itself, read [A control of your own](own-control-typescript.md): it has the code for each platform, with keys, focus, a name for screen readers, dark colours and animation. [Show 3D](https://github.com/ventrion/nativane/blob/main/docs/guides/3d.md) has the graphics card draw, with OpenGL, Direct3D or Metal.
+
+`host.content(widget)` takes the address of a widget, a `bigint`, and shows it in the host. A wrong address ends the program. `host.removeContent()` takes the widget out again. `host.follow(signal, show)` has the widget follow a state, and `host.parts(tell)` tells an agent what is in it. JavaScript cannot call C by itself: the package [koffi](https://koffi.dev/) does, as `bigint` for a pointer and `null` for 0. A control that draws itself is best written in C, or in Objective-C on macOS, and built as a library beside the program.
+
+On Linux it is one of GTK. The GTK that the program uses is the one that `koffi.load` finds:
+
+{{snippet bindings/typescript/tests/content.test.ts gtk}}
+
+On Windows it is a window, given by its `HWND`. `control` from `nativane/win32` makes one of the controls that Windows has:
+
+{{snippet bindings/typescript/tests/content.test.ts win32}}
+
+An `HWND` of any other origin is a child window of the thread of the application whose parent is `HWND_MESSAGE`. It belongs to the application, which destroys it once the host has let it go. What a control tells its parent, such as `WM_NOTIFY`, comes back to the control with `OCM__BASE` added to the number of the message, where a procedure set with `SetWindowSubclass` gets it.
+
+On macOS it is a view of AppKit:
+
+{{snippet bindings/typescript/tests/content.test.ts appkit}}
+
+Any `NSView` that is in no other view will do, and the host keeps it. Its natural size is what AppKit knows of it, and otherwise the size that it has when it comes, so a view that only draws is made with a frame, or the node gets a width and a height.
+
+No extension has a package for TypeScript yet either, the canvas among them.
 
 ## In an application that you have
 

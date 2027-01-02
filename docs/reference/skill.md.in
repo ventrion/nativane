@@ -21,7 +21,7 @@ Read the reference of your language before you write code: how to depend on Nati
 
 ## What there is
 
-The kinds of node are {{kind_names}}. All else is a platform widget in a `NativeHost`; to write one that draws itself, read `reference/own-control-<language>.md`. TypeScript has no function for a widget of the platform yet. A widget for many applications can be an extension, a library that is used like a kind in every language but TypeScript, which has no packages of extensions yet: [how to write one](https://github.com/ventrion/nativane/blob/main/docs/extensions.md).
+The kinds of node are {{kind_names}}. All else is a platform widget in a `NativeHost`; to write one that draws itself, read `reference/own-control-<language>.md`. A widget for many applications can be an extension, a library that is used like a kind in every language but TypeScript, which has no packages of extensions yet: [how to write one](https://github.com/ventrion/nativane/blob/main/docs/extensions.md).
 
 A chart, a rating or a diagram that the application draws, with parts that the user chooses, is the canvas, the extension `nativane-canvas` with a package of its own: read [its skill](https://github.com/ventrion/nativane/tree/main/extensions/canvas/skills/nativane-canvas) before you draw.
 

@@ -244,7 +244,7 @@ fn guides(
 mod tests {
     use super::*;
 
-    const ALL: [&str; 48] = [
+    const ALL: [&str; 50] = [
         CORE,
         RUST,
         FFI,
@@ -283,6 +283,7 @@ mod tests {
         "skills/nativane/reference/own-control-cpp.md",
         "skills/nativane/reference/own-control-python.md",
         "skills/nativane/reference/own-control-go.md",
+        "skills/nativane/reference/own-control-typescript.md",
         "crates/nativane-cli/skill/SKILL.md",
         "crates/nativane-cli/skill/reference/rust.md",
         "crates/nativane-cli/skill/reference/cpp.md",
@@ -293,6 +294,7 @@ mod tests {
         "crates/nativane-cli/skill/reference/own-control-cpp.md",
         "crates/nativane-cli/skill/reference/own-control-python.md",
         "crates/nativane-cli/skill/reference/own-control-go.md",
+        "crates/nativane-cli/skill/reference/own-control-typescript.md",
     ];
 
     /// Those, and the files of our extensions.
