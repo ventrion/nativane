@@ -84,6 +84,7 @@ export function examples(): Example[] {
       cpp: `bindings/cpp/examples/${name}.cpp`,
       python: `bindings/python/examples/${name}.py`,
       go: `bindings/go/examples/${name}/main.go`,
+      typescript: `bindings/typescript/examples/${name}.ts`,
     };
     return {
       name,

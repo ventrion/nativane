@@ -3,10 +3,10 @@
 # checkout, builds it, starts it, reaches it with the command `nativane` and closes
 # it. `cargo xtask gen` copies what is between the markers into the skill.
 #
-#   scripts/windows/reference-setup.ps1 cpp|python|go
+#   scripts/windows/reference-setup.ps1 cpp|python|go|typescript
 #
 # It needs the command, from `cargo build -p nativane-cli`.
-param([Parameter(Mandatory)][ValidateSet("cpp", "python", "go")][string]$Language)
+param([Parameter(Mandatory)][ValidateSet("cpp", "python", "go", "typescript")][string]$Language)
 $ErrorActionPreference = "Stop"
 $PSNativeCommandUseErrorActionPreference = $true
 
@@ -59,6 +59,32 @@ $build = @{
         $env:PATH = "$PWD\lib;$env:PATH"
         # end: go-build
     }
+    typescript = {
+        Copy-Item "$root\bindings\typescript\examples\tasks.ts" notes.ts
+        $env:npm_config_offline = "true"
+        $env:npm_config_audit = "false"
+        $env:npm_config_fund = "false"
+        # The reader is in the shell of Visual Studio already.
+        $studio = & "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe" `
+            -latest -products * -property installationPath
+        & "$studio\Common7\Tools\Launch-VsDevShell.ps1" -Arch amd64 -HostArch amd64 `
+            -SkipAutomaticLocation
+        # snippet: typescript-build
+        cargo build -p nativane-ffi --manifest-path ..\nativane\Cargo.toml
+        mkdir node-files
+        node ..\nativane\scripts\node-files.mjs node-files
+        tar -xzf node-files\headers.tar.gz -C node-files --strip-components=3
+        cl -nologo -std:c11 -utf-8 -O2 -LD -I node-files -I ..\nativane\crates\nativane-ffi\include `
+            ..\nativane\bindings\typescript\native\*.c -Fe:nativane.node `
+            ..\nativane\target\debug\nativane_ffi.dll.lib node-files\node.lib user32.lib
+        # Windows looks for the library next to the addon.
+        copy ..\nativane\target\debug\nativane_ffi.dll .
+        $env:NATIVANE_ADDON = "$PWD\nativane.node"
+        npm init --yes
+        npm pkg set type=module
+        npm install ..\nativane\bindings\typescript
+        # end: typescript-build
+    }
 }
 $run = @{
     cpp    = {
@@ -78,6 +104,12 @@ $run = @{
         $env:NATIVANE_INSPECT = 1
         go run .
         # end: go-run
+    }
+    typescript = {
+        # snippet: typescript-run
+        $env:NATIVANE_INSPECT = 1
+        node notes.ts
+        # end: typescript-run
     }
 }
 

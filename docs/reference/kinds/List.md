@@ -15,3 +15,7 @@ The signal of the record is a `Signal[T]`.
 <!-- only go -->
 The signal of the record is a `nativane.Signal[T]`.
 <!-- end only -->
+
+<!-- only typescript -->
+The signal of the record is a `Signal<T>`.
+<!-- end only -->
