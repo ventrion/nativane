@@ -93,7 +93,7 @@ fn check(case: &str) {
 enum Order {
     /// Tell of a change.
     Change(u32),
-    /// Answer the questions that are held.
+    /// Answer the questions that are held, and those that still come.
     Answer(u32),
 }
 
@@ -181,6 +181,8 @@ fn serve(
     let node = gio::DBusNodeInfo::for_xml(&xml).unwrap();
     let held = std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
     let holds = held.clone();
+    let answer = std::rc::Rc::new(std::cell::Cell::new(None));
+    let answers = answer.clone();
     bus.register_object(PATH, &node.lookup_interface(INTERFACE).unwrap())
         .method_call(move |_, _, _, _, method, _, invocation| {
             let value = |scheme: u32| (scheme.to_variant(),).to_variant();
@@ -192,7 +194,10 @@ fn serve(
                     let scheme = glib::Variant::from_variant(&scheme.to_variant());
                     invocation.return_value(Some(&(scheme,).to_variant()));
                 }
-                Portal::Holds | Portal::Missing => holds.borrow_mut().push(invocation),
+                Portal::Holds | Portal::Missing => match answers.get() {
+                    Some(scheme) => invocation.return_value(Some(&value(scheme))),
+                    None => holds.borrow_mut().push(invocation),
+                },
             }
         })
         .build()
@@ -221,6 +226,8 @@ fn serve(
                         .unwrap();
                 }
                 Order::Answer(scheme) => {
+                    // The backend's second question may still be on its way.
+                    answer.set(Some(scheme));
                     for invocation in held.take() {
                         invocation.return_value(Some(&(scheme.to_variant(),).to_variant()));
                     }
