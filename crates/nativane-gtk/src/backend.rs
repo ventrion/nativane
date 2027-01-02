@@ -10,9 +10,11 @@ use std::io::Write as _;
 use std::mem::ManuallyDrop;
 use std::ops::Range;
 use std::rc::{Rc, Weak};
-use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::{Arc, Mutex, PoisonError};
+use std::time::Duration;
 
+use gtk4::glib::thread_guard::ThreadGuard;
 use gtk4::prelude::*;
 use gtk4::{gdk, glib, graphene};
 use nativane_core::{
@@ -377,8 +379,72 @@ pub(crate) fn leave_to_loop(work: impl FnOnce() + 'static) {
         work();
     } else {
         LEFT.with(|left| left.borrow_mut().push(Box::new(work)));
-        glib::idle_add_local_once(take_left_apart);
+        when_idle_here(take_left_apart);
     }
+}
+
+/// When what waits for the main loop to be idle stops waiting, if the loop never is: then
+/// with the priority of GDK's drawing, and later with that of its input. GTK can lay out
+/// over and over, as with a menu that it opens with no size, until the user does
+/// something.
+///
+/// A loop that is only slow gets to the first one, which comes after input and drawing as
+/// an idle source does, so nothing changes its order. Where GTK's input is what never
+/// ends, as with that menu, only the second one gets through.
+pub(crate) fn instead_of_idle() -> [(Duration, glib::Priority); 2] {
+    // A small number, which is what the header of GDK has.
+    let drawing = i32::try_from(gdk::PRIORITY_REDRAW).unwrap_or(120);
+    [
+        (Duration::from_millis(50), glib::Priority::from(drawing)),
+        (Duration::from_millis(250), glib::Priority::DEFAULT),
+    ]
+}
+
+/// Does something in the default main context, which the UI thread runs, from whatever
+/// thread this is called on: when the loop is idle, so that GTK takes input and draws
+/// first, also if there is always more to do, and at the latest as [`instead_of_idle`]
+/// says.
+pub(crate) fn when_idle<W: FnOnce() + Send + 'static>(work: W) {
+    type Waiting<W> = Mutex<Option<(W, [Option<glib::SourceId>; 3])>>;
+    /// Taken by the source that comes first, which removes the other ones.
+    fn run<W: FnOnce()>(waiting: &Waiting<W>, own: usize) {
+        let taken = waiting
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .take();
+        if let Some((work, sources)) = taken {
+            let others = sources.into_iter().enumerate().filter(|(at, _)| *at != own);
+            others
+                .filter_map(|(_, source)| source)
+                .for_each(glib::SourceId::remove);
+            work();
+        }
+    }
+    let waiting: Arc<Waiting<W>> = Arc::default();
+    // Held until all sources are known to them.
+    let mut slot = waiting.lock().unwrap_or_else(PoisonError::into_inner);
+    let first = Arc::clone(&waiting);
+    let mut sources = [
+        Some(glib::idle_add_once(move || run(&first, 0))),
+        None,
+        None,
+    ];
+    let context = glib::MainContext::default();
+    for (at, (after, priority)) in (1..).zip(instead_of_idle()) {
+        let waiting = Arc::clone(&waiting);
+        let timer = glib::timeout_source_new(after, None, priority, move || {
+            run(&waiting, at);
+            glib::ControlFlow::Break
+        });
+        sources[at] = Some(timer.attach(Some(&context)));
+    }
+    *slot = Some((work, sources));
+}
+
+/// [`when_idle`] on the UI thread, for what has to stay on it.
+pub(crate) fn when_idle_here(work: impl FnOnce() + 'static) {
+    let work = ThreadGuard::new(work);
+    when_idle(move || work.into_inner()());
 }
 
 /// Takes the controls apart that an application has left to the main loop.
@@ -739,7 +805,7 @@ impl Shared {
     /// Does something from the main loop, if the backend still exists then.
     pub fn later(&self, work: impl FnOnce(&Shared) + 'static) {
         let id = self.id;
-        glib::idle_add_local_once(move || {
+        when_idle_here(move || {
             if let Some(shared) = find(id) {
                 work(&shared);
             }
@@ -2505,13 +2571,9 @@ impl Backend for GtkBackend {
     fn turn_requester(&self) -> Box<dyn Fn() + Send + Sync> {
         let id = self.0.id;
         let is_asked = Arc::clone(&self.0.is_turn_asked);
-        // A source of the default main context, which the UI thread runs. An idle
-        // source comes after GDK's for input and for drawing (`GDK_PRIORITY_EVENTS`
-        // and `GDK_PRIORITY_REDRAW`), so these get theirs between two turns, also
-        // if there is always another turn to run.
         Box::new(move || {
             is_asked.store(true, Ordering::SeqCst);
-            glib::idle_add_once(move || run_turn(id));
+            when_idle(move || run_turn(id));
         })
     }
 

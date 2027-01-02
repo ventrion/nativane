@@ -74,7 +74,7 @@ export interface ForTests {
    * How many steps have run, how often Node has worked within one, and whether the addon knows
    * what Node waits for.
    */
-  testLoop: () => { steps: number; roundsWithin: number; watches: boolean };
+  testLoop: () => { steps: number; roundsWithin: number; watches: boolean; isStepping: boolean };
   /** Has this thread do without that, if it has not run an application yet. */
   testBlind: () => void;
   /** Has the platform run a loop of its own soon, for so many ms. False if there is none. */
