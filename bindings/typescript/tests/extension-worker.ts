@@ -8,6 +8,7 @@ import { isMainThread, parentPort, Worker } from "node:worker_threads";
 
 import "./packages.ts";
 
+const { hasPlatform } = await import("./running.ts");
 const { Application } = await import("../src/application.ts");
 const { acts, perform, runToEnd } = await import("./support.ts");
 const { stepper } = await import("../../extension-test/typescript/src/index.ts");
@@ -30,6 +31,8 @@ if (!isMainThread) {
   console.log(message);
   await worker.terminate();
   console.log("terminated");
+  // GTK stays with the thread that had the first application, so there is no other one.
+  if (hasPlatform && process.platform === "linux") process.exit();
 
   const app = new Application("dev.nativane.Main");
   const heard: number[] = [];

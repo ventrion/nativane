@@ -20,6 +20,7 @@ import type { Ui } from "../src/generated.ts";
 import { native } from "../src/native.ts";
 import type { Node } from "../src/node.ts";
 import { packageFor } from "../src/platforms.ts";
+import { hasPlatform } from "./running.ts";
 import { acts, line, perform, run, type Steps, until, untilCollected, wrongCalls } from "./support.ts";
 
 import type { Stepper, Tone } from "../../extension-test/typescript/src/index.ts";
@@ -1233,9 +1234,12 @@ describe("the ffi of a package", () => {
 });
 
 describe("a worker with an extension", () => {
-  test("leaves the process intact when it is terminated", () => {
+  // On macOS only the main thread can have an application.
+  const skip = hasPlatform && process.platform === "darwin";
+  test("leaves the process intact when it is terminated", { skip }, () => {
     const program = fileURLToPath(new URL("extension-worker.ts", import.meta.url));
     const output = execFileSync(process.execPath, [program], { encoding: "utf8", timeout: 30_000 });
-    assert.equal(output, "1 in the worker\nterminated\n1 2 4\n");
+    const isOver = hasPlatform && process.platform === "linux";
+    assert.equal(output, `1 in the worker\nterminated\n${isOver ? "" : "1 2 4\n"}`);
   });
 });
