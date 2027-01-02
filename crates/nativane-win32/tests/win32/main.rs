@@ -40,6 +40,7 @@ mod resize;
 mod scrolling;
 mod select;
 mod slider;
+mod tab_goes_on;
 mod table;
 mod tabs;
 mod text_area;

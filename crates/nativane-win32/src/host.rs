@@ -223,6 +223,7 @@ impl Shared {
     /// Takes a window out of the control that it is in, so that it is as it came:
     /// in no window. The focus goes to nobody.
     fn take_out(&self, window: HWND, has_our_font: bool) {
+        let host = sys::find_above(window, |handle| self.node_of(handle));
         sys::leave_content(window);
         for (node, handle) in self.windows() {
             if self
@@ -233,6 +234,7 @@ impl Shared {
                 if sys::has_keyboard(handle) {
                     sys::set_focus(handle);
                 }
+                host.into_iter().for_each(|host| self.sink.focus_lost(host));
             }
         }
         self.placing(|| {

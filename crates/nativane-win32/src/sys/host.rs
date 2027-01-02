@@ -334,7 +334,8 @@ pub(crate) fn first_tab_stop(window: HWND) -> Option<HWND> {
     tab_stop(window, false)
 }
 
-fn tab_stop(window: HWND, is_last: bool) -> Option<HWND> {
+/// The same, or the last one.
+pub(crate) fn tab_stop(window: HWND, is_last: bool) -> Option<HWND> {
     if !has_style(window, wm::WS_VISIBLE) || has_style(window, wm::WS_DISABLED) {
         return None;
     }

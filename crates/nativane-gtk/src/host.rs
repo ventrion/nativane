@@ -224,7 +224,12 @@ impl Host {
         if let Some(child) = leaving() {
             // GTK would give the focus to another control with the next drawing,
             // and hold the widget until then.
-            controls::take_focus_from(&child);
+            if controls::take_focus_from(&child)
+                && let Some((shared, node)) = self.imp().node.get()
+                && let Some(shared) = shared.upgrade()
+            {
+                shared.sink.focus_lost(*node);
+            }
         }
         // Unless it has come back, or the application has taken it out itself.
         if let Some(child) = leaving() {

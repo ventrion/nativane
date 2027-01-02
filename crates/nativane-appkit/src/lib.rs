@@ -125,6 +125,7 @@ mod dialog;
 mod embedded;
 mod event_loop;
 mod files;
+mod focus;
 mod groups;
 mod host;
 #[cfg(feature = "host-input")]

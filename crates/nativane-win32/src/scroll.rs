@@ -310,7 +310,7 @@ impl Shared {
             Message::Wheel(axis, steps) => self.turn_wheel(node, axis, steps).then_some(0),
             // The user has come here with Tab, or what had the focus is hidden, and
             // then it belongs to nobody.
-            Message::Focused | Message::Unfocused if is_list => {
+            Message::Focused | Message::Unfocused(_) if is_list => {
                 self.mark_list(node, view, matches!(message, Message::Focused));
                 None
             }
@@ -318,7 +318,7 @@ impl Shared {
                 sys::set_focus(self.window_of(view));
                 Some(0)
             }
-            Message::Focused | Message::Unfocused => {
+            Message::Focused | Message::Unfocused(_) => {
                 sys::repaint(view);
                 None
             }

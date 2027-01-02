@@ -269,6 +269,14 @@ impl Shared {
         all.find(|node| self.ground(*node) == Some(window))
     }
 
+    /// Something of the program has the focus in this window. So Tab does not go on from
+    /// where it was in the embedded Windows there.
+    pub fn focus_is_around(&self, window: HWND) {
+        let all = self.embedded_nodes().into_iter();
+        all.filter(|node| self.ground(*node) == Some(window))
+            .for_each(|node| self.sink.focus_gained(node));
+    }
+
     /// Whether what is over a Window can be shown: an embedded one has to be seen itself.
     pub fn is_place_shown(&self, node: NodeId) -> bool {
         let state = self.with_embedded(node, |embedded| (embedded.shell, embedded.is_gone));

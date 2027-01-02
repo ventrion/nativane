@@ -16,8 +16,9 @@ use nativane_win32::windows::Win32::UI::WindowsAndMessaging as wm;
 use crate::around::{Scene, focus, is_in, wait_for};
 use crate::common::list::{Records, fill};
 use crate::common::scrolling::px;
-use crate::support::PATIENCE;
-use crate::user::press;
+use crate::native_host::tab_field;
+use crate::support::{PATIENCE, content};
+use crate::user::{click, press};
 
 /// A List of 3 records with a Checkbox and a Button in each row, all of them in view.
 fn list(scene: &Scene, parent: NodeId) -> (NodeId, Vec<NodeId>) {
@@ -247,4 +248,107 @@ fn a_dialog_with_nothing_but_the_page_goes_around_the_rows() {
     }
     press(&[VK_SHIFT], VK_TAB);
     page.wait_focus(list);
+}
+
+/// A control in the page loses the focus to nobody, and Tab goes on from there, in the page
+/// and out of it.
+#[test]
+fn tab_goes_on_from_where_the_focus_was_in_the_page() {
+    for is_dialog in [true, false] {
+        let scene = Scene::new();
+        let (page, around) = (&scene.page, &scene.around);
+        let [first, second] = ["one", "two"].map(|text| page.button(page.column, text));
+        if !is_dialog {
+            around.is_no_dialog();
+        }
+        around.come_to_front();
+        page.wait_shown(second);
+        let lose = |node| {
+            page.app.focus(node).unwrap();
+            page.wait_focus(node);
+            page.set(node, PropertyId::Enabled, false);
+            wait_for("nobody to have it", || !page.has_focus(node));
+        };
+        let enable = |node| page.set(node, PropertyId::Enabled, true);
+        lose(first);
+        press(&[], VK_TAB);
+        page.wait_focus(second);
+        enable(first);
+        lose(second);
+        press(&[VK_SHIFT], VK_TAB);
+        page.wait_focus(first);
+        enable(second);
+        lose(second);
+        press(&[], VK_TAB);
+        if !is_dialog {
+            // Nothing leads out of the page, so it goes around.
+            page.wait_focus(first);
+            continue;
+        }
+        wait_for("the focus behind the page", || focus() == around.button);
+        press(&[VK_SHIFT], VK_TAB);
+        page.wait_focus(first);
+        enable(second);
+        lose(first);
+        press(&[VK_SHIFT], VK_TAB);
+        wait_for("the focus before the page", || focus() == around.edit);
+        press(&[], VK_TAB);
+        page.wait_focus(second);
+    }
+}
+
+/// A field of the application at the end of the page takes Tab for itself. The key goes on
+/// to the program, and not into the text.
+#[test]
+fn tab_goes_on_out_of_the_page_past_a_field_in_which_it_is_typed() {
+    for is_back in [false, true] {
+        let scene = Scene::new();
+        let (page, around) = (&scene.page, &scene.around);
+        let save = page.button(page.column, "Save");
+        let host = page.app.create(WidgetKind::NativeHost).unwrap();
+        let place = if is_back { 1 } else { 0 };
+        page.app.insert(page.column, host, place).unwrap();
+        let field = tab_field("text");
+        nativane_win32::attach(&page.app, host, field).unwrap();
+        around.come_to_front();
+        page.wait_shown(host);
+        page.app.focus(save).unwrap();
+        page.wait_focus(save);
+        page.set(save, PropertyId::Enabled, false);
+        wait_for("nobody to have it", || !page.has_focus(save));
+        press(if is_back { &[VK_SHIFT] } else { &[] }, VK_TAB);
+        let behind = if is_back { around.edit } else { around.button };
+        wait_for("the focus out of the page", || focus() == behind);
+        assert_eq!(content(field), "text");
+    }
+}
+
+/// Two Windows are in one window of a program. The focus is lost in one, then in the other.
+#[test]
+fn tab_goes_on_in_the_page_that_had_the_focus_last() {
+    let scene = Scene::new();
+    let (page, around) = (&scene.page, &scene.around);
+    let in_first = ["one", "two"].map(|text| page.button(page.column, text));
+    let window = page.app.create(WidgetKind::Window).unwrap();
+    let column = page.node(window, WidgetKind::Column, "");
+    let in_second = ["three", "four"].map(|text| page.button(column, text));
+    let shell = nativane_win32::widget(&page.app, window).unwrap();
+    // SAFETY: takes handles and numbers.
+    unsafe {
+        wm::SetParent(shell, Some(around.window)).unwrap();
+        let flags = wm::SWP_NOACTIVATE | wm::SWP_SHOWWINDOW;
+        let above = Some(wm::HWND_TOP);
+        wm::SetWindowPos(shell, above, 250, 60, 200, 150, flags).unwrap();
+    }
+    around.come_to_front();
+    page.wait_shown(in_first[1]);
+    page.wait_shown(in_second[1]);
+    for lost in [in_first[0], in_second[0]] {
+        click(page.handle(lost), 1);
+        page.wait_focus(lost);
+        page.set(lost, PropertyId::Enabled, false);
+        wait_for("nobody to have it", || !page.has_focus(lost));
+    }
+    press(&[], VK_TAB);
+    page.wait_focus(in_second[1]);
 }

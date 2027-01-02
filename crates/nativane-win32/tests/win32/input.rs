@@ -74,12 +74,12 @@ fn keys_move_the_focus_and_press_buttons() {
     handled(ui.app.focus(two));
     ui.settle();
 
-    // A control that goes leaves the focus to nobody, and Tab begins anew.
+    // A control that goes leaves the focus to nobody, and Tab goes on from there.
     ui.set(two, PropertyId::Visible, false);
     ui.settle();
     assert!(!buttons.iter().any(|button| ui.is_focused(*button)));
     press(&[], VK_TAB);
-    ui.wait_for("the first one left", || ui.is_focused(one));
+    ui.wait_for("the next one", || ui.is_focused(one));
 }
 
 /// Windows takes the second of two fast clicks for a double click, which is a

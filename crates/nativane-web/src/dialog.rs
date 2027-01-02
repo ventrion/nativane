@@ -16,6 +16,7 @@ use web_sys::{FocusOptions, HtmlDialogElement, HtmlElement, KeyboardEvent, Resiz
 
 use crate::backend::{Node, Page, focused_element, is_inert, is_shown};
 use crate::input::{Input, Listener};
+use crate::schedule;
 
 thread_local! {
     /// The modal Dialogs of every application in the page, in the order in
@@ -165,6 +166,14 @@ impl Page {
         }
         if has_changed || has_moved {
             self.give_focus_to(focus);
+            if self.focused_element().is_none() {
+                let page = self.own.get().cloned().unwrap_or_default();
+                schedule::microtask(move || {
+                    if let Some(page) = page.upgrade() {
+                        page.go_on_from_place();
+                    }
+                });
+            }
         }
     }
 
@@ -232,7 +241,7 @@ impl Page {
 
     /// The element of the page that has the focus, also one in the application
     /// or in a NativeHost of it.
-    fn focused_element(&self) -> Option<HtmlElement> {
+    pub(crate) fn focused_element(&self) -> Option<HtmlElement> {
         if let Some(own) = self.shadow.active_element() {
             return own.dyn_into().ok();
         }

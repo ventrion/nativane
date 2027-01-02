@@ -316,6 +316,15 @@ impl Shared {
                 return None;
             }
             Message::Focused => self.restore_focus(node),
+            // Nothing had it, and now something beside, maybe without a batch. In another
+            // window, such as a Dialog, it ends no place.
+            Message::Unfocused(next) => {
+                let ground = self.ground(node);
+                if ground.is_some_and(|ground| sys::contains(ground, next)) {
+                    self.sink.focus_gained(node);
+                }
+                return None;
+            }
             Message::Command(id) => {
                 if !self.commanded(node, id) {
                     return None;

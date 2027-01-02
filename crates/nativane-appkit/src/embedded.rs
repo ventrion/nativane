@@ -180,7 +180,9 @@ impl Shared {
     fn is_event_taken(&self, roots: &[NodeId], window: &NSWindow, event: &NSEvent) -> bool {
         self.note_click(window, event);
         if sys::is_tab(event) {
-            roots.iter().for_each(|root| self.order_tab(*root));
+            for root in roots {
+                self.order_tab(*root);
+            }
             let lists = roots.iter().flat_map(|root| self.list_positions(*root));
             let tabbed = Tabbed {
                 window: Weak::from_retained(&sys::retain_window(window)),
@@ -193,7 +195,8 @@ impl Shared {
                     shared.finish_tab();
                 }
             });
-            return false;
+            let mut asked = roots.iter();
+            return asked.any(|root| self.tab_from_place(*root, window, event));
         }
         let mut asked = roots.iter();
         if asked.any(|root| self.menu_asked(*root, window, event, false)) {

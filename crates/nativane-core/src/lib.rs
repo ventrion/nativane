@@ -13,6 +13,7 @@ mod clipboard;
 mod diff;
 mod error;
 mod event;
+mod focus;
 mod generated;
 pub mod grid;
 mod host_input;
@@ -38,6 +39,7 @@ pub use backend::{
 pub use clipboard::{CopyRequest, PasteRequest};
 pub use error::{ApplicationGone, InputError, TurnError, UsageError};
 pub use event::{Event, Files, InputEvent, InputSink};
+pub use focus::TabOrder;
 pub use generated::*;
 pub use host_input::{
     Given, HostInput, HostKey, InputRequest, InputStep, Inputting, InvalidKey, KeyPress, Modifiers,

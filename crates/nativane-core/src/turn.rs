@@ -455,6 +455,7 @@ impl Application {
         }
         let edited = self.waiting_edits();
         let finished = self.inner.has_quit.get();
+        let places = self.places_after_changes();
         let ops = self.inner.tree.borrow_mut().take_ops(&edited, finished);
         if ops.is_empty() {
             return Ok(());
@@ -464,10 +465,9 @@ impl Application {
         if self.inner.info.layout == LayoutMode::Core {
             self.inner.layout.apply(&ops);
         }
-        self.inner
-            .call_backend(|backend| backend.apply(&ops))
-            .unwrap_or(Ok(()))
-            .map_err(TurnError::Apply)
+        let applied = self.inner.call_backend(|backend| backend.apply(&ops));
+        self.keep_places(places);
+        applied.unwrap_or(Ok(())).map_err(TurnError::Apply)
     }
 
     /// The properties whose control shows an edit that is still in the queue.

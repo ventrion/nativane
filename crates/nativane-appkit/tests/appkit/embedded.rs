@@ -39,6 +39,9 @@ tests![
     what_is_below_the_view_moves_with_the_height_for_its_width,
     tab_goes_into_the_tree_and_out_again_in_both_directions,
     tab_goes_around_where_nothing_else_is,
+    tab_goes_on_in_the_tree_and_out_of_it_from_where_the_focus_was,
+    tab_goes_on_in_the_tree_that_had_the_focus_last,
+    a_control_of_the_program_that_had_the_focus_ends_the_place,
     return_stays_in_the_tree_and_escape_leaves_it,
     a_primary_button_leaves_the_window_its_default_button,
     the_program_gives_the_view_the_focus,
@@ -617,6 +620,109 @@ fn tab_goes_around_where_nothing_else_is() {
     assert!(page.has_focus(inputs[0]));
     around.back();
     assert!(page.has_focus(inputs[1]));
+}
+
+/// A control in the tree loses the focus to nobody.
+fn tab_goes_on_in_the_tree_and_out_of_it_from_where_the_focus_was() {
+    let page = page();
+    let around = Around::new();
+    let [first, second] = [(); 2].map(|()| page.add(WidgetKind::TextInput, ""));
+    around.put(&page);
+    around.show();
+    page.settle();
+    // The places of the focus before, and where it is then.
+    let lose = |node, is_back| {
+        page.app.focus(node).unwrap();
+        page.settle();
+        assert!(page.has_focus(node));
+        page.set(node, PropertyId::Enabled, false);
+        page.settle();
+        assert!(!page.has_focus(first) && !page.has_focus(second));
+        if is_back {
+            around.back()
+        } else {
+            around.tap(TAB)
+        }
+        page.set(node, PropertyId::Enabled, true);
+        page.settle();
+    };
+    lose(first, false);
+    assert!(page.has_focus(second));
+    lose(second, true);
+    assert!(page.has_focus(first));
+    lose(second, false);
+    assert!(around.has_focus(&around.after));
+    lose(first, true);
+    assert!(around.has_focus(&around.before));
+}
+
+/// The place in a tree ends as another one in the window gets the focus.
+fn tab_goes_on_in_the_tree_that_had_the_focus_last() {
+    let page = page();
+    let around = Around::new();
+    let in_first = [(); 2].map(|()| page.add(WidgetKind::TextInput, ""));
+    around.put(&page);
+    let window = page.app.create(WidgetKind::Window).unwrap();
+    let column = page.node(window, WidgetKind::Column, "");
+    let in_second = [(); 2].map(|()| page.node(column, WidgetKind::TextInput, ""));
+    let view = nativane_appkit::widget(&page.app, window).unwrap();
+    view.setFrame(area(220.0, 0.0, 180.0, 70.0));
+    around.content().addSubview(&view);
+    around.show();
+    page.settle();
+    let disable = |node| {
+        page.set(node, PropertyId::Enabled, false);
+        page.settle();
+        assert!(!page.has_focus(node));
+    };
+    let enable = |node| {
+        page.set(node, PropertyId::Enabled, true);
+        page.settle();
+    };
+    let click = |node| {
+        let native = page.running.appkit().view(node).unwrap();
+        around.window.makeFirstResponder(Some(&native));
+    };
+    let focus = |node| {
+        page.app.focus(node).unwrap();
+        page.settle();
+    };
+    for by_user in [true, false] {
+        focus(in_first[0]);
+        disable(in_first[0]);
+        // At once, as a handler does.
+        if by_user {
+            click(in_second[0]);
+        } else {
+            focus(in_second[0]);
+        }
+        disable(in_second[0]);
+        around.tap(TAB);
+        assert!(page.has_focus(in_second[1]), "by the user: {by_user}");
+        enable(in_first[0]);
+        enable(in_second[0]);
+    }
+}
+
+/// Nothing of the program tells the core of it.
+fn a_control_of_the_program_that_had_the_focus_ends_the_place() {
+    let page = page();
+    let around = Around::new();
+    let [first, second] = [(); 2].map(|()| page.add(WidgetKind::TextInput, ""));
+    around.put(&page);
+    around.show();
+    page.settle();
+    page.app.focus(first).unwrap();
+    page.settle();
+    page.set(first, PropertyId::Enabled, false);
+    page.settle();
+    around.window.makeFirstResponder(Some(&around.after));
+    turn_loop();
+    around.window.makeFirstResponder(None);
+    around.seen.take();
+    around.tap(TAB);
+    assert!(!page.has_focus(second));
+    assert_eq!(around.seen.take(), ["key"], "the program gets it");
 }
 
 fn return_stays_in_the_tree_and_escape_leaves_it() {

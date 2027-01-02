@@ -125,6 +125,10 @@ impl Backend for Tapped {
         self.backend.observe(node)
     }
 
+    fn focused(&self, root: NodeId) -> Option<NodeId> {
+        self.backend.focused(root)
+    }
+
     fn decode_error(&self, node: NodeId) -> Option<ImageFileError> {
         self.backend.decode_error(node)
     }

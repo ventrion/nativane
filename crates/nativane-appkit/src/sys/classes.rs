@@ -201,6 +201,12 @@ define_class!(
             if self.asks(asks) {
                 return;
             }
+            let goes_on = |shared: &Shared| {
+                root.is_some_and(|root| shared.tab_from_place(root, self, event))
+            };
+            if self.asks(goes_on) {
+                return;
+            }
             let takes = |shared: &Shared| {
                 root.is_some_and(|root| shared.is_key_taken(root, self, event))
             };
