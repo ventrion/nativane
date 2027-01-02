@@ -1,10 +1,13 @@
 //! What a screen reader is told of a control beyond its text.
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 use std::collections::hash_map::Entry;
+use std::io::Write;
+use std::sync::mpsc::channel;
+use std::sync::{Mutex, PoisonError};
 
-use windows::Win32::Foundation::{HWND, LPARAM, WPARAM};
+use windows::Win32::Foundation::{E_FAIL, HWND, LPARAM, WPARAM};
 use windows::Win32::System::Com::{
     CLSCTX_INPROC_SERVER, COINIT_APARTMENTTHREADED, CoCreateInstance, CoInitializeEx,
     CoUninitialize,
@@ -19,9 +22,9 @@ use windows::Win32::UI::Accessibility::{
     SizeOfSet_Property_GUID,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
-    CHILDID_SELF, EVENT_OBJECT_VALUECHANGE, OBJID_CLIENT, OBJID_WINDOW,
+    self as wm, CHILDID_SELF, EVENT_OBJECT_VALUECHANGE, OBJID_CLIENT, OBJID_WINDOW,
 };
-use windows::core::{GUID, PCWSTR};
+use windows::core::{Error, GUID, PCWSTR, Result, w};
 
 use super::automation::{self, Image, Numbers, Slider};
 use super::{MenuHandle, wide};
@@ -34,6 +37,8 @@ pub(crate) struct Names {
     sliders: RefCell<HashMap<isize, Slider>>,
     /// The Images, in the same way.
     images: RefCell<HashMap<isize, Image>>,
+    /// Whether it has been said that a name was not taken.
+    has_told: Cell<bool>,
     /// The last, as it ends what the services need.
     _com: Com,
 }
@@ -54,20 +59,106 @@ impl Drop for Com {
     }
 }
 
+/// Services for this thread, which has COM.
+fn services() -> Result<IAccPropServices> {
+    // SAFETY: the class is that of the interface.
+    unsafe { CoCreateInstance(&CAccPropServices, None, CLSCTX_INPROC_SERVER) }
+}
+
+/// To be called before the entry of a menu gets a name. Windows keeps these names with a
+/// hidden window, which belongs to the thread that has named the first entry in the process.
+/// When that thread ends, the names of all menus are gone, and new ones are taken without an
+/// error and lost. So a thread that stays for as long as the process names the first one. The
+/// annotations of windows are kept with each window, and need none of this.
+fn keep_names_of_menus() -> Result<()> {
+    static IS_KEPT: Mutex<bool> = Mutex::new(false);
+    let mut is_kept = IS_KEPT.lock().unwrap_or_else(PoisonError::into_inner);
+    if *is_kept {
+        return Ok(());
+    }
+    let (tell, told) = channel();
+    let keep = move || {
+        // SAFETY: takes a constant. The thread never ends, so nothing goes with this.
+        let named = unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED) }
+            .ok()
+            .and_then(|()| name_first());
+        let is_named = named.is_ok();
+        let _ = tell.send(named);
+        if is_named {
+            stay();
+        }
+    };
+    std::thread::Builder::new()
+        .name("nativane-menu-names".into())
+        .spawn(keep)?;
+    told.recv().unwrap_or_else(|_| Err(E_FAIL.into()))?;
+    *is_kept = true;
+    Ok(())
+}
+
+/// Names the entry of a menu that nobody sees, and that stays.
+fn name_first() -> Result<()> {
+    let services = services()?;
+    // SAFETY: the texts are static. The menu is not destroyed.
+    unsafe {
+        let menu = wm::CreatePopupMenu()?;
+        wm::AppendMenuW(menu, wm::MF_STRING, 1, w!("Nativane"))?;
+        services.SetHmenuPropStr(menu, 1, PROPID_ACC_NAME, w!("Nativane"))
+    }
+}
+
+/// Hands out the messages of this thread, for the window of the names, without an end.
+fn stay() {
+    let mut message = wm::MSG::default();
+    // SAFETY: the message is there for the call to write into, and then as Windows gave it.
+    unsafe {
+        while wm::GetMessageW(&mut message, None, 0, 0).0 > 0 {
+            wm::DispatchMessageW(&message);
+        }
+    }
+}
+
 impl Names {
     /// Without the services, controls have the names that Windows gives them.
     pub fn new() -> Names {
         // SAFETY: takes a constant. It fails if the application has started COM in
         // another way on this thread, with which the services work as well.
         let com = Com(unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED) }.is_ok());
-        // SAFETY: the class is that of the interface.
-        let services =
-            unsafe { CoCreateInstance(&CAccPropServices, None, CLSCTX_INPROC_SERVER) }.ok();
-        Names {
-            services,
+        let services = services();
+        let error = services.as_ref().err().cloned();
+        let names = Names {
+            services: services.ok(),
             sliders: RefCell::default(),
             images: RefCell::default(),
+            has_told: Cell::new(false),
             _com: com,
+        };
+        if let Some(error) = error {
+            names.tell(&error);
+        }
+        names
+    }
+
+    /// Says once that screen readers are not told everything. The application works without
+    /// it, so this is no error of a turn, which would end it.
+    fn tell(&self, error: &Error) {
+        if !self.has_told.replace(true) {
+            // Not `eprintln!`, which panics if stderr is broken.
+            let _ = writeln!(
+                std::io::stderr(),
+                "nativane-win32: Windows does not take a name or a description for screen \
+                 readers: {error}"
+            );
+        }
+    }
+
+    /// The same for an annotation of a window, which somebody else may have destroyed.
+    fn check(&self, window: HWND, result: Result<()>) {
+        if let Err(error) = result {
+            // SAFETY: takes a handle, valid or not.
+            if unsafe { wm::IsWindow(Some(window)) }.as_bool() {
+                self.tell(&error);
+            }
         }
     }
 
@@ -224,7 +315,8 @@ impl Names {
         let (object, value) = (OBJID_CLIENT.0 as u32, VARIANT::from(number));
         // SAFETY: the value lives until the call returns. Windows refuses a handle
         // that is none.
-        let _ = unsafe { services.SetHwndProp(window, object, child, property, &value) };
+        let result = unsafe { services.SetHwndProp(window, object, child, property, &value) };
+        self.check(window, result);
     }
 
     /// Takes everything back, which Windows wants before a control goes.
@@ -284,22 +376,30 @@ impl Names {
         let Some(services) = &self.services else {
             return;
         };
+        if (!name.is_empty() || !description.is_empty())
+            && let Err(error) = keep_names_of_menus()
+        {
+            self.tell(&error);
+        }
         let child = place as u32 + 1;
         for (property, text) in [
             (PROPID_ACC_NAME, name),
             (PROPID_ACC_DESCRIPTION, description),
             (FullDescription_Property_GUID, description),
         ] {
+            if text.is_empty() {
+                // SAFETY: Windows refuses a handle that is none. It also refuses to take back
+                // what was never set.
+                let _ = unsafe { services.ClearHmenuProps(menu, child, &[property]) };
+                continue;
+            }
             let wide = wide(text);
             // SAFETY: the text ends with a zero and lives until the call returns.
-            // Windows refuses a handle that is none.
-            let _ = unsafe {
-                if text.is_empty() {
-                    services.ClearHmenuProps(menu, child, &[property])
-                } else {
-                    services.SetHmenuPropStr(menu, child, property, PCWSTR(wide.as_ptr()))
-                }
-            };
+            let result =
+                unsafe { services.SetHmenuPropStr(menu, child, property, PCWSTR(wide.as_ptr())) };
+            if let Err(error) = result {
+                self.tell(&error);
+            }
         }
     }
 
@@ -322,7 +422,9 @@ impl Names {
                     Some(text) => {
                         for property in properties {
                             let text = PCWSTR(text.as_ptr());
-                            let _ = services.SetHwndPropStr(window, object, child, *property, text);
+                            let result =
+                                services.SetHwndPropStr(window, object, child, *property, text);
+                            self.check(window, result);
                         }
                     }
                     None => {
