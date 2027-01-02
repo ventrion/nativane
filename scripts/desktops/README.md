@@ -47,3 +47,13 @@ session; `kwriteconfig6` and the portal of KDE give applications the colour sche
   reads that one's screen: the pointer in the picture is not where `seat` has it.
 - KWin alone keeps no clipboard after a program has ended; a Plasma session has Klipper for that.
 - Wait a few seconds after starting an application before a picture: the first frame is slow.
+
+## What was tried
+
+On 2027-01-02, with GTK 4.18, GNOME Shell 48.7 and KWin 6.3.6, without a graphics card: the examples
+`contacts` and `dots`, with Windows, menus, popups, the dialogs for files, Messages, the clipboard
+and an agent beside the person. With GNOME also scales of 1.5 and 2, high contrast, a larger font
+and no animations. What was found is in [docs/state.md](../../docs/state.md).
+
+Not with KWin: other scales than 1, and the settings of a desktop. Not at all: a session of Plasma,
+two monitors, screen readers, input methods, saving a file through the portal, and the other examples.

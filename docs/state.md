@@ -27,7 +27,15 @@ What works, what is not there, what was not tried and what comes next. The READM
 
 ## Not tried
 
-This is an alpha: the API still changes, and a new version may break an application. It is tested with GTK 4.18 on a virtual display, with Chromium, on Windows Server 2025 and on macOS 15 and 26. Wayland with GTK4 was tried by hand with GNOME 48 and KWin 6.3, headless and without a graphics card ([scripts/desktops](../scripts/desktops/README.md)): with the address book and the field with dots, windows, menus, popups, dialogs for files, Messages and the clipboard, with GNOME also scales of 1.5 and 2, high contrast and a larger font. Not with KWin: other scales than 1 and the settings of a desktop; nor a session of Plasma. Known from it: GTK4 applications stay light where GNOME is set to dark; with the pointer on a menu, opening the next one with an arrow key shows none until Escape or a click; with GNOME, after the user has resized a window, another size that is asked for may be ignored. X11 desktops and screen readers have not been tried, and of input methods only those of Windows for Chinese and Korean and those of macOS for Chinese, Japanese and Korean.
+This is an alpha: the API still changes, and a new version may break an application. It is tested with GTK 4.18 on a virtual display, with Chromium, on Windows Server 2025 and on macOS 15 and 26. GTK4 was also tried by hand on GNOME 48 and KWin 6.3 with Wayland ([how, and with what](../scripts/desktops/README.md)).
+
+Known from that trial, with GTK4:
+
+- Applications stay light where GNOME is set to dark.
+- With the pointer on an entry of a menu, an arrow key to the next menu shows none until Escape or a click.
+- On GNOME, a Window that the user has resized can ignore another size that is asked for later.
+
+A session of Plasma, X11 desktops and screen readers have not been tried, and of input methods only those of Windows for Chinese and Korean and those of macOS for Chinese, Japanese and Korean.
 
 ## Next
 
