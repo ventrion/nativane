@@ -99,6 +99,11 @@ controls that answer the messages of a text field; for others it is enabled.
 A context menu opens for a right click, the menu key and Shift+F10, where Windows asks for
 one with `WM_CONTEXTMENU`. A text field and a widget in a NativeHost answer that first.
 
+With the feature `host-input`, which the inspection switches on, the widget in a
+NativeHost can be given the pointer and keys of a user: messages that are posted to its
+window, for which a hook lends this thread the keys that belong to them. Nothing of it
+leaves the thread, and the real pointer and keys stay as they are.
+
 The Windows Imaging Component does not look at the colour profile of a picture. The mouse
 goes through an Image to what is behind it, as through a Label.
 

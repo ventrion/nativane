@@ -55,7 +55,7 @@ What takes time, a download for example, runs in a thread of its own and sends i
 
 **Next:**
 
-- Keys and the pointer of an agent for a control that you have written, which GTK4 has already, on Windows and macOS.
+- Keys and the pointer of an agent for a control that you have written, which GTK4 and Windows have already, on macOS.
 - Names of Columns and Rows for screen readers on Windows and macOS.
 - The texts of menu entries such as Copy and Quit in the language of the user, as GTK4 has them, on Windows and macOS.
 

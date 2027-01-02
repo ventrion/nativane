@@ -367,11 +367,12 @@ fn nothing_is_given_while_the_person_holds_a_button_or_a_key() {
     let after = user::middle(form.ui.handle(form.after));
     user::move_pointer(after.x, after.y);
     form.ui.settle();
-    user::press_button(true);
-    form.ui.settle();
-    form.logger.take();
-    refused(&form);
-    user::press_button(false);
+    {
+        let _held = user::HeldButton::new();
+        form.ui.settle();
+        form.logger.take();
+        refused(&form);
+    }
     assert!(!form.logger.has("left") && !form.logger.has("key"));
     form.ui.events(1);
 }

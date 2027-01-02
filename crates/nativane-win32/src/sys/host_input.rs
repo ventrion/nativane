@@ -243,7 +243,7 @@ pub(crate) fn takes_double_clicks(window: HWND, part: u32) -> bool {
 
 /// Asks a window whether it wants a press, as Windows does before each, and tells those around
 /// it. Returns whether it does.
-pub(crate) fn announce_press(window: HWND, part: u32, button: Button, at: (i32, i32)) -> bool {
+fn announce(window: HWND, part: u32, button: Button, at: (i32, i32)) -> bool {
     let message = button.message(part, Press::Down).0;
     let top = super::top(window);
     // SAFETY: the messages have no pointers.
@@ -773,6 +773,20 @@ impl Alone {
             state.posted.borrow_mut().remove(&serial);
         }
         is_posted
+    }
+
+    /// Asks a window whether it wants a press, as Windows does before each, with these keys.
+    pub fn announce_press(
+        &self,
+        window: HWND,
+        part: u32,
+        button: Button,
+        at: (i32, i32),
+        held: Held,
+    ) -> bool {
+        borrow(&self.0, held);
+        let _after = KeysAfter;
+        announce(window, part, button, at)
     }
 
     /// Whether the last one has come out of the queue, and whether it could go on.

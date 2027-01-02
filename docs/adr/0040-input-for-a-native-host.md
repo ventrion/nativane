@@ -28,6 +28,18 @@ An agent that writes a control of its own could only test what the application s
 
 **On Wayland the pointer is not taken out of another window of the application.** The compositor would go on to send its movements, and GDK would give them to the window that it was told of last. So the input is refused while the person points at another window of the program.
 
+**On Windows it is messages that are posted to the window of the widget.** `SendInput` is out, as it moves the pointer of the person and goes to whatever is in front. For as long as a message is handled, the thread has the keys that belong to it: a hook of the thread (`WH_GETMESSAGE`) sets them with `SetKeyboardState` as a loop takes the message out of the queue, and puts back those of the person before the next one. So it works in any loop, such as that of a menu, a scroll bar or a message box.
+
+**There it rests on** what the documentation of Windows promises: a hook sees what `GetMessage` returns and may change it, `SetKeyboardState` changes the keys of the calling thread alone, and posted messages keep their order. Not promised are two things. A message has a mark in the upper half of `wParam` until the hook takes that off, which the messages of the mouse and the keyboard leave free. And the window with which `DoDragDrop` takes the pointer is known by the name of its class.
+
+**How we notice that it breaks:** a message that does not come back within a second fails the action, and so does a hook that cannot be set. The tests compare what a control hears with what it hears from `SendInput`, at two scales.
+
+**The thread of an application has the same keys as another one if a window of that is in its own,** such as the browser of WebView2. So the whole window is refused then, and not only the part that belongs to the other.
+
+**A drag out of a widget is ended and not foreseen.** Nothing tells before that a control will call `DoDragDrop`. That follows the real pointer and offers what is dragged to the window below it at once, before it looks at any message. So as soon as it takes the pointer, a window of one pixel of our own is put below the real one until the drag is over, and it gets Escape.
+
+**A window behind another program gets the focus within its own thread,** as it will have it when the person comes back. It does not come to the front.
+
 ## Consequences
 
 - A control can still tell this from a user on Wayland: the number of the input is none of the compositor's, so it refuses a popup that takes the input, and the clipboard.
@@ -35,5 +47,6 @@ An agent that writes a control of its own could only test what the application s
 - GTK gives a click to what it saw under the pointer last. So a person who clicks in the window after an agent has used it, without the least movement before, clicks where the pointer of the agent was. The first movement of the mouse puts that right. To take the pointer out of the window after each action would end the `hover` that an agent takes a picture of.
 - A text that gets selected replaces the primary selection, as GTK gives each selection to it.
 - `libc` is a direct dependency of the GTK backend now, for `dlsym`, and only with this feature. `glib` depends on it anyway.
+- On Windows a control that asks for the real devices instead of its messages can tell the difference: `GetCursorPos`, `GetAsyncKeyState`, `GetMessagePos`, `DragDetect`. There is no `WM_MOUSEHOVER`, no `WM_SETCURSOR`, no raw input.
 - Left out are touch, pen, the middle button, popups of the widget, and characters that need an input method.
-- Windows, macOS and the guide follow. Until then their backends answer that they cannot yet, and a page always says what to do instead.
+- macOS and the guide follow. Until then that backend answers that it cannot yet, and a page always says what to do instead.

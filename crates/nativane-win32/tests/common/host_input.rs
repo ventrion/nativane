@@ -14,8 +14,8 @@ use nativane_win32::windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use nativane_win32::windows::Win32::UI::Controls::WM_MOUSELEAVE;
 use nativane_win32::windows::Win32::UI::Input::KeyboardAndMouse::{
     GetKeyState, GetKeyboardState, ReleaseCapture, SetCapture, SetFocus, TME_LEAVE,
-    TRACKMOUSEEVENT, TrackMouseEvent, VIRTUAL_KEY, VK_CONTROL, VK_LBUTTON, VK_LCONTROL, VK_LMENU,
-    VK_LSHIFT, VK_MENU, VK_RBUTTON, VK_RMENU, VK_SHIFT,
+    TRACKMOUSEEVENT, TrackMouseEvent, VIRTUAL_KEY, VK_CONTROL, VK_F24, VK_LBUTTON, VK_LCONTROL,
+    VK_LMENU, VK_LSHIFT, VK_MENU, VK_RBUTTON, VK_RMENU, VK_SHIFT,
 };
 use nativane_win32::windows::Win32::UI::WindowsAndMessaging as wm;
 use nativane_win32::windows::core::{PCWSTR, w};
@@ -278,6 +278,8 @@ pub fn keyboard() -> [u8; 256] {
         GetKeyState(0);
         GetKeyboardState(&mut keys).unwrap();
     }
+    // The tests come to the front with this one, and Windows tells of it when it likes.
+    keys[usize::from(VK_F24.0)] = 0;
     keys
 }
 

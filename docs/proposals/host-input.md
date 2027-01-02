@@ -1,6 +1,6 @@
 # Keys and the pointer for what is in a NativeHost
 
-A proposal, written on 2027-01-01 for ticket 09n357, and accepted with its three recommendations. It is built for GTK4, with what is [different](#8-what-became-different). Before that, two probes, on GTK4 and on Windows, had tested the way that the input takes. Terms are those of [CONTEXT.md](../../CONTEXT.md).
+A proposal, written on 2027-01-01 for ticket 09n357, and accepted with its three recommendations. It is built for GTK4 and Windows, with what is [different](#8-what-became-different). Before that, two probes, on GTK4 and on Windows, had tested the way that the input takes. Terms are those of [CONTEXT.md](../../CONTEXT.md).
 
 ## In short
 

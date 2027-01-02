@@ -146,6 +146,23 @@ impl Drop for HeldKey {
     }
 }
 
+/// Holds the left button of the mouse until this is dropped, as above.
+pub struct HeldButton;
+
+impl HeldButton {
+    #[track_caller]
+    pub fn new() -> HeldButton {
+        press_button(true);
+        HeldButton
+    }
+}
+
+impl Drop for HeldButton {
+    fn drop(&mut self) {
+        press_button(false);
+    }
+}
+
 pub fn release(key: VIRTUAL_KEY) {
     inject(&[keyboard(key, true)]);
 }

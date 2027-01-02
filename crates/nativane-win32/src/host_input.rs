@@ -590,7 +590,11 @@ impl Giving<'_> {
             PointerButton::Primary => Button::Left,
             PointerButton::Secondary => Button::Right,
         };
-        if !calls::announce_press(window, part, button, spot.on_screen) {
+        let at = spot.on_screen;
+        if !self
+            .alone
+            .announce_press(window, part, button, at, pointer.held)
+        {
             let reason = "the widget has refused the press (WM_MOUSEACTIVATE)";
             return Err(failed(reason));
         }
@@ -856,6 +860,7 @@ async fn give(
         alone,
     };
     giving.drawn().await;
+    check_person().await?;
     if let Some(InputStep::Key(_)) = request.steps().first() {
         return giving.give_keys().await;
     }
