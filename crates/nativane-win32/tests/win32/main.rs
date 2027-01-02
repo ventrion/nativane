@@ -16,6 +16,14 @@ mod embedded_tab;
 mod files;
 mod group_changes;
 mod groups;
+#[cfg(feature = "host-input")]
+mod host_changes;
+#[cfg(feature = "host-input")]
+mod host_input;
+#[cfg(feature = "host-input")]
+mod host_loops;
+#[cfg(feature = "host-input")]
+mod host_person;
 mod image;
 mod input;
 mod layout;

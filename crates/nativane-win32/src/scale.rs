@@ -40,6 +40,12 @@ impl Scale {
         pixels.clamp(0.0, MAX_SIZE.into()) as i32
     }
 
+    /// The physical pixel in which a place is, both counted from the corner of a control.
+    #[cfg(feature = "host-input")]
+    pub fn pixel(self, position: f64) -> i32 {
+        (position * self.0 + SLACK).floor() as i32
+    }
+
     pub fn logical(self, pixels: i32) -> f64 {
         f64::from(pixels) / self.0
     }

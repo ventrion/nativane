@@ -18,6 +18,8 @@ mod edit;
 mod embedded;
 mod files;
 mod host;
+#[cfg(feature = "host-input")]
+pub(crate) mod host_input;
 mod image;
 mod looks;
 mod menu;

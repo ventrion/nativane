@@ -202,6 +202,9 @@ steps_core() {
     step windows-clippy cargo clippy --locked -p nativane-win32 -p nativane-ffi \
         -p nativane-conformance -p nativane-sample -p nativane-canvas --all-targets \
         --target x86_64-pc-windows-msvc -- -D warnings
+    # `nativane-ffi` has the inspection, and with it the input for a NativeHost.
+    step windows-without-input cargo clippy --locked -p nativane-win32 \
+        --target x86_64-pc-windows-msvc -- -D warnings
     step macos-clippy cargo clippy --locked -p nativane-appkit -p nativane-ffi \
         -p nativane-conformance -p nativane-sample -p nativane-canvas --all-targets \
         --target aarch64-apple-darwin -- -D warnings

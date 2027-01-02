@@ -11,10 +11,11 @@ use nativane_core::NodeId;
 use nativane_win32::windows::Win32::Foundation::{HWND, POINT};
 use nativane_win32::windows::Win32::System::Threading::GetCurrentProcessId;
 use nativane_win32::windows::Win32::UI::Input::KeyboardAndMouse::{
-    GetCapture, INPUT, INPUT_0, INPUT_KEYBOARD, INPUT_MOUSE, KEYBDINPUT, KEYEVENTF_KEYUP,
-    KEYEVENTF_UNICODE, MOUSE_EVENT_FLAGS, MOUSEEVENTF_LEFTDOWN, MOUSEEVENTF_LEFTUP,
-    MOUSEEVENTF_RIGHTDOWN, MOUSEEVENTF_RIGHTUP, MOUSEEVENTF_WHEEL, MOUSEINPUT, SendInput,
-    VIRTUAL_KEY, VK_F24,
+    GetAsyncKeyState, GetCapture, INPUT, INPUT_0, INPUT_KEYBOARD, INPUT_MOUSE, KEYBDINPUT,
+    KEYEVENTF_EXTENDEDKEY, KEYEVENTF_KEYUP, KEYEVENTF_UNICODE, MAPVK_VK_TO_VSC, MOUSE_EVENT_FLAGS,
+    MOUSEEVENTF_LEFTDOWN, MOUSEEVENTF_LEFTUP, MOUSEEVENTF_RIGHTDOWN, MOUSEEVENTF_RIGHTUP,
+    MOUSEEVENTF_WHEEL, MOUSEINPUT, MapVirtualKeyW, SendInput, VIRTUAL_KEY, VK_DELETE, VK_F24,
+    VK_LBUTTON, VK_PRIOR, VK_RMENU,
 };
 use nativane_win32::windows::Win32::UI::WindowsAndMessaging as wm;
 
@@ -48,7 +49,7 @@ fn inject(inputs: &[INPUT]) {
 
 /// Waits, on any thread, until this is so. No messages are answered.
 #[track_caller]
-fn wait_until(what: &str, mut is_so: impl FnMut() -> bool) {
+pub fn wait_until(what: &str, mut is_so: impl FnMut() -> bool) {
     let since = Instant::now();
     while !is_so() {
         assert!(since.elapsed() < PATIENCE, "never: {what}, {}", desktop());
@@ -129,6 +130,50 @@ pub fn hold(key: VIRTUAL_KEY, times: usize) {
     inject(&vec![keyboard(key, false); times]);
 }
 
+/// Holds a key until this is dropped.
+pub struct HeldKey(VIRTUAL_KEY);
+
+impl HeldKey {
+    #[track_caller]
+    pub fn new(key: VIRTUAL_KEY) -> HeldKey {
+        hold(key, 1);
+        HeldKey(key)
+    }
+}
+
+impl Drop for HeldKey {
+    fn drop(&mut self) {
+        release(self.0);
+    }
+}
+
+/// Holds the left button of the mouse until this is dropped, as above.
+pub struct HeldButton;
+
+impl HeldButton {
+    #[track_caller]
+    pub fn new() -> HeldButton {
+        press_button(true);
+        HeldButton
+    }
+}
+
+impl Drop for HeldButton {
+    fn drop(&mut self) {
+        press_button(false);
+    }
+}
+
+/// Lets go of the left button in any case as this is dropped. A test that fails would leave it
+/// to the next one.
+pub struct ButtonUp;
+
+impl Drop for ButtonUp {
+    fn drop(&mut self) {
+        press_button(false);
+    }
+}
+
 pub fn release(key: VIRTUAL_KEY) {
     inject(&[keyboard(key, true)]);
 }
@@ -148,6 +193,35 @@ pub fn type_text(text: &str) {
         })
     });
     inject(&inputs.collect::<Vec<_>>());
+}
+
+/// Presses or releases keys one after the other, as a keyboard says it, with the place of each
+/// key on it.
+pub fn strike(keys: &[(VIRTUAL_KEY, bool)]) {
+    let inputs = keys.iter().map(|(key, is_up)| {
+        let mut input = keyboard(*key, *is_up);
+        // SAFETY: takes a number. The input is one of the keyboard.
+        unsafe {
+            let ki = &mut input.Anonymous.ki;
+            ki.wScan = MapVirtualKeyW(key.0.into(), MAPVK_VK_TO_VSC) as u16;
+            if (VK_PRIOR.0..=VK_DELETE.0).contains(&key.0) || *key == VK_RMENU {
+                ki.dwFlags |= KEYEVENTF_EXTENDEDKEY;
+            }
+        }
+        input
+    });
+    inject(&inputs.collect::<Vec<_>>());
+}
+
+/// Presses a button of the mouse where the pointer is, or lets it go.
+pub fn button(is_right: bool, is_down: bool) {
+    let button = if is_right { RIGHT } else { LEFT };
+    inject(&[mouse(button[usize::from(!is_down)], 0)]);
+}
+
+/// Turns the wheel by one step towards the user where the pointer is.
+pub fn turn_wheel() {
+    inject(&[mouse(MOUSEEVENTF_WHEEL, -120)]);
 }
 
 pub fn middle(window: HWND) -> POINT {
@@ -256,6 +330,20 @@ pub fn turn_wheel_over(control: HWND) {
     send_until("the wheel arrives", send, has_arrived);
 }
 
+/// Presses the left button of the mouse at a place of the screen, on a window of the test, and
+/// returns when that is in the queue of this thread.
+#[track_caller]
+pub fn press_at(place: POINT) {
+    let send = |is_again| {
+        point_at("where the button goes down", place, is_ours);
+        if is_again {
+            inject(&[mouse(MOUSEEVENTF_LEFTUP, 0)]);
+        }
+        inject(&[mouse(MOUSEEVENTF_LEFTDOWN, 0)]);
+    };
+    send_until("the press arrives", send, is_a_button_waiting);
+}
+
 /// Presses the mouse at the first of these places of the screen, moves it through
 /// the others and lets go. `wait` is called at each place, with its number, and
 /// runs the loop until what is there has happened: the loop must run while the
@@ -264,15 +352,7 @@ pub fn turn_wheel_over(control: HWND) {
 pub fn drag(ui: &Ui, places: &[(i32, i32)], mut wait: impl FnMut(usize)) {
     for (index, &(x, y)) in places.iter().enumerate() {
         if index == 0 {
-            let place = POINT { x, y };
-            let send = |is_again| {
-                point_at("where the drag begins", place, is_ours);
-                if is_again {
-                    inject(&[mouse(MOUSEEVENTF_LEFTUP, 0)]);
-                }
-                inject(&[mouse(MOUSEEVENTF_LEFTDOWN, 0)]);
-            };
-            send_until("the press arrives", send, is_a_button_waiting);
+            press_at(POINT { x, y });
         } else {
             move_pointer(x, y);
         }
@@ -316,6 +396,12 @@ pub fn press_button(is_down: bool) {
         MOUSEEVENTF_LEFTUP
     };
     inject(&[mouse(flags, 0)]);
+}
+
+/// Whether the left button is held, whoever has heard of it.
+pub fn is_button_down() -> bool {
+    // SAFETY: takes a number.
+    unsafe { GetAsyncKeyState(VK_LBUTTON.0.into()) < 0 }
 }
 
 /// A button below the pointer looks different.

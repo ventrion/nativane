@@ -148,8 +148,8 @@ impl Program {
     }
 }
 
-/// There is one keyboard, and one window has it, so the tests with a user run one by one.
-#[cfg(all(any(target_os = "linux", windows), feature = "widget"))]
+/// There is one keyboard, and one window has it. That of each program comes to the front as it
+/// starts, also in the middle of what a user does in another one, so they run one by one.
 fn alone() -> std::sync::MutexGuard<'static, ()> {
     static USER: std::sync::Mutex<()> = std::sync::Mutex::new(());
     USER.lock().unwrap_or_else(|failed| failed.into_inner())
@@ -163,6 +163,7 @@ const HAS_WIDGET: bool = cfg!(all(
 
 #[test]
 fn an_agent_operates_the_chart() {
+    let _alone = alone();
     let mut chart = Program::start("chart", "NATIVANE_CANVAS_CHART");
     chart.shows("sales", "Mar", "Mar: 82");
     assert_eq!(chart.text("sales", "kind_name"), "Canvas");
@@ -207,6 +208,7 @@ fn an_agent_operates_the_chart() {
 
 #[test]
 fn an_agent_operates_the_stars() {
+    let _alone = alone();
     let mut stars = Program::start("stars", "NATIVANE_CANVAS_STARS");
     stars.shows("rating", "3", "3 stars");
     let parts = soon("a drawing", || {
@@ -239,16 +241,19 @@ fn an_agent_operates_the_stars() {
 }
 
 /// As a user would, and not as the application is asked above.
-#[cfg(all(target_os = "macos", feature = "widget"))]
+#[cfg(all(any(target_os = "macos", windows), feature = "widget"))]
 #[test]
 fn an_agent_has_the_pointer_and_the_keys_for_the_chart() {
+    let _alone = alone();
     let mut chart = Program::start("chart", "NATIVANE_CANVAS_CHART");
     chart.shows("sales", "Mar", "Mar: 82");
     soon("a drawing", || {
         (!chart.parts("sales").is_empty()).then_some(())
     });
-    // A click gives it none, as with a button of macOS.
-    chart.act("sales", ActionKind::Focus, None).unwrap();
+    if cfg!(target_os = "macos") {
+        // A click gives it none there, as with a button of macOS.
+        chart.act("sales", ActionKind::Focus, None).unwrap();
+    }
     for (action, value, chosen) in [
         (ActionKind::Press, "Feb", "Feb: 65"),
         (ActionKind::Key, "Right", "Mar: 82"),
@@ -438,6 +443,7 @@ fn program_with_a_gauge() {
 fn a_screen_reader_gets_a_picture_where_nothing_can_be_chosen() {
     use user::reader;
 
+    let _alone = alone();
     let test = std::env::current_exe().unwrap();
     let words = [test.to_str().unwrap(), "program_with_a_gauge", "--ignored"];
     let mut gauge = Program::run(&words.join("|"));

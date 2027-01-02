@@ -10,6 +10,10 @@ use windows::Win32::UI::WindowsAndMessaging::{MINMAXINFO, SWP_NOSIZE, WINDOWPOS}
 use crate::backend::{Shared, Signal, all_backends};
 use crate::controls;
 use crate::event_loop::{self, COVER, FLUSH, FOLLOW, GROUPS, LOOK, PICTURE, TABBED, TURN};
+#[cfg(feature = "host-input")]
+use crate::event_loop::{BEAT, INPUT};
+#[cfg(feature = "host-input")]
+use crate::host_input::Woken;
 use crate::menu::Bar;
 use crate::scale::{MAX_SIZE, Scale};
 use crate::sys::{self, Area, CheckState, Class, Message, Pixels, SliderPart};
@@ -143,7 +147,13 @@ impl Shared {
                 sys::stop_timer(self.hub);
                 self.run_requested_turn();
                 self.look_again();
+                #[cfg(feature = "host-input")]
+                self.go_on_with_input(Woken::Timer);
             }
+            #[cfg(feature = "host-input")]
+            Message::Posted(INPUT) => self.go_on_with_input(Woken::Posted),
+            #[cfg(feature = "host-input")]
+            Message::Posted(BEAT) => self.go_on_with_input(Woken::Sent),
             Message::Posted(FLUSH) => self.flush(),
             Message::Posted(LOOK) => {
                 self.tell_drawn();
