@@ -3,13 +3,16 @@
   { "language": "python", "registry": "PyPI", "name": "nativane", "install": "pip install nativane", "published": true },
   { "language": "go", "registry": "pkg.go.dev", "name": "nativane", "install": "go get github.com/ventrion/nativane/bindings/go", "published": true },
   { "language": "typescript", "registry": "npm", "name": "nativane", "install": "npm install nativane", "published": false },
+  { "language": "csharp", "registry": "NuGet", "name": "Nativane", "install": "dotnet add package Nativane --prerelease", "published": false },
   { "language": "cpp", "registry": "vcpkg and Conan", "name": "nativane", "install": null, "published": false, "recipes": "/docs/install-cpp/" },
   { "language": "rust", "registry": "crates.io", "name": "nativane-canvas", "install": "cargo add nativane-canvas", "published": true },
   { "language": "python", "registry": "PyPI", "name": "nativane-canvas", "install": "pip install nativane-canvas", "published": true },
   { "language": "go", "registry": "pkg.go.dev", "name": "nativane-canvas", "install": "go get github.com/ventrion/nativane/extensions/canvas/go", "published": true },
   { "language": "typescript", "registry": "npm", "name": "@nativane/canvas", "install": "npm install @nativane/canvas", "published": false },
+  { "language": "csharp", "registry": "NuGet", "name": "Nativane.Canvas", "install": "dotnet add package Nativane.Canvas --prerelease", "published": false },
   { "language": "rust", "registry": "crates.io", "name": "nativane-browser", "install": null, "published": false },
   { "language": "python", "registry": "PyPI", "name": "nativane-browser", "install": null, "published": false },
   { "language": "go", "registry": "pkg.go.dev", "name": "nativane-browser", "install": null, "published": false },
-  { "language": "typescript", "registry": "npm", "name": "@nativane/browser", "install": null, "published": false }
+  { "language": "typescript", "registry": "npm", "name": "@nativane/browser", "install": null, "published": false },
+  { "language": "csharp", "registry": "NuGet", "name": "Nativane.Browser", "install": null, "published": false }
 ]

@@ -1,0 +1,15 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- The package of bindings/extension-shapes/bare, made for a Nativane whose methods have other
+       signatures. ExtensionTests.cs runs it with the one of today. -->
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="../../../extension-shapes/bare/csharp/Generated.g.cs" />
+    <ProjectReference Include="OlderNativane.csproj" />
+  </ItemGroup>
+</Project>

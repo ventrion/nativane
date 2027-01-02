@@ -1,4 +1,4 @@
-# GNOME without a screen, on top of the image of the GTK checks, for a trial by hand:
+# GNOME without a screen, with the screen reader Orca, on top of the image of the GTK checks, for a trial by hand:
 # scripts/desktops.sh. Not a part of the checks.
 ARG BASE
 FROM ${BASE}
@@ -25,3 +25,20 @@ RUN apt-get update \
 RUN apt-get update \
  && apt-get install -y --no-install-recommends nautilus \
  && rm -rf /var/lib/apt/lists/*
+
+# The screen reader, and what reads the tree that it reads. Orca's voice is the module of
+# speech-dispatcher that says nothing; what it would say is in its debug log.
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends \
+        gir1.2-atspi-2.0 \
+        orca \
+        python3-gi \
+        python3-pyatspi \
+        speech-dispatcher \
+ && rm -rf /var/lib/apt/lists/*
+# Every voice opens the sound, also a silent one: ALSA's device that takes all and plays nothing.
+RUN printf '%s\n' 'AddModule "silent" "sd_generic" "silent.conf"' 'DefaultModule silent' \
+        'AudioOutputMethod "alsa"' >> /etc/speech-dispatcher/speechd.conf \
+ && printf '%s\n' 'GenericExecuteSynth "true"' 'AddVoice "en" "MALE1" "silent"' \
+        > /etc/speech-dispatcher/modules/silent.conf \
+ && echo 'pcm.!default { type null }' > /etc/asound.conf

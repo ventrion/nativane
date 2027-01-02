@@ -1,0 +1,32 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- A program without a framework for tests. It takes the library of Nativane from the
+       directory that it is in, one with the feature `test-support`. -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0</TargetFramework>
+    <!-- As `dotnet new console` and the project of the reference have it, so its samples compile
+         there without more. -->
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+  </PropertyGroup>
+  <ItemGroup>
+    <!-- For the programs in tests/Forms and tests/Wpf. -->
+    <Compile Remove="Within.cs" />
+    <!-- Compiled ahead of time a program has only what it calls, and Program.cs looks for the
+         tests by their names. -->
+    <TrimmerRootAssembly Include="Nativane.Tests" />
+    <Compile Include="../../examples/embedded/AppKitProgram.cs" Link="Embedded.cs" />
+    <Compile Include="../../examples/embedded/ObjC.cs" />
+    <Compile Include="../../examples/embedded/Page.cs" />
+    <!-- The picture of the reference. -->
+    <Content Include="../../../python/tests/logo.png" Link="logo.png" CopyToOutputDirectory="PreserveNewest" />
+    <ProjectReference Include="../../src/Nativane/Nativane.csproj" />
+    <!-- An extension, whose library is in that directory too. -->
+    <ProjectReference Include="../../../extension-test/csharp/Nativane.ExtensionTest.csproj" />
+    <!-- The pen of the canvas, with a library in whose hand clock and size are. -->
+    <ProjectReference Include="../../../../extensions/canvas/csharp/Nativane.Canvas.csproj" />
+    <Compile Include="../../../../extensions/canvas/tests/PenTests.cs" />
+  </ItemGroup>
+</Project>

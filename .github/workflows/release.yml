@@ -25,6 +25,8 @@ env:
   CARGO_TERM_COLOR: always
   CARGO_INCREMENTAL: "0"
   RUST: "1.98"
+  # The jobs for C# make its packages, so that no other fails because of them.
+  NATIVANE_CSHARP: elsewhere
   # The directories below `extensions` that are released, and so not the sample.
   EXTENSIONS: canvas browser
 
@@ -193,7 +195,8 @@ jobs:
       # Ubuntu 24.04 lets a program make the namespaces for the sandbox of WebKitGTK only if
       # an AppArmor profile says so. These programs have one, as an application with the
       # browser view has to (extensions/browser/README.md).
-      - if: startsWith(matrix.os, 'ubuntu-24.04')
+      - &profile
+        if: startsWith(matrix.os, 'ubuntu-24.04')
         run: |
           printf '%s\n' 'abi <abi/4.0>,' \
               'profile nativane-try /{home,tmp}/** flags=(unconfined) {' '  userns,' '}' |
@@ -277,6 +280,124 @@ jobs:
     env:
       NATIVANE_BACKGROUND: "1"
     steps: *try
+
+  # The packages for C#, each with the library of every platform. The binding is experimental, so
+  # only what is for C# waits for this job and the next: if one fails, the run says so, and
+  # all else is published.
+  nuget:
+    needs: library
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      NATIVANE_CSHARP: need
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: rustup toolchain install "$RUST" --profile minimal && rustup default "$RUST"
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          dotnet-version: "10.0.x"
+      # The images have a newer SDK, which would be taken otherwise. Above the checkout, so that
+      # it counts for the extension beside it too.
+      - run: dotnet new globaljson --sdk-version 10.0.100 --roll-forward latestFeature --output ..
+      - run: pipx install uv==0.12.9
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: library-*
+          path: target/dist
+          merge-multiple: true
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: extensions-*
+          path: target/packages
+          merge-multiple: true
+      - run: scripts/release/library.sh nuget
+      - run: for one in extensions/*/; do scripts/release/extension.sh nuget "$one"; done
+      - run: |
+          scripts/extension-outside.sh ../acme-gauge
+          mkdir -p ../acme-gauge/target/packages
+          cp -R target/packages/acme-gauge ../acme-gauge/target/packages
+          (cd ../acme-gauge && ../nativane/scripts/release/extension.sh nuget)
+          cp -R ../acme-gauge/target/packages/acme-gauge/nuget target/packages/acme-gauge
+      # In the directories that they have below `target`.
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: nuget
+          path: |
+            target/dist/nuget
+            target/packages/*/nuget
+          if-no-files-found: error
+
+  # An application in C# with them, as `try` does it for the other languages.
+  try-nuget:
+    needs: nuget
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: ubuntu-24.04 }
+          - { os: ubuntu-26.04 }
+          - { os: ubuntu-24.04-arm }
+          - { os: macos-15-intel }
+          - { os: macos-26-intel }
+          - { os: windows-2025 }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    env:
+      NATIVANE_BACKGROUND: "1"
+      NATIVANE_CSHARP: need
+    steps: &try-nuget
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: rustup toolchain install "$RUST" --profile minimal --component rustfmt && rustup default "$RUST"
+      # With Clang and zlib C# is compiled ahead of time.
+      - if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libgtk-4-dev libwebkitgtk-6.0-dev \
+              xvfb dbus clang zlib1g-dev
+      # For the browser view, as in `try`.
+      - *profile
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          dotnet-version: "10.0.x"
+      # As above.
+      - run: dotnet new globaljson --sdk-version 10.0.100 --roll-forward latestFeature --output ..
+      - run: pipx install uv==0.12.9
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: nuget
+          path: target
+      - run: |
+          screen=()
+          [[ $RUNNER_OS != Linux ]] || screen=(dbus-run-session -- xvfb-run --auto-servernum
+              --server-args="-screen 0 1280x1024x24 -noreset")
+          ${screen[@]+"${screen[@]}"} scripts/release/library.sh test-nuget
+          for one in extensions/*/; do
+              ${screen[@]+"${screen[@]}"} scripts/release/extension.sh test-nuget "$one"
+          done
+          # The one from outside, begun again, with the package that was made of it there.
+          scripts/extension-outside.sh ../acme-gauge
+          mkdir -p ../acme-gauge/target/packages
+          cp -R target/packages/acme-gauge ../acme-gauge/target/packages
+          cd ../acme-gauge
+          ${screen[@]+"${screen[@]}"} ../nativane/scripts/release/extension.sh test-nuget
+
+  # As with `try-arm-mac`, nothing waits for it.
+  try-nuget-arm-mac:
+    needs: nuget
+    strategy:
+      matrix:
+        include:
+          - { os: macos-15 }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    env:
+      NATIVANE_BACKGROUND: "1"
+      NATIVANE_CSHARP: need
+    steps: *try-nuget
 
   publish-crates:
     needs: [crates, try]
@@ -370,6 +491,50 @@ jobs:
                   npm publish "$file" --access public
               fi
           done
+
+  # The packages for C#, which no tag publishes before the owner has decided it: that is the
+  # variable PUBLISH_NUGET of the repository, which is not there until then
+  # (docs/releasing.md). Without it this job is skipped, and nothing else depends on it.
+  publish-nuget:
+    needs: [crates, try, nuget, try-nuget]
+    if: github.event_name == 'push' && vars.PUBLISH_NUGET == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    environment: release
+    permissions:
+      id-token: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: nuget
+          path: all
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          dotnet-version: "10.0.x"
+      # That of Nativane first, which the others need.
+      - run: |
+          mkdir nuget
+          mv all/dist/nuget/* nuget
+          for one in $EXTENSIONS; do mv "all/packages/nativane-$one/nuget"/* nuget; done
+          ls -l nuget
+      # Last, as the key is good for an hour.
+      - id: login
+        uses: NuGet/login@8d196754b4036150537f80ac539e15c2f1028841 # v1.2.0
+        with:
+          user: ${{ secrets.NUGET_USER }}
+      # What is there already is left out, so that a run can be repeated after a failure. The
+      # symbols go by themselves: those beside a package that is left out would not be sent.
+      - run: |
+          push() {
+              dotnet nuget push "$@" --api-key "$NUGET_API_KEY" --skip-duplicate \
+                  --source https://api.nuget.org/v3/index.json
+          }
+          for one in nuget/Nativane.[0-9]*.nupkg nuget/Nativane.[A-Z]*.nupkg; do
+              push "$one" --no-symbols
+          done
+          for one in nuget/*.snupkg; do push "$one"; done
+        env:
+          NUGET_API_KEY: ${{ steps.login.outputs.NUGET_API_KEY }}
 
   # The archives, and the tags by which Go finds each module in its directory.
   publish-archives:

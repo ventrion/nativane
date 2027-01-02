@@ -1,6 +1,7 @@
 # The steps of docs/extensions.md that differ on Windows, as scripts/extension-setup.sh has
 # them for Linux: begins an extension next to a checkout, and has a program in C++, Python,
-# Go and TypeScript show its control. `cargo xtask gen` copies what is between the markers into the page.
+# Go, TypeScript and C# show its control. `cargo xtask gen` copies what is between the markers into
+# the page.
 #
 #   scripts/windows/extension-setup.ps1
 #
@@ -103,6 +104,12 @@ cd typescript
 npm install --no-save ..\..\nativane\bindings\typescript
 cd ..
 # Run node typescript\examples\number.ts
+
+# C#: both libraries beside the program.
+dotnet build csharp\examples\number -o build-csharp
+copy ..\nativane\target\debug\nativane_ffi.dll build-csharp
+copy target\release\acme_gauge.dll build-csharp
+# Run .\build-csharp\number.exe
 # end: windows
 
 Operate ".\build\Release\number.exe"
@@ -111,3 +118,4 @@ Operate "go -C go run ./examples/number"
 # By its package, and not by the variable that Python needs.
 $env:ACME_GAUGE_LIBRARY = ""
 Operate "node typescript\examples\number.ts"
+Operate ".\build-csharp\number.exe"

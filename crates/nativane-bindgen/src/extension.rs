@@ -4,6 +4,7 @@
 
 mod c_header;
 mod cpp;
+mod csharp;
 mod files;
 mod go;
 mod names;
@@ -41,6 +42,8 @@ pub struct Extension {
     pub go: Option<String>,
     /// The name of the package on npm, without which there is no binding for TypeScript.
     pub npm: Option<String>,
+    /// The namespace and the name of the package for C#, if there is one.
+    pub csharp: Option<String>,
     /// A paragraph of the skill that leads to more, such as a page written by hand.
     pub more: Option<String>,
     /// The enums that properties, events and calls may use.
@@ -234,6 +237,7 @@ struct RawExtension {
     version: AbiVersion,
     go: Option<String>,
     npm: Option<String>,
+    csharp: Option<String>,
     more: Option<String>,
 }
 
@@ -297,6 +301,7 @@ impl Extension {
             version,
             go,
             npm,
+            csharp,
             more,
         } = raw.extension;
         package(&name, &doc)?;
@@ -397,6 +402,7 @@ impl Extension {
             version,
             go,
             npm,
+            csharp,
             more,
             enums,
             properties,
@@ -411,6 +417,7 @@ impl Extension {
             extension.kinds.push(kind);
         }
         names::distinct(&extension)?;
+        csharp::check(&extension)?;
         // What the widget keeps, an event has told.
         for property in extension.properties.iter().filter(|p| p.keeps) {
             let mut kinds = extension.kinds.iter();

@@ -3,8 +3,8 @@
 #![allow(clippy::unwrap_used)]
 
 use nativane_bindgen::{
-    Default, Spec, SpecError, Type, blood, c_header, cpp, go, python, rust_binding, rust_core,
-    typescript,
+    Default, Spec, SpecError, Type, blood, c_header, cpp, csharp, go, python, rust_binding,
+    rust_core, typescript,
 };
 
 const NATIVANE: &str = include_str!("../../../spec/nativane.toml");
@@ -1256,4 +1256,282 @@ fn a_spelling_is_checked_like_a_name() {
         let message = error("name = \"gap\"", &to);
         assert!(message.contains("property \"gap\""), "{spelled}: {message}");
     }
+}
+
+#[test]
+fn a_name_that_the_binding_for_csharp_has_itself_is_refused() {
+    let src = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../bindings/csharp/src/Nativane"
+    );
+    let mut types = Vec::new();
+    for entry in std::fs::read_dir(src).unwrap() {
+        let path = entry.unwrap().path();
+        let file = path.file_name().unwrap().to_string_lossy().into_owned();
+        if !file.ends_with(".cs") || file.ends_with(".g.cs") {
+            continue;
+        }
+        let text = std::fs::read_to_string(path).unwrap();
+        // Those of the namespace, which are not indented.
+        types.extend(text.lines().filter_map(|line| {
+            let first = line.split_whitespace().next()?;
+            if line.starts_with(' ') || !["public", "internal"].contains(&first) {
+                return None;
+            }
+            let mut words = line.split_whitespace();
+            words.find(|word| ["class", "struct", "interface", "enum"].contains(word))?;
+            let name = words.next()?;
+            let name = name.split(|c: char| !c.is_alphanumeric()).next()?;
+            Some(name.to_owned())
+        }));
+    }
+    // A part of a kind, such as what `Table` has for records, is no name besides it.
+    let generated = std::fs::read_to_string(format!("{src}/Generated.g.cs")).unwrap();
+    types.retain(|name| !generated.contains(&format!(" partial class {name} : Node, ")));
+    for expected in [
+        "App", "Calls", "Node", "Signal", "State", "Length", "Records",
+    ] {
+        assert!(
+            types.iter().any(|name| name == expected),
+            "{expected} is not in {types:?}"
+        );
+    }
+    // Besides those types: what `Ui` and every object have, a kind that has a property
+    // or an event of its own name, and the interface of what a Table takes.
+    for kind in types.iter().map(String::as_str).chain([
+        "Quit",
+        "GetType",
+        "Padding",
+        "OnClick",
+        "ITableChild",
+    ]) {
+        let error = error("name = \"Button\"", &format!("name = \"{kind}\""));
+        assert!(
+            error.starts_with(&format!("kind \"{kind}\": the name must be one")),
+            "{error}"
+        );
+    }
+    for property in [
+        "equals",
+        "to_string",
+        "handle",
+        "ui",
+        "scroll_to",
+        "context_menu",
+        "on_click",
+    ] {
+        let error = error("name = \"gap\"", &format!("name = \"{property}\""));
+        assert!(
+            error.starts_with(&format!("property \"{property}\": the name must be one")),
+            "{error}"
+        );
+    }
+}
+
+#[test]
+fn a_name_is_spelled_as_csharp_does_it() {
+    let spec = SMALL
+        .replace("name = \"gap\"", "name = \"group_id\"")
+        .replace("\"gap\"", "\"group_id\"")
+        .replace("name = \"Button\"", "name = \"Switch\"")
+        .replace("name = \"start\"", "name = \"space_between\"");
+    let source = csharp::generate(&Spec::parse(&spec).unwrap());
+    for expected in [
+        "public Switch Switch([CallerFilePath]",
+        "public sealed unsafe partial class Switch : Node",
+        "public Switch GroupId(double value, ",
+        "public Switch GroupId(Signal<double> signal, ",
+        "public Switch Padding(Insets value, ",
+        "public Switch Padding(double value, ",
+        "public Switch OnClick(Action handler, ",
+        "public Switch OnClick(Func<Task> handler, ",
+        "SpaceBetween = 1,",
+    ] {
+        assert!(source.contains(expected), "{expected} is not in:\n{source}");
+    }
+}
+
+#[test]
+fn each_function_of_the_library_is_declared_in_csharp_once() {
+    let spec = Spec::parse(NATIVANE).unwrap();
+    let native = csharp::generate_native(&spec);
+    // One with a type that the binding has none for would be an `#error`.
+    assert!(!native.contains("#error"), "{native}");
+    let mut sections = nativane_bindgen::c_abi::sections(&spec);
+    sections.extend(nativane_bindgen::c_abi::gtk_sections());
+    sections.extend(nativane_bindgen::c_abi::win32_sections());
+    sections.extend(nativane_bindgen::c_abi::appkit_sections());
+    for constant in [
+        "internal const double Auto = -1e300;",
+        "internal const int Thread = -4;",
+        "internal const int Callback = -16;",
+    ] {
+        assert!(native.contains(constant), "{constant} is not in:\n{native}");
+    }
+    for function in sections.iter().flat_map(|section| &section.functions) {
+        let declared = format!(" {}(", function.name);
+        assert_eq!(native.matches(&declared).count(), 1, "{}", function.name);
+    }
+}
+
+/// The .NET types that the hand-written code names, which a type of the namespace hides,
+/// and what `Ui` has for the binding alone.
+#[test]
+fn a_name_that_hides_what_the_binding_for_csharp_uses_is_refused() {
+    for kind in [
+        "Given",
+        "Ended",
+        "Exception",
+        "Environment",
+        "Console",
+        "Volatile",
+        "Interlocked",
+        "Encoding",
+        "GC",
+        "GCHandle",
+        "Marshal",
+        "StackTrace",
+        "CultureInfo",
+    ] {
+        let error = error("name = \"Button\"", &format!("name = \"{kind}\""));
+        assert!(
+            error.starts_with(&format!("kind \"{kind}\": the name must be one")),
+            "{error}"
+        );
+    }
+}
+
+/// The members of the classes in a file of C#, each with the name of its class.
+fn csharp_members(text: &str) -> Vec<(String, String)> {
+    let word = |text: &str| {
+        let text = text.trim_end();
+        // Without the type parameters of a method.
+        let text = match text.ends_with('>') {
+            true => text.rsplit_once('<').map_or(text, |(name, _)| name),
+            false => text,
+        };
+        let name = text.rsplit(|c: char| !c.is_alphanumeric()).next();
+        name.unwrap_or_default().to_owned()
+    };
+    let access = |line: &str| {
+        ["public ", "internal ", "private "]
+            .iter()
+            .any(|of| line.starts_with(of))
+    };
+    let mut class = String::new();
+    let mut members = Vec::new();
+    for line in text.lines() {
+        if access(line) {
+            let mut words = line.split_whitespace();
+            class = match words.find(|w| ["class", "struct", "interface", "enum"].contains(w)) {
+                Some(_) => word(
+                    words
+                        .next()
+                        .unwrap_or_default()
+                        .split('(')
+                        .next()
+                        .unwrap_or(""),
+                ),
+                None => String::new(),
+            };
+        } else if let Some(line) = line.strip_prefix("    ").filter(|line| access(line)) {
+            let end = line.find(['(', '=', ';', '{']).unwrap_or(line.len());
+            members.push((class.clone(), word(&line[..end])));
+        }
+    }
+    members
+}
+
+/// So that whoever adds a member to `Ui` or to a handle cannot forget to refuse its name.
+#[test]
+fn a_member_of_a_class_of_the_binding_for_csharp_is_no_name_of_the_spec() {
+    let src = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../bindings/csharp/src/Nativane"
+    );
+    let spec = Spec::parse(NATIVANE).unwrap();
+    // The methods that come from the spec itself.
+    let pascal = |name: &str| -> String {
+        let words = name.split('_').map(|word| {
+            let (first, rest) = word.split_at(1);
+            first.to_uppercase() + rest
+        });
+        words.collect()
+    };
+    let of_spec: Vec<String> = spec
+        .properties
+        .iter()
+        .map(|property| pascal(&property.name))
+        .chain(
+            spec.events
+                .iter()
+                .map(|event| format!("On{}", pascal(&event.name))),
+        )
+        .chain(spec.kinds.iter().map(|kind| kind.name.clone()))
+        .collect();
+    let mut of_ui = Vec::new();
+    let mut of_handles = Vec::new();
+    for entry in std::fs::read_dir(src).unwrap() {
+        let path = entry.unwrap().path();
+        if path.extension().is_none_or(|extension| extension != "cs") {
+            continue;
+        }
+        for (class, member) in csharp_members(&std::fs::read_to_string(path).unwrap()) {
+            // A constructor has the name of its class, and a private field none of the spec.
+            if class == member || !member.starts_with(|c: char| c.is_ascii_uppercase()) {
+                continue;
+            }
+            if class == "Ui" {
+                of_ui.push(member);
+            } else if class == "Node" || spec.kinds.iter().any(|kind| kind.name == class) {
+                of_handles.push(member);
+            }
+        }
+    }
+    for (members, expected) in [
+        (&of_ui, ["State", "Quit", "ReleaseLater"]),
+        (&of_handles, ["Handle", "Child", "ScrollTo"]),
+    ] {
+        for expected in expected {
+            assert!(
+                members.iter().any(|name| name == expected),
+                "{expected} is not in {members:?}"
+            );
+        }
+    }
+    // `State` is no kind of the spec, but what `Ui` has by hand may be a method of one.
+    for kind in of_ui
+        .iter()
+        .filter(|name| !spec.kinds.iter().any(|k| k.name == **name))
+    {
+        let error = error("name = \"Button\"", &format!("name = \"{kind}\""));
+        assert!(
+            error.starts_with(&format!("kind \"{kind}\": the name must be one")),
+            "{error}"
+        );
+    }
+    for member in of_handles.iter().filter(|name| !of_spec.contains(name)) {
+        let property = member
+            .char_indices()
+            .fold(String::new(), |mut out, (at, c)| {
+                if c.is_ascii_uppercase() && at > 0 {
+                    out.push('_');
+                }
+                out.push(c.to_ascii_lowercase());
+                out
+            });
+        let error = error("name = \"gap\"", &format!("name = \"{property}\""));
+        assert!(
+            error.starts_with(&format!("property \"{property}\": the name must be one")),
+            "{error}"
+        );
+    }
+}
+
+/// `Options` takes what `Children` does: any sequence.
+#[test]
+fn a_list_of_texts_is_any_sequence_in_csharp() {
+    let source = csharp::generate(&Spec::parse(NATIVANE).unwrap());
+    let expected = "public Select Options(IEnumerable<string> value, ";
+    assert!(source.contains(expected), "{expected} is not in the source");
 }

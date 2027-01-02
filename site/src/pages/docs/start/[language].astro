@@ -20,6 +20,13 @@ const parts = [
 <Page title={`Write a native desktop app in ${language.name}`}
   description={`Install Nativane for ${language.name} on Linux, Windows or macOS, and start a first application with native controls: the commands, and a whole program.`}>
   <h1>Start with {language.name}</h1>
+  {
+    language.experimental && (
+      <p>
+        <strong>The binding for {language.name} is experimental.</strong> Its names may still change.
+      </p>
+    )
+  }
   <Contents entries={parts.map((p) => ({ url: `#${p.id}`, text: p.title }))} />
   {
     parts.map((part) => (

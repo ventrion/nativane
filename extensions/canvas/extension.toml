@@ -6,6 +6,7 @@ doc = "A drawing by the application, with parts that the user can choose, for ch
 version = { major = 0, minor = 1 }
 go = "github.com/ventrion/nativane/extensions/canvas/go"
 npm = "@nativane/canvas"
+csharp = "Nativane.Drawing"
 
 [[property]]
 name = "chosen"

@@ -24,7 +24,7 @@ pub(super) struct Spelling {
     pub text_len: fn(&str) -> String,
     pub points_len: fn(&str) -> String,
     /// A number of a point, a rect or a colour.
-    pub item: fn(&str, usize) -> String,
+    pub item: fn(&str, &ShapeType, usize) -> String,
 }
 
 /// The steps for a shape. `name` is how the language spells the name of a field.
@@ -34,7 +34,7 @@ pub(super) fn steps(shape: &Shape, name: fn(&str) -> String, spelling: &Spelling
     let mut texts = Vec::new();
     for ShapeField { name: own, ty, .. } in &shape.fields {
         let own = name(own);
-        let items = |count| (0..count).map(|at| (spelling.item)(&own, at)).collect();
+        let items = |count| (0..count).map(|at| (spelling.item)(&own, ty, at)).collect();
         let more: Vec<String> = match ty {
             ShapeType::Value(Type::Bool) => vec![(spelling.flag)(&own)],
             ShapeType::Value(Type::Enum(_)) => vec![(spelling.code)(&own)],

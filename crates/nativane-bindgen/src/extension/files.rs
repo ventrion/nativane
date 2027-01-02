@@ -2,7 +2,7 @@
 
 use std::io;
 
-use super::{Extension, c_header, cpp, go, python, rust, skill, typescript};
+use super::{Extension, c_header, cpp, csharp, go, python, rust, skill, typescript};
 use crate::Type;
 
 /// Why there are no files for a description that is valid.
@@ -53,6 +53,12 @@ impl Extension {
             let generated = typescript::generate(self, npm);
             files.push(("typescript/src/generated.ts".to_owned(), generated));
             files.push(("typescript/src/ffi.ts".to_owned(), typescript::ffi(self)));
+        }
+        if let Some(namespace) = &self.csharp {
+            files.push((
+                "csharp/Generated.g.cs".to_owned(),
+                csharp::generate(self, namespace),
+            ));
         }
         Ok(files)
     }

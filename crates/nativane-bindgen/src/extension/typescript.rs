@@ -212,7 +212,7 @@ fn add_shape(out: &mut String, shape: &Shape) {
         code: str::to_owned,
         text_len: |of| format!("this._length({of})"),
         points_len: |of| format!("{of}.length"),
-        item: |of, at| match at {
+        item: |of, _, at| match at {
             0 => format!("...{of}"),
             _ => String::new(),
         },

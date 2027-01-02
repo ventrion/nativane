@@ -14,6 +14,12 @@
 | Python | the package `nativane-browser` | `from nativane_browser import browser` |
 | Go | the module `github.com/ventrion/nativane/extensions/browser/go` | `import browser "github.com/ventrion/nativane/extensions/browser/go"` |
 | TypeScript | the package `@nativane/browser` | `import { browser } from "@nativane/browser"` |
+| C#, experimental | `Nativane.Browser`, for now from a checkout, see below | `using Nativane.Browsing;`, `new Browser(ui)` |
+
+**C# from a checkout:** the package is not on NuGet yet. Set up the project as the [reference](https://nativane.dev/docs/reference/csharp/#install-it) says, and build the library of the browser view in the checkout: `cargo build -p nativane-browser --lib --no-default-features --features "c-abi widget"`. On Linux that needs the development files of WebKitGTK too, such as `libwebkitgtk-6.0-dev`. Then add to the project, beside the lines for Nativane:
+
+- a `ProjectReference` to `../nativane/extensions/browser/csharp/Nativane.Browser.csproj`,
+- a line `None` like that for `*nativane_ffi`, which copies `../nativane/target/debug/*nativane_browser.so` beside the program. The file ends with `.dylib` on macOS.
 
 ## What it needs
 
@@ -47,6 +53,7 @@ In Python the program is the interpreter, such as that of a virtual environment 
 
 - A program in Rust, C++ or Go does not start. The loader of the system names the file: `error while loading shared libraries: libwebkitgtk-6.0.so.4: cannot open shared object file: No such file or directory`.
 - In Python and TypeScript the application runs, and making a view is an error that ends with what to install: `the library nativane_browser cannot be loaded: libwebkitgtk-6.0.so.4: cannot open shared object file: No such file or directory. The variable NATIVANE_BROWSER_LIBRARY can name the file. The browser view needs WebKitGTK 6.0: install libwebkitgtk-6.0-4 on Debian and Ubuntu, or webkitgtk6.0 on Fedora`.
+- In C# making a view is the same error, without the variable. `Run` throws it if the view is made in the build function, and `OnError` is told of a later one.
 
 ## A small browser
 
@@ -474,6 +481,93 @@ await run("dev.nativane.Browser", (ui) => {
 });
 ```
 
+In C#:
+
+```csharp
+// A small browser: an address, a page, and what the user does there. "Notes" shows HTML of the
+// application instead, which sends what is typed in it.
+using System.Linq;
+using Nativane;
+using Nativane.Browsing;
+
+const string notes = """
+    <!DOCTYPE html><title>Notes</title>
+    <p><label>Note <input id=note autofocus></label> <output id=length></output>
+    <p><a href='https://example.org'>A link</a> leads out of here.
+    <script>
+        note.oninput = () => nativane.send(note.value);
+        nativane.onmessage = (text) => {
+            length.value = text;
+            document.title = 'Notes: ' + text;
+        };
+        note.oninput();
+    </script>
+    """;
+
+new App("dev.nativane.Browser").Run(ui =>
+{
+    // Without an address on the command line it begins with the notes.
+    var first = args.FirstOrDefault() ?? "";
+    var address = ui.State(first);
+    var typed = ui.State(first);
+    var title = ui.State("");
+    var problem = ui.State("");
+
+    var page = new Browser(ui).Id("page").AccessibleLabel("Page").Address(address).Grow(1);
+    if (first == "")
+    {
+        page.Html(notes);
+    }
+    page.OnAddress(now =>
+        {
+            address.Value = now;
+            typed.Value = now;
+            problem.Value = "";
+        })
+        .OnTitle(title.Set)
+        .OnError(problem.Set)
+        // It opens no window; here the page takes the place of the one before.
+        .OnNewWindow(address.Set)
+        .OnMessage(note => page.Send($"{note.EnumerateRunes().Count()} characters"));
+
+    var go = ui.TextInput()
+        .Id("address")
+        .AccessibleLabel("Address")
+        .Value(typed)
+        .OnChange(typed.Set)
+        .OnSubmit(() =>
+        {
+            problem.Value = "";
+            if (typed.Value == address.Value)
+            {
+                page.Reload();
+            }
+            else
+            {
+                address.Value = typed.Value;
+            }
+        })
+        .Grow(1);
+    var bar = ui.Row().Gap(8).Children(
+        ui.Button().Id("back").Text("Back").OnClick(() => page.Back()),
+        ui.Button().Id("forward").Text("Forward").OnClick(() => page.Forward()),
+        ui.Button().Id("reload").Text("Reload").OnClick(() => page.Reload()),
+        go,
+        ui.Button().Id("notes").Text("Notes").OnClick(() =>
+        {
+            typed.Value = "";
+            address.Value = "";
+            page.Html(notes);
+        }));
+
+    ui.Window().Id("main").Title(title).Width(720).Height(520).Child(
+        ui.Column().Padding(12).Gap(8).Children(
+            bar,
+            page,
+            ui.Label().Id("problem").Text(problem)));
+});
+```
+
 ## What it does
 
 - **`address` and `html`:** the one that is given last is shown. An address begins with `http://` or `https://`. While HTML is shown, `address` is empty. An empty value takes nothing of the other away.
@@ -571,4 +665,4 @@ A menu that is open there, of the page or of a `<select>`, may stay until the us
 The browser view does not run on Windows or in a browser yet.
 
 - **In Rust** an application with it builds there and runs, but the place of the node stays empty: no page is shown, no event comes and no error says why.
-- **C++, Python and Go** have no package for Windows. **That for TypeScript** can be installed there, but has no library for it: making a view is an error that says so.
+- **C++, Python, Go and C#** have no package for Windows. **That for TypeScript** can be installed there, but has no library for it: making a view is an error that says so.

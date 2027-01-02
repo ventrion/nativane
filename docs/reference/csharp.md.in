@@ -1,0 +1,239 @@
+# Nativane in C#
+
+The API of Nativane for applications in C#, on Linux with GTK4, and on Windows and macOS with their own controls. [SKILL.md](../SKILL.md) has what holds for every language: the layout rules, and how to look at and operate a running application. `nativane skill install` puts this skill into your project; `cargo install --locked nativane-cli` installs the command.
+
+**The binding for C# is experimental.** Its names may still change, and its package is not on NuGet yet: for now you build it from a checkout.
+
+Contents: [Install it](#install-it), [A whole application](#a-whole-application), [How it works](#how-it-works), [States and signals](#states-and-signals), [Rows that come and go](#rows-that-come-and-go), [Many records](#many-records), [Menus and shortcuts](#menus-and-shortcuts), [The clipboard](#the-clipboard), [async and other threads](#async-and-other-threads), [Errors](#errors), [Quitting](#quitting), [Widgets of the platform](#widgets-of-the-platform), [In an application that you have](#in-an-application-that-you-have), [F#](#f), [Node kinds](#node-kinds), [Shared properties](#shared-properties), [Other methods](#other-methods), [Enums](#enums).
+
+## Install it
+
+It needs the SDK of .NET 10 or later, and no other package:
+
+- On Linux, on x64 or ARM64, GTK 4.14 or later and glibc 2.39 or later, as in Ubuntu 24.04, Debian 13 and Fedora 40. Systems with musl, such as Alpine, do not work.
+- On Windows, on x64, the runtime of Visual C++ (`vcruntime140.dll`), which most computers have and the "Visual C++ Redistributable" brings. Windows on ARM64 runs a program that was built with `-r win-x64`.
+- macOS 14 or later, on both processors.
+
+Use a checkout of the repository, here in `../nativane`, and build the library with Rust 1.92 or later. That needs on Linux the development files of GTK (`libgtk-4-dev` on Debian), on Windows the build tools of Visual Studio, and on macOS the command line tools of Xcode (`xcode-select --install`). The project of the application, `Notes.csproj`:
+
+{{file docs/reference/apps/Notes.csproj}}
+
+Build both, on Linux and macOS:
+
+{{snippet scripts/reference-setup.sh csharp-build}}
+
+And on Windows, in PowerShell:
+
+{{snippet scripts/windows/reference-setup.ps1 csharp-build}}
+
+Start the application, here with the inspection switched on, which the library has by default:
+
+{{snippet scripts/reference-setup.sh csharp-run}}
+
+{{snippet scripts/windows/reference-setup.ps1 csharp-run}}
+
+After the first release this installs it, with the library for all platforms: `dotnet add package Nativane --prerelease`. The two kinds of reference in the project go then, and Rust is not needed. Until then NuGet has an empty package, which only keeps the name.
+
+- On Windows, `<OutputType>WinExe</OutputType>` leaves out the console that opens beside the application, where printed errors are seen.
+- `PublishTrimmed` and `PublishAot` work. One file without AOT needs `IncludeNativeLibrariesForSelfExtract` as well, or the library stays beside it.
+- On macOS `Run` works on the first thread of the process only. Command and Q asks every window to close, as the user does with its button. `NATIVANE_BACKGROUND=1` keeps its windows behind those of others and gives the application a clipboard of its own, so that it neither reads nor changes that of the user, for tests.
+
+## A whole application
+
+A list of tasks: Enter or the button adds one, a check box ticks it off, a button removes it, a label counts the open ones, and a filter hides those that are done.
+
+{{file bindings/csharp/examples/tasks/Program.cs}}
+
+## How it works
+
+- `new App(id)` takes an id with at least two parts, such as `org.example.Notes`. `Run` calls the function that builds the interface with a `Ui`, shows it, and returns when the last window has closed.
+- `ui` makes everything: a method for each kind of node, `State`, `Records` for a table, `Post` and `Quit`.
+- A node is a handle with a method for each property and event. Each returns the node, so calls can be chained, and the same call changes the node later: `label.Text("Done")`.
+- A window takes one child, usually a column. A node is shown only once it is in a window.
+- A number is a length in logical pixels, and equal insets on all sides. `new Insets(Top: 4, Left: 2)` sets some sides and leaves the others 0, and `Length.Auto` is no fixed size.
+- A handler is a function, and may be `async`. It replaces the handler set before. A method fits as it is: `OnChange(name.Set)`.
+- **In a `for` loop, a lambda sees the last value of the variable.** Copy it into one that is declared in the loop. `foreach` has one for each turn.
+- Beside Windows Forms or WPF, where `Button` and `Window` are other classes, `Nativane.Button` says which. So does `Nativane.App` in a file for WPF.
+
+## States and signals
+
+`ui.State(value)` makes a `State<T>`, whose `Value` is read and written: `count.Value++`. `Map` and `Combine` derive a `Signal<T>`, whose `Value` is read only. A derived signal is computed again only when one of its inputs changes. So it is an error if its function reads another state, signal or records: name each with `Combine`, as in `a.Combine(b, f).Combine(c, g)`. A function that computes cannot be `async`, which the compiler refuses. A `State<T>` is a `Signal<T>` too. A signal within a text shows as `<State 1>`: write `{count.Value}`. A property that is given a state or a signal follows it; a property that is given a value stops following.
+
+The type of a state is that of its first value. A Slider takes a `double`, so its state is `ui.State(30.0)`.
+
+State goes one way. A control that the user changes, such as a text input, check box, select or slider, and that follows a state needs `OnChange` to set it, or what the user enters is undone. The values of a node cannot be read back from it: what the program needs later is in a state.
+
+{{snippet bindings/csharp/tests/Nativane.Tests/ReferenceTests.cs states}}
+
+Two values are the same if `Equals` says so, and setting the same one does nothing. An object that was changed in place and is set again counts as changed.
+
+## Rows that come and go
+
+A few entries are a column that gets a row for each, made in a handler and removed with `Destroy`; for many there are [records](#many-records). Keep the data of all rows in one state, with an id for each, as the application above; what removes a row changes the state and destroys the row.
+
+{{snippet bindings/csharp/tests/Nativane.Tests/ReferenceTests.cs children}}
+
+## Many records
+
+A [Table](#table) shows texts of 100,000 items as easily as of ten: it asks only for those in view. The items are `Records<T>`, made by `ui.Records(items, key)`; `key` returns a string that belongs to one item alone, such as a path. Everything about one of them uses this key, never a position. A change looks only at the item that it is about, so do not keep such a list in a state.
+
+The function of `Records(files, ...)` returns the texts of one record, in a list with one for each column. It only computes: it changes nothing. If it uses something else, such as a unit that the user chooses, call `Records` again when that changes; selection and position stay.
+
+{{snippet bindings/csharp/tests/Nativane.Tests/ReferenceTests.cs records}}
+
+| Method | What it does |
+|---|---|
+| `Get(key)` | The record, or the default of its type, such as `null`. `TryGet(key, out var record)` says whether there is one. |
+| `Put(record)` | Replaces the one with the same key, or adds it at the end. |
+| `Insert(index, record)` | Adds it at this place. |
+| `Update(key, function)` | Replaces one by what the function makes of it, and returns whether there was one. The key stays the same. |
+| `Remove(key)` | Takes it out, and returns whether there was one. |
+| `SortBy(function)`, `SortByDescending(function)`, `Sort(comparison)` | Sorts them, by what the function returns for each or by a comparison of two. Records that come later are not sorted in. |
+| `KeepSorted(column, function)` | A click on the header of the column sorts them by what the function returns for each, or by a comparison of two, and they stay sorted, see below. |
+| `Set(records)` | Replaces all. |
+| `ToArray()` | A copy of all of them, in their order, as to save them. Records are an `IReadOnlyList<T>`, so `foreach` and LINQ work too. |
+| `Map(function)` | A signal of all of them, in a list that is read only, for example for their number. |
+| `Selected(keys)` | A signal of the records with the keys of another signal, a list in their order. What is gone is not in it. |
+
+A record is the object itself, not a copy: one that is changed in place has to go through `Put` or `Update`, or no Table learns of it. A `record` of C# and `with` avoid that.
+
+Two records with the same key, or an empty key, are an error, which changes nothing, and so is an `Update` of a record that was replaced while its function ran. `Get`, `Update` and `Remove` of a key that is gone do nothing. If the function for the texts throws, or returns another number of them, the rows stay empty and `OnError` learns of it. `Insert` and `Remove` move every record after theirs, so take many out with one `Set` of those that stay.
+
+**Kept sorted.** Call `KeepSorted` once for each column. The first one named sorts at the start; a click on another sorts by that, a second click on the same one reverses, and the arrow shows it. Equal records keep their order, also reversed, the selection stays with its records, and the column's own click handler runs after the sort. A new, changed or replaced record goes to its place, so sorting and `Insert` are errors from then on. Do not sort by hand.
+
+A [List](#list) shows the same records as rows of nodes:
+
+{{snippet bindings/csharp/tests/Nativane.Tests/ReferenceTests.cs list-records}}
+
+## Menus and shortcuts
+
+The menu bar and its items are described under [Menu](#menu) and [MenuItem](#menuitem).
+
+`ContextMenu` gives any node that is in a container a Menu of its own, which opens with the right button; the [Table](#table) has an example. It is no child of the node, goes with it, and needs no `text`. Its items are those of the bar, but a shortcut there is only shown.
+
+A shortcut is a text such as `"Ctrl+Shift+S"`: `Ctrl` (Command on macOS), `Alt` and `Shift`, then a letter, a digit, `Plus`, `Minus`, `F1` to `F12`, `Delete`, `Enter`, an arrow (`Up`, `Down`, `Left`, `Right`), `Home`, `End`, `PageUp` or `PageDown`. A letter, a digit, `Plus` and `Minus` need `Ctrl`. Those of text fields, such as `Ctrl+C`, and `Ctrl+Q` belong to the roles and are an error here. The control with the focus comes first, so `Delete` deletes a character while the user types in a TextInput. On the web there are no menus and no shortcuts, and the same program runs without them.
+
+## The clipboard
+
+`ui.CopyText("…")` puts a text on the clipboard, for a button "Copy link", and `ui.PasteText(function)` reads the one that is there. Text fields copy and paste by themselves. The function runs once and never inside the call: many platforms answer later, and some ask the user before a program may read. It gets an empty text if there is none or the platform refuses. `OnError` is told why, if the platform says it. Each line break is `\n`. On Linux a text that was copied is gone when the application ends, unless the desktop has a clipboard manager, as the large ones do.
+
+{{snippet bindings/csharp/tests/Nativane.Tests/ReferenceTests.cs clipboard}}
+
+## async and other threads
+
+A handler may be `async`. What follows an `await` is back on the thread of the application, unless the program says `ConfigureAwait(false)`. So waiting for a file or a server needs no thread, and work for the processor goes into `Task.Run`:
+
+{{snippet bindings/csharp/tests/Nativane.Tests/ReferenceTests.cs async}}
+
+- **Do not call `Wait()` or `Result` of a task in a handler.** It waits for the thread that it blocks, for ever. Write `await`.
+- **A handler that returns a `ValueTask` needs `AsTask()`:** `() => SaveAsync().AsTask()`. Without it nobody learns of its exceptions.
+- **`OnClosed` saves without `await`.** When the application ends, the process ends too, and waits for no task.
+- **No `await` in `Main` before `Run`.** It moves the program to another thread, where macOS has no applications. Load in a handler, or wait with `GetAwaiter().GetResult()`.
+- The user may have closed the window while a handler waits. What follows then runs on a thread of the pool, if the process goes on, and calls of Nativane do nothing there.
+
+On a thread of your own only `ui.Post` and `ui.Quit` may be called; another call there is an error. `Post` runs a function on the thread of the application, in its next turn, and returns `false` once the application has ended. However much is posted, the window goes on to react, but the functions run later and later. So report at most as often as the screen changes, about 60 times in a second, and the last state instead of every step.
+
+{{snippet bindings/csharp/tests/Nativane.Tests/ReferenceTests.cs threads}}
+
+## Errors
+
+A wrong call of a method of nodes and states throws nothing. `Run` throws all wrong calls of the build function together, as an `InterfaceException` with them in `InnerExceptions`, and shows nothing. Later ones, and exceptions of handlers, go to the handler of `OnError`, or to stderr, and the application goes on. An error is a `NativaneException` with `Method`, `Reason`, `File` and `Line`; it reads `Column.Gap: property "gap" takes numbers >= 0, not -1 (Program.cs:14)`. What does throw: `Value` of a signal that has none, and `Update` and sorting when their function throws. `Map` and `Combine` throw what their function throws the first time, inside the call; later the signal keeps its value, and `OnError` learns of it.
+
+{{snippet bindings/csharp/tests/Nativane.Tests/ReferenceTests.cs errors}}
+
+## Quitting
+
+The application ends when its last window closes. `ui.Quit()` closes all windows without asking `OnCloseRequested`. It does not wait for posted functions, which then do not run; `ui.Post(ui.Quit)` ends after them:
+
+{{snippet bindings/csharp/tests/Nativane.Tests/ReferenceTests.cs quit}}
+
+`window.Close()` closes one window, without asking. To ask before the user closes a window, give it `OnCloseRequested`, as in the example of [Window](#window). A MenuItem with the role `MenuRole.Quit` asks each window in the same way.
+
+Ctrl-C calls `Quit`, and the exit code is 130. A program that sets `Cancel` in `Console.CancelKeyPress` decides itself. A `PosixSignalRegistration` is called too, but does not keep the application from ending.
+
+## Widgets of the platform
+
+For a chart, a rating or a diagram with parts that the user chooses, take [the canvas](https://nativane.dev/docs/canvas/), the package `Nativane.Canvas`. What else no kind of node offers, such as a video, is a widget of the platform in a `NativeHost`. Before you write a control that draws itself, read [A control of your own](own-control-csharp.md): it has the code for each platform, with keys, focus, a name for screen readers, dark colours and animation. [Show 3D](https://github.com/ventrion/nativane/blob/main/docs/guides/3d.md) has the graphics card draw, with OpenGL, Direct3D or Metal.
+
+`host.Content(widget)` takes the address of a widget, a `nint`, which every library for GTK, Windows or macOS can give. A wrong address ends the program. `Follow` has the widget follow a state, and `Parts` tells an agent what is in it.
+
+**Make a file for each platform.** `Content` is in each of the namespaces `Nativane.Gtk`, `Nativane.Win32` and `Nativane.AppKit`, and with two of them in one file the compiler cannot choose. Where one file has to have all, name the class: `GtkExtensions.Content(host, widget)`.
+
+**`LibraryImport` needs `<AllowUnsafeBlocks>true</AllowUnsafeBlocks>` in the project,** and `using System.Runtime.InteropServices;` in the file. Most of the code for a platform has it, here and in the next section.
+
+On Linux it is one of GTK:
+
+{{snippet bindings/csharp/tests/Nativane.Tests/HostedGtk.cs gtk}}
+
+On Windows it is a window, given by its `HWND`. `ui.Control` makes one of the controls that Windows has:
+
+{{snippet bindings/csharp/tests/Nativane.Tests/HostedWin32.cs win32}}
+
+An `HWND` of any other origin is a child window of the thread of the application whose parent is `HWND_MESSAGE`. It belongs to the application, which destroys it once the host has let it go. It needs the style `WS_VISIBLE`, as the host does not show it. What a control tells its parent, such as `WM_NOTIFY`, comes back to the control with `OCM__BASE` added to the number of the message, where a procedure set with `SetWindowSubclass` gets it.
+
+- **A control of Windows Forms** is the window `control.Handle`. Windows Forms puts it into a hidden window of its own, so call `SetParent(control.Handle, HWND_MESSAGE)` before `Content`; `HWND_MESSAGE` is -3.
+- **An element of WPF** goes into an `HwndSource` whose `ParentWindow` is -3, with the styles `WS_CHILD | WS_VISIBLE | WS_TABSTOP`. Give it a hook that answers `WM_GETDLGCODE` with `DLGC_WANTCHARS | DLGC_WANTARROWS`, or text and arrows do not get to it.
+
+The [program for WPF](https://github.com/ventrion/nativane/tree/main/bindings/csharp/tests/Wpf) in the tests does this.
+
+On macOS it is a view of AppKit. With the libraries of .NET for macOS it is the `Handle` of an `NSView`; without them the runtime of Objective-C makes one:
+
+{{snippet bindings/csharp/tests/Nativane.Tests/HostedAppKit.cs appkit}}
+
+Any `NSView` that is in no other view will do, and the host keeps it. Its natural size is what AppKit knows of it, and otherwise the size that it has when it comes, so a view that only draws is made with a frame, or the node gets a width and a height.
+
+A widget that several applications need is best [an extension](https://github.com/ventrion/nativane/blob/main/docs/extensions.md), a package with a class like those of Nativane.
+
+## In an application that you have
+
+A program with windows and a loop of its own takes one page or panel from Nativane: `Start` in place of `Run` builds the interface and returns, and `Widget()` of the platform's namespace gives what shows a Window, to put where any widget of the platform goes. This page is used below:
+
+{{snippet bindings/csharp/examples/embedded/Page.cs page}}
+
+`Start` returns a `Running`, with `Quit`, which ends the page, and `IsRunning`. The page also ends with the window around it, and `OnClosed` runs in both cases. A program that ends its loop itself calls `Quit` before. Errors of the interface are thrown by `Start`, as by `Run`. The widget has the background and the fonts of its place; Tab goes in and out. Dialogs open over the window around it. Menus of the Window are not shown, but context menus are.
+
+What follows an `await` in a handler goes on where the program has it go, as in Windows Forms and WPF. If the program has set no `SynchronizationContext`, it is the thread of the application, and after the page has ended a thread of the pool: touch no widget of the program there, or set a context for its loop before `Start`. Ctrl-C is left to the program.
+
+On Linux it is a `GtkWidget`:
+
+{{snippet bindings/csharp/examples/embedded/GtkProgram.cs embedded}}
+
+On Windows it is a child window. The control [FormsPage.cs](https://github.com/ventrion/nativane/blob/main/bindings/csharp/examples/embedded/FormsPage.cs) for Windows Forms shows it: it gives it a place with `SetParent` and `MoveWindow`, and asks `Sizes.Of` what the content needs, as Windows asks no window for its size. Then it is used like any other control:
+
+{{snippet bindings/csharp/examples/embedded/FormsProgram.cs embedded-win32}}
+
+In WPF an `HwndHost` shows it, as in the [program for WPF](https://github.com/ventrion/nativane/tree/main/bindings/csharp/tests/Wpf) in the tests. Call `Dispose` of the `HwndHost` in `Closed` of the window, or the page does not end with it. Start the program with the awareness of the scale that the window around has.
+
+Windows Forms and WPF know nothing of the fields in the page. So both controls lead Tab through them, and give the focus back to the last one after another window was in front.
+
+On macOS it is an `NSView`, for constraints or a frame:
+
+{{snippet bindings/csharp/examples/embedded/AppKitProgram.cs embedded-appkit}}
+
+With constraints the page is as high as its width needs, and the window gets no smaller than the page needs. A view in a tab of an `NSTabView` that was never selected has no superview yet, so the page does not end with the window around it. An object of .NET for the view may keep the page open.
+
+## F#
+
+The same package works in F#. A function that returns a node where nothing is expected needs `|> ignore`:
+
+{{file bindings/csharp/examples/fsharp/Program.fs}}
+
+One more program in F# is in our tests. We promise no more than that.
+
+## Node kinds
+
+The kinds are {{kind_names}}. Each method for a property or an event returns the node. A handler is shown as an `Action`; each method takes an `async` function too. Where a property takes a `Length` or `Insets`, it also takes a number.
+
+{{kinds bindings/csharp/tests/Nativane.Tests/ReferenceTests.cs bindings/csharp/tests/Nativane.Tests/HostedTests.cs}}
+
+## Shared properties
+
+{{groups}}
+
+## Other methods
+
+{{methods}}
+
+## Enums
+
+{{enums}}

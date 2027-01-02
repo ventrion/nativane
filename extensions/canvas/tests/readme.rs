@@ -1,4 +1,4 @@
-//! The pages of the canvas on crates.io, PyPI and npm show the programs that are tested.
+//! The pages of the canvas on crates.io, PyPI, npm and NuGet show the programs that are tested.
 
 #[test]
 fn the_readmes_have_the_chart_of_the_examples() {
@@ -14,6 +14,10 @@ fn the_readmes_have_the_chart_of_the_examples() {
         (
             include_str!("../typescript/README.md"),
             include_str!("../typescript/examples/chart.ts"),
+        ),
+        (
+            include_str!("../csharp/README.md"),
+            include_str!("../csharp/examples/chart/Program.cs"),
         ),
     ];
     for (readme, program) in shown {

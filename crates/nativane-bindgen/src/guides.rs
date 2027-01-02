@@ -1,7 +1,7 @@
 //! The guides in `docs/guides`: Markdown written by hand, into which the
 //! generator copies code from programs that the checks build and test.
 //!
-//! Each guide `<name>.md` has its program in the five languages of the
+//! Each guide `<name>.md` has its program in the languages of the
 //! bindings, `<name>/guide_<name>.<extension>`. Between a line `<!-- code -->`
 //! or `<!-- code: NAME -->` and the line `<!-- end code -->` the generator puts
 //! that code in each language, one block after the other under the name of the
@@ -52,12 +52,13 @@ pub const GUIDES: &str = "docs/guides";
 
 /// The languages in the order in which a guide shows them: the name, the
 /// extension of the program, and the language of its blocks.
-const LANGUAGES: [(&str, &str, &str); 5] = [
+const LANGUAGES: [(&str, &str, &str); 6] = [
     ("Rust", "rs", "rust"),
     ("C++", "cpp", "cpp"),
     ("Python", "py", "python"),
     ("Go", "go", "go"),
     ("TypeScript", "ts", "ts"),
+    ("C#", "cs", "csharp"),
 ];
 
 /// A platform: its name, that in the names of files, and its languages, each with
@@ -548,11 +549,13 @@ mod tests {
             "**Python**",
             "**Go**",
             "**TypeScript**",
+            "**C#**",
         ];
         let found: Vec<_> = order.map(|name| filled.find(name)).into();
         assert!(found.is_sorted() && found[0].is_some(), "{filled}");
         assert!(filled.contains("```go\nx in docs/guides/form/guide_form.go\n```"));
         assert!(filled.contains("```ts\nx in docs/guides/form/guide_form.ts\n```"));
+        assert!(filled.contains("```csharp\nx in docs/guides/form/guide_form.cs\n```"));
         assert!(filled.contains("```python\nx in docs/guides/form/guide_form.py\nrest\n```"));
         assert_eq!(fill(PATH, &filled, &program).unwrap(), filled);
     }
@@ -610,7 +613,7 @@ mod tests {
 
         // Files from elsewhere are one for each language that is left.
         let of = "<!-- without: TypeScript -->\n\
-                  <!-- code: a of one.rs two.cpp three.py four.go -->\n<!-- end code -->\n";
+                  <!-- code: a of one.rs two.cpp three.py four.go six.cs -->\n<!-- end code -->\n";
         let filled = fill(PATH, of, &program).unwrap();
         assert!(filled.contains("```go\nx in four.go\n```"), "{filled}");
 
@@ -642,7 +645,7 @@ mod tests {
 
     #[test]
     fn a_mark_takes_files_from_elsewhere_instead_of_a_program() {
-        let guide = "<!-- code: a of one.rs two.cpp three.py four.go five.ts -->\nold\n\
+        let guide = "<!-- code: a of one.rs two.cpp three.py four.go five.ts six.cs -->\nold\n\
                      <!-- end code -->\n";
         let only = |path: &str| match path.contains("guide_") {
             true => Err(io::ErrorKind::NotFound.into()),
@@ -654,10 +657,12 @@ mod tests {
         assert_eq!(fill(PATH, &filled, &only).unwrap(), filled);
         assert_eq!(
             sources(guide).collect::<Vec<_>>(),
-            ["one.rs", "two.cpp", "three.py", "four.go", "five.ts"]
+            [
+                "one.rs", "two.cpp", "three.py", "four.go", "five.ts", "six.cs"
+            ]
         );
 
-        let short = guide.replace(" five.ts", "");
+        let short = guide.replace(" six.cs", "");
         let message = fill(PATH, &short, &only).unwrap_err().to_string();
         assert!(message.contains("one file for each language"), "{message}");
     }

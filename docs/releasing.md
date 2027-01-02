@@ -7,6 +7,7 @@ All packages have one version, and are published together by [release.yml](../.g
 | The crates `nativane`, `nativane-core`, `-headless`, `-inspect`, `-gtk`, `-web`, `-win32`, `-appkit` and `-cli`, and of the extensions `nativane-canvas` and `nativane-browser` | crates.io | trusted publishing, which these crates demand; for the first version of a new one the secret `CARGO_NEW_CRATES_TOKEN` of the environment `release` |
 | The wheels, with the library in them | PyPI, `nativane`, `nativane-canvas` and `nativane-browser` | trusted publishing: repository `ventrion/nativane`, workflow `release.yml`, environment `release` |
 | The package for TypeScript, one with the library for each platform, and those of the extensions, each with the libraries of all platforms | npm, `nativane` and `@nativane/linux-x64`, `-linux-arm64`, `-darwin-universal`, `-win32-x64`, `@nativane/canvas` and `@nativane/browser` | trusted publishing: repository `ventrion/nativane`, workflow `release.yml`, environment `release` |
+| The packages for C#, with the library for all platforms in each | nuget.org, `Nativane`, `Nativane.Canvas` and `Nativane.Browser` | trusted publishing: a policy of the organization `Nativane` with the same repository, workflow and environment, and the secret `NUGET_USER`. **Off** until the variable `PUBLISH_NUGET` is `true` |
 | The library with its headers, for C, C++ and Go | the release on GitHub | the token of the workflow |
 | The Go modules | the tags `bindings/go/v0.2.0`, `extensions/canvas/go/v0.2.0` and `extensions/browser/go/v0.2.0`, which the workflow makes | the token of the workflow |
 | `nativane mcp` | the MCP Registry, `io.github.ventrion/nativane`, from [server.json](../crates/nativane-cli/server.json) | the identity of the workflow |
@@ -21,7 +22,24 @@ All packages have one version, and are published together by [release.yml](../.g
 5. Put the new version into the formula of the tap, with the SHA-256 of the crate `nativane-cli`.
 6. Bring the recipes in `packaging/` and the commands of [docs/install-cpp.md](install-cpp.md) to the release: `python3 scripts/release/recipes.py 0.2.0`, then `cargo xtask gen`, and commit. It downloads the archives, looks at them against `SHA256SUMS` and writes the version and the checksums. Not `cargo xtask version`, which is ahead of the release: the recipes name what can be downloaded. `gh workflow run check.yml --ref <branch> -f part=cpp-install` then tries each way on Linux, Windows and macOS.
 
-A run can be repeated after a failure (`gh run rerun --failed`): what is published already is left out. A published version cannot be replaced. If one is broken, yank it on crates.io and PyPI, and publish the next.
+A run can be repeated after a failure (`gh run rerun --failed`): what is published already is left out. A published version cannot be replaced. If one is broken, yank it on crates.io and PyPI, unlist it on nuget.org, and publish the next.
+
+## C#
+
+The binding is experimental. Its packages have jobs of their own, `nuget` and `try-nuget`, for which nothing else waits: if one fails, the run shows it and the other languages are released. No tag publishes them until the owner says so.
+
+- **The version** is that of the workspace, which `cargo xtask version` writes, with the suffix `alpha`, which is in one place: `VersionSuffix` in `bindings/csharp/src/Nativane/Nativane.csproj`. The packages of extensions take it from there.
+- **One package for all platforms.** `library.sh build` puts the library of its platform into `runtimes/`, the job `nuget` makes one package of all with `library.sh nuget`, and for an extension with `extension.sh nuget`, and `try-nuget` uses that, with `test-nuget` of both scripts. On a Mac with an ARM processor put the files of the artifact `nuget` into `target` for it.
+- **The first release, the owner:**
+  1. nuget.org, Trusted Publishing: a policy that belongs to the organization `Nativane`, for the repository `ventrion/nativane`, the workflow `release.yml` and the environment `release`, and for the packages `Nativane` and `Nativane.*`, also new ones. `gh secret set NUGET_USER --repo ventrion/nativane --env release` with the name of the account that made the policy, not that of the organization and no e-mail address.
+  2. Ask NuGet to reserve the prefix `Nativane.` for the organization, by e-mail to the address that [its page on prefixes](https://learn.microsoft.com/en-us/nuget/nuget-org/id-prefix-reservation) names. Until it is reserved or the package is there, somebody else can take `Nativane.Canvas`.
+  3. Look at the artifact `nuget` of a run with the label `run-release`.
+  4. `gh variable set PUBLISH_NUGET --repo ventrion/nativane --body true`. This is the switch: a variable of the repository, as one of the environment is not seen where the job is decided. From then on each tag publishes C# too, after the approval of the environment. `gh variable delete PUBLISH_NUGET --repo ventrion/nativane` turns it off.
+  5. Before its tag, take the sentence on the empty package out of `bindings/csharp/README.md`, which is the page of the package. After it:
+     - In `site/src/data/packages.json`, set `published` of the three packages for C# to `true`, and give `Nativane.Browser` its command in `install`.
+     - Take "has no packages yet" for C# out of [docs/state.md](state.md).
+     - Put the package in place of the checkout in the first lines and in "Install it" of `docs/reference/csharp.md.in`, with `docs/reference/apps/Notes.csproj`, in the table "Use it" of the [README](../README.md), and in the table and the paragraph "C# from a checkout" of [docs/canvas.md](canvas.md) and `docs/reference/browser.md.in`. Then run `cargo xtask gen`.
+- **The first release of another extension** needs nothing new on nuget.org, as its name begins with `Nativane.` and the policy allows new packages.
 
 ## The first release on npm
 
@@ -53,7 +71,7 @@ The names of the platforms are in `bindings/typescript/src/platforms.ts`, from w
 
 ## Extensions
 
-`scripts/release/extension.sh build` makes the packages of an extension, and `test` tries them ([docs/extensions.md](extensions.md#10-make-the-packages)). `release.yml` runs both for every directory of `extensions/` on each platform, with the label `run-release` or by hand, and keeps them as artifacts `extensions-<platform>`. It also does both with `acme-gauge`, which `scripts/extension-outside.sh` begins next to the checkout, as only there an extension is built as others build theirs. The sample is tried too and is never published.
+`scripts/release/extension.sh build` makes the packages of an extension, and `test` tries them ([docs/extensions.md](extensions.md#11-make-the-packages)). `release.yml` runs both for every directory of `extensions/` on each platform, with the label `run-release` or by hand, and keeps them as artifacts `extensions-<platform>`. It also does both with `acme-gauge`, which `scripts/extension-outside.sh` begins next to the checkout, as only there an extension is built as others build theirs. The sample is tried too and is never published.
 
 What is released is named in four places: `EXTENSIONS` in `release.yml`, by the directory, the list in `scripts/release/crates.sh`, no `publish = false` in the `Cargo.toml` of the extension, and `site/src/data/packages.json`. The check of the crates fails if the second and the third differ.
 
@@ -67,7 +85,7 @@ An extension that is new to the registries needs this before the tag. **For the 
 - **The owner, npm:** a first version without content and the trusted publisher, as [above](#the-first-release-on-npm). The job `join` makes one package of those for all platforms, which fails if one is missing, and the applications are tried with that one.
 - **GitHub and Go** need nothing new: the archives go to the same release, and the module is found by its tag.
 
-`nativane-browser` differs from `nativane-canvas` in two things. It has no packages for Windows (`platforms` under `[package.metadata.nativane]` in its `Cargo.toml`), so no wheel and no `.zip`. And it needs WebKitGTK 6.0 to be built on Linux: `release.yml` installs it, and who checks the crates or makes the packages on a machine of their own needs `libwebkitgtk-6.0-dev` too.
+`nativane-browser` differs from `nativane-canvas` in two things. It has no packages for Windows (`platforms` under `[package.metadata.nativane]` in its `Cargo.toml`), so no wheel and no `.zip`, and its package for C# has the library for Linux and macOS alone. And it needs WebKitGTK 6.0 to be built on Linux: `release.yml` installs it, and who checks the crates or makes the packages on a machine of their own needs `libwebkitgtk-6.0-dev` too.
 
 After that release, set `published` in `site/src/data/packages.json` to `true` with the commands that install it, as for the others, and take "has no packages yet" out of [docs/state.md](state.md).
 

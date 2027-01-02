@@ -225,3 +225,44 @@ func draw(pen *canvas.Pen, months []Month) {
 | lines, with a slice of `canvas.Point` | `Polyline(points)`, `Polygon(points)` |
 | colours, and one through which something is seen | `canvas.Accent`, `Text`, `Muted`, `Background`, `Separator`, `canvas.Own(light, dark)`, `canvas.Accent.Opacity(0.5)` |
 | a place | `canvas.Rect{X: x, Y: y, Width: width, Height: height}` |
+
+## In C#
+
+The package is `Nativane.Canvas`, with the namespace `Nativane.Drawing`, and `Canvas.Of(ui, value, draw)` makes one. In a file that also uses `System.Drawing`, `Color` is ambiguous: `Nativane.Drawing.Color` says which.
+
+```csharp
+using Nativane.Drawing;
+
+static void Draw(Pen pen, IReadOnlyList<Month> months)
+{
+    var wide = pen.Width / months.Count;
+    for (var at = 0; at < months.Count; at++)
+    {
+        var month = months[at];
+        var high = pen.Glide(month.Name, month.Sold, 0.2);
+        var bar = new Rect(at * wide, 90 - high, wide - 8, high);
+        var isChosen = pen.Part(month.Name, month.Words, bar);
+        pen.Fill(isChosen ? Color.Accent : Color.Muted).RoundRect(bar, 3);
+        pen.Fill(Color.Text).Text(bar.X, 94, month.Name);
+    }
+}
+
+    var chart = Canvas.Of(ui, months, Draw)
+        .Id("sales")
+        .Value(chosen)
+        .OnChange(chosen.Set)
+        .AccessibleLabel("Sold in a month")
+        .Width(268)
+        .Height(112);
+```
+
+| Pen | C# |
+|---|---|
+| the size of the canvas | `Width`, `Height` |
+| what draws the next shape: filled, or its outline | `Fill(color, opacity: 1)`, `Stroke(color, width, opacity: 1)` |
+| the font of the texts that follow, and the size of one | `TextSize(size)`, `Measure(text)` with `Width` and `Height` |
+| a part, and a value that glides | `Part(name, text, frame)`, `Glide(name, value, seconds)` |
+| shapes, after `Fill` or `Stroke` | `Rect(frame)`, `RoundRect(frame, radius)`, `Circle(x, y, radius)`, `Text(x, y, text)` |
+| lines, with a list of points | `Polyline([(x, y), (x, y)])`, `Polygon([(x, y), (x, y)])` |
+| colours | `Color.Accent`, `Text`, `Muted`, `Background`, `Separator`, `Color.Own(light, dark)` |
+| a place | `new Rect(x, y, width, height)` |

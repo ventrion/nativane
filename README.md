@@ -37,9 +37,10 @@ What takes time, a download for example, runs in a thread of its own and sends i
 - Applications in Rust, on Linux with GTK4, on Windows with the controls of Win32, on macOS with those of AppKit, and as WebAssembly in the browser, where the controls are HTML elements.
 - The same in C++20, Python 3.11 and Go 1.24 or later, on Linux with GTK4, on Windows and on macOS: [bindings/cpp](bindings/cpp/README.md), [bindings/python](bindings/python/README.md), [bindings/go](bindings/go/README.md). They stand on a C ABI, which other languages and programs in C can use too.
 - The same in TypeScript on Node 24 or later, which goes on while the application runs: [bindings/typescript](bindings/typescript/README.md). Below is what it cannot do yet.
+- The same in C# on .NET 10 or later, which is experimental: [bindings/csharp](bindings/csharp/README.md). Its names may still change. F# can use the same package; two small programs test that.
 - Windows, dialogs, questions to the user and the platform's dialogs for files; columns, rows, grids, scroll views and tabs; labels, buttons, one-line and multi-line text fields, check boxes, switches, radio buttons, selects, sliders and progress bars; images from PNG and JPEG files; tables and lists of 100,000 records, and tables that stay sorted by a click on their headers; Labels that are headings or name the control beside them for screen readers; menus, context menus and shortcuts; copying and pasting texts. A NativeHost takes a widget of the platform, such as one that shows a video, and an agent reads and operates what the widget tells of. [examples/contacts.rs](crates/nativane/examples/contacts.rs) is an address book that uses most of them.
-- A program that exists already, in Rust, C, C++, Python or Go, shows a page or a panel of Nativane in its own window, with GTK4, Win32 or AppKit: [Put Nativane into an application that you have](docs/guides/embedding.md).
-- An extension is a widget of your own for Rust, C++, Python, Go and TypeScript, made from one description, with its packages: [Write an extension](docs/extensions.md).
+- A program that exists already, in Rust, C, C++, Python, Go or C#, shows a page or a panel of Nativane in its own window, with GTK4, Win32 or AppKit: [Put Nativane into an application that you have](docs/guides/embedding.md).
+- An extension is a widget of your own for Rust, C++, Python, Go, TypeScript and C#, made from one description, with its packages: [Write an extension](docs/extensions.md).
 - The canvas, the extension `nativane-canvas`, draws charts, ratings and diagrams with parts that the user chooses with the mouse, the keyboard or a screen reader, with GTK4, Win32, AppKit and in the browser: [The canvas](docs/canvas.md).
 - The browser view, the extension `nativane-browser`, is experimental: its functions may change. It shows a page of the web, or HTML of the application, with GTK4 and on macOS: [The browser view](extensions/browser/README.md).
 - One command, `nativane skill install`, puts the skill for coding agents into the project of an application, and `nativane skill` says when that one is older than the command.
@@ -53,6 +54,7 @@ What takes time, a download for example, runs in a thread of its own and sends i
 - The browser has only Rust, and shows no Menus, context menus or dialogs for files (Rust can ask for both): it runs without them, so give what matters a Button too.
 - The browser view does not run on Windows or in the browser, and has no packages yet: they are made and tried for Linux and macOS, and the next release publishes them.
 - TypeScript cannot yet show a page of Nativane in a program that exists already. Its packages, with those of the canvas and the browser view, come to npm with the next release.
+- C# has no packages yet: they are made and tried, and wait for its first release. Until then [you build it from the repository](https://nativane.dev/docs/start/csharp/).
 - C++ packages are not in the registries of vcpkg and Conan: the repository has [recipes for both](https://nativane.dev/docs/install-cpp/), and each release an archive.
 
 **Next:**
@@ -66,8 +68,11 @@ Known from that trial, with GTK4:
 
 - With the pointer on an entry of a menu, an arrow key to the next menu shows none until Escape or a click, and GTK uses a processor meanwhile. The application goes on. GTK does this without Nativane too.
 - On GNOME, a Window that the user has resized can ignore another size that is asked for later.
+- In a Message, Tab past the last button leaves the focus nowhere (Shift+Tab brings it back), and Orca reads its title but not its text.
+- Orca hears no row's place or number in a List or Table, and no column headers; GTK does not pass them on.
+- Orca says nothing when a status or a ProgressBar changes: there is no way yet to announce it.
 
-A session of Plasma, X11 desktops and screen readers have not been tried, and of input methods only those of Windows for Chinese and Korean and those of macOS for Chinese, Japanese and Korean.
+A session of Plasma, X11 desktops and screen readers other than Orca 48 on GNOME have not been tried, and of input methods only those of Windows for Chinese and Korean and those of macOS for Chinese, Japanese and Korean.
 
 <!-- state: end -->
 
@@ -78,6 +83,7 @@ A session of Plasma, X11 desktops and screen readers have not been tried, and of
 | Rust | `cargo add nativane` |
 | Python | `pip install nativane` |
 | Go | `go get github.com/ventrion/nativane/bindings/go`, and the library from the archive of the [release](https://github.com/ventrion/nativane/releases) |
+| C#, experimental | not on NuGet yet: [build it from the repository](skills/nativane/reference/csharp.md#install-it) |
 | C++ and C | the same archive, with `find_package(nativane)` |
 
 The canvas for charts and drawings is a package of its own, [`nativane-canvas`](docs/canvas.md).
@@ -112,7 +118,7 @@ Without GTK4 on the machine, `scripts/run-example.sh gtk form` runs it in a cont
 
 ## Read on
 
-- [skills/nativane/](skills/nativane/SKILL.md): a skill for coding agents, with an API reference for [Rust](skills/nativane/reference/rust.md), [C++](skills/nativane/reference/cpp.md), [Python](skills/nativane/reference/python.md), [Go](skills/nativane/reference/go.md) and [TypeScript](skills/nativane/reference/typescript.md). People can read it as it is. With the command installed (`cargo install --locked nativane-cli`), `nativane skill install` puts it into the project of your application, where coding agents look for it ([ADR 0032](docs/adr/0032-the-command-installs-the-skill.md)). Claude Code can also take it from this repository as a plugin: `/plugin marketplace add ventrion/nativane`, then `/plugin install nativane@nativane`.
+- [skills/nativane/](skills/nativane/SKILL.md): a skill for coding agents, with an API reference for [Rust](skills/nativane/reference/rust.md), [C++](skills/nativane/reference/cpp.md), [Python](skills/nativane/reference/python.md), [Go](skills/nativane/reference/go.md), [TypeScript](skills/nativane/reference/typescript.md) and [C#](skills/nativane/reference/csharp.md). People can read it as it is. With the command installed (`cargo install --locked nativane-cli`), `nativane skill install` puts it into the project of your application, where coding agents look for it ([ADR 0032](docs/adr/0032-the-command-installs-the-skill.md)). Claude Code can also take it from this repository as a plugin: `/plugin marketplace add ventrion/nativane`, then `/plugin install nativane@nativane`.
 - [CONTEXT.md](CONTEXT.md): the terms
 - [docs/architecture.md](docs/architecture.md): how it works, and what each part promises
 - [docs/adr/](docs/adr/): why it is built like this
