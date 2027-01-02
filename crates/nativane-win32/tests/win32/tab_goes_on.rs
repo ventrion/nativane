@@ -171,7 +171,7 @@ fn every_kind_of_neighbour_is_entered_at_the_right_end() {
     };
     // It scrolls and holds nothing that takes the focus.
     let read = ui.node(WidgetKind::ScrollView, std::slice::from_ref(&high));
-    let long = "a long text ".repeat(200);
+    let long = "a line\n".repeat(20);
     add(
         read,
         WidgetKind::Label,
