@@ -7,9 +7,11 @@ standard library of Rust with what of others it brings along.
     python3 scripts/release/licences.py --check <package>...
 
 The second is for the library of an extension. The third looks into packages, and fails if one
-has a library in it and no such file that names the standard library of Rust. The library goes to others in an archive and in the wheels, and the licences ask that
-their texts go with it. A crate whose package has no text gets that of MIT, which all of
-these offer; for any other it is an error.
+has a library in it and no such file that names the standard library of Rust.
+
+The library goes to others in an archive and in the wheels, and the licences ask that their
+texts go with it. A crate whose package has no text gets that of MIT, which all of these offer;
+for any other it is an error.
 
 What is of the standard library comes from the toolchain that builds the library, and needs its
 component `rust-src`: the crates that `cargo tree` finds for the platforms in its sources and
