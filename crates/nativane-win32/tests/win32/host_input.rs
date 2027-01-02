@@ -1495,6 +1495,8 @@ fn an_application_that_ends_in_a_press_leaves_nothing_behind() {
     let Form { ui, logger, .. } = form;
     ui.wait_for("the end", || ui.app.is_finished());
     drop(ui);
+    // It has the application, too.
+    logger.act(|_, _, _, _| None);
     outlive(&logger, || logger.has("left up"));
     assert!(begun.result().is_some());
     assert_eq!(keyboard(), before);
