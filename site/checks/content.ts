@@ -268,6 +268,17 @@ const list = join(repo.PROGRAMS, 'crates.json');
 for (const crate of json(list)) {
   if (!crate.license) find('/docs/licences/', 'Cargo.lock', `${crate.name} names no licence`);
 }
+// What the site gives away of others goes with its licences: the file that the foot of each
+// page links to, and none of the interfaces of Pagefind, which it does not name.
+const others = page('/licences.txt', 'site/src/pages/licences.txt.ts');
+const named = [/^Rust standard library [0-9]/m, /^compiler_builtins /m, /^Pagefind [0-9]/m, /^fflate,/m, /^Vite [0-9]/m];
+for (const font of fonts('site/public')) named.push(new RegExp(`/${font.split('/').at(-1)}`));
+for (const head of named) {
+  if (others && !head.test(others)) find('/licences.txt', 'scripts/site-programs.sh', `nothing for ${head.source}`);
+}
+for (const file of ['pagefind-ui.js', 'pagefind-modular-ui.js', 'pagefind-component-ui.js', 'pagefind-highlight.js']) {
+  if (has(`/pagefind/${file}`)) find('/licences.txt', 'site/trim-search.mjs', `/pagefind/${file} is there, and not named`);
+}
 for (const url of ['/404.html', '/skill.zip', '/llms.txt', '/sitemap.xml', '/robots.txt', '/favicon.svg']) {
   page(url, 'site/');
 }

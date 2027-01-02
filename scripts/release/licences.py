@@ -4,9 +4,12 @@ standard library of Rust with what of others it brings along.
     python3 scripts/release/licences.py <file> <target>...
     python3 scripts/release/licences.py --of acme-gauge --manifest-path Cargo.toml \
         --package acme-gauge --features "c-abi widget" <file> <target>...
+    python3 scripts/release/licences.py --intro "The programs ... contain these works." \
+        --package nativane --features "web inspect" <file> wasm32-unknown-unknown
     python3 scripts/release/licences.py --check <package>...
 
-The second is for the library of an extension. The third looks into packages, and fails if one
+The second is for the library of an extension, the third for what is not a shared library, as
+the programs in the pages of the website (scripts/site-programs.sh). The last looks into packages, and fails if one
 has a library in it and no such file that names the standard library of Rust.
 
 The library goes to others in an archive and in the wheels, and the licences ask that their
@@ -303,7 +306,7 @@ def main(arguments: argparse.Namespace) -> None:
         )
     # Once, where the library takes a crate in the version that the standard library has.
     parts = {**standard_library(targets), **parts}
-    header = (
+    header = f"{arguments.intro}\n" if arguments.intro else (
         f"The shared library of {arguments.of} contains these works of others, each under the\n"
         "licence that follows its name.\n"
     )
@@ -318,6 +321,7 @@ if __name__ == "__main__":
     parser.add_argument("--package", default="nativane-ffi")
     parser.add_argument("--manifest-path")
     parser.add_argument("--features")
+    parser.add_argument("--intro", help="the first lines of the file, for what is no library")
     parser.add_argument("--check", action="store_true")
     parser.add_argument("rest", nargs="+", help="<file> <target>..., or the packages")
     main(parser.parse_args())

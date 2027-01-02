@@ -15,9 +15,15 @@ const crates = existsSync(list) ? JSON.parse(readFileSync(list, 'utf8')) : [];
   <h2 id="nativane">Nativane</h2>
   <p>Apache License 2.0: <a href="/docs/licences/nativane.txt">its text</a>.</p>
   <h2 id="fonts">Fonts</h2>
-  <p>The site brings no fonts: it uses those of your system.</p>
+  <p>
+    Schibsted Grotesk and Red Hat Mono, both under the SIL Open Font License 1.1: <a href="/fonts/schibsted-grotesk.txt">the
+    one</a> and <a href="/fonts/red-hat-mono.txt">the other</a>.
+  </p>
   <h2 id="programs">The programs that run in the pages</h2>
-  <p>They are built of Nativane and these crates.</p>
+  <p>
+    They are built of Nativane, the standard library of Rust and these crates. One file has the licences of all that this
+    site gives away of others: <a href="/licences.txt">licences of third parties</a>.
+  </p>
   <Table label="Crates" columns={['Crate', 'Version', 'Licence', 'Texts']}>
     {
       crates.map((crate: any) => (
