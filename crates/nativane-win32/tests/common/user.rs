@@ -11,10 +11,10 @@ use nativane_core::NodeId;
 use nativane_win32::windows::Win32::Foundation::{HWND, POINT};
 use nativane_win32::windows::Win32::System::Threading::GetCurrentProcessId;
 use nativane_win32::windows::Win32::UI::Input::KeyboardAndMouse::{
-    GetCapture, INPUT, INPUT_0, INPUT_KEYBOARD, INPUT_MOUSE, KEYBDINPUT, KEYEVENTF_KEYUP,
-    KEYEVENTF_UNICODE, MOUSE_EVENT_FLAGS, MOUSEEVENTF_LEFTDOWN, MOUSEEVENTF_LEFTUP,
-    MOUSEEVENTF_RIGHTDOWN, MOUSEEVENTF_RIGHTUP, MOUSEEVENTF_WHEEL, MOUSEINPUT, SendInput,
-    VIRTUAL_KEY, VK_F24,
+    GetCapture, INPUT, INPUT_0, INPUT_KEYBOARD, INPUT_MOUSE, KEYBDINPUT, KEYEVENTF_EXTENDEDKEY,
+    KEYEVENTF_KEYUP, KEYEVENTF_UNICODE, MAPVK_VK_TO_VSC, MOUSE_EVENT_FLAGS, MOUSEEVENTF_LEFTDOWN,
+    MOUSEEVENTF_LEFTUP, MOUSEEVENTF_RIGHTDOWN, MOUSEEVENTF_RIGHTUP, MOUSEEVENTF_WHEEL, MOUSEINPUT,
+    MapVirtualKeyW, SendInput, VIRTUAL_KEY, VK_DELETE, VK_F24, VK_PRIOR, VK_RMENU,
 };
 use nativane_win32::windows::Win32::UI::WindowsAndMessaging as wm;
 
@@ -148,6 +148,35 @@ pub fn type_text(text: &str) {
         })
     });
     inject(&inputs.collect::<Vec<_>>());
+}
+
+/// Presses or releases keys one after the other, as a keyboard says it, with the place of each
+/// key on it.
+pub fn strike(keys: &[(VIRTUAL_KEY, bool)]) {
+    let inputs = keys.iter().map(|(key, is_up)| {
+        let mut input = keyboard(*key, *is_up);
+        // SAFETY: takes a number. The input is one of the keyboard.
+        unsafe {
+            let ki = &mut input.Anonymous.ki;
+            ki.wScan = MapVirtualKeyW(key.0.into(), MAPVK_VK_TO_VSC) as u16;
+            if (VK_PRIOR.0..=VK_DELETE.0).contains(&key.0) || *key == VK_RMENU {
+                ki.dwFlags |= KEYEVENTF_EXTENDEDKEY;
+            }
+        }
+        input
+    });
+    inject(&inputs.collect::<Vec<_>>());
+}
+
+/// Presses a button of the mouse where the pointer is, or lets it go.
+pub fn button(is_right: bool, is_down: bool) {
+    let button = if is_right { RIGHT } else { LEFT };
+    inject(&[mouse(button[usize::from(!is_down)], 0)]);
+}
+
+/// Turns the wheel by one step towards the user where the pointer is.
+pub fn turn_wheel() {
+    inject(&[mouse(MOUSEEVENTF_WHEEL, -120)]);
 }
 
 pub fn middle(window: HWND) -> POINT {

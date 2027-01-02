@@ -11,6 +11,8 @@ use common::{support, user};
 
 mod dialog;
 mod embedded;
+#[cfg(feature = "host-input")]
+mod host_input;
 mod image;
 mod list;
 mod looks;

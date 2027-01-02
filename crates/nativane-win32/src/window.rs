@@ -139,7 +139,11 @@ impl Shared {
                 sys::stop_timer(self.hub);
                 self.run_requested_turn();
                 self.look_again();
+                #[cfg(feature = "host-input")]
+                self.go_on_with_input(false);
             }
+            #[cfg(feature = "host-input")]
+            Message::Posted(crate::event_loop::INPUT) => self.go_on_with_input(true),
             Message::Posted(FLUSH) => self.flush(),
             Message::Posted(LOOK) => {
                 self.tell_drawn();

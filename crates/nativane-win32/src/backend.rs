@@ -242,6 +242,8 @@ pub(crate) struct Shared {
     pub watch: RefCell<Option<Rc<Watch>>>,
     /// Is called after each turn, unless that is inside of another.
     pub after_turn: RefCell<Option<Rc<dyn Fn()>>>,
+    #[cfg(feature = "host-input")]
+    pub host_input: crate::host_input::HostInput,
 }
 
 type ErrorHandler = Rc<dyn Fn(&TurnError)>;
@@ -456,6 +458,8 @@ impl Win32Backend {
             is_guest: Cell::new(false),
             watch: RefCell::default(),
             after_turn: RefCell::default(),
+            #[cfg(feature = "host-input")]
+            host_input: Default::default(),
         });
         BACKENDS.with_borrow_mut(|all| all.insert(shared.id, Rc::downgrade(&shared)));
         Ok(Win32Backend(shared))
@@ -474,6 +478,8 @@ impl Drop for Win32Backend {
         // First, so that nobody finds what is taken apart. Without the variable,
         // the thread is ending.
         let _ = BACKENDS.try_with(|all| all.borrow_mut().remove(&shared.id));
+        #[cfg(feature = "host-input")]
+        shared.host_input.end();
         // Not borrowed any more, as it handles messages while it waits.
         drop(shared.clipboard.take());
         shared.end_files();
@@ -2589,6 +2595,8 @@ impl Backend for Win32Backend {
                 Capability::NativeHost,
                 Capability::Menus,
                 Capability::FileDialogs,
+                #[cfg(feature = "host-input")]
+                Capability::HostInput,
             ],
             layout: LayoutMode::Core,
         }
@@ -2667,10 +2675,15 @@ impl Backend for Win32Backend {
         result
     }
 
-    fn input(&mut self, _: NodeId, request: InputRequest) {
-        let reason = "the backend for Windows has no pointer and no keys for a NativeHost yet; they \
-                      come with a later version";
-        request.answer(Err(ActionError::NotPossible(reason.into())));
+    fn input(&mut self, node: NodeId, request: InputRequest) {
+        #[cfg(feature = "host-input")]
+        self.0.begin_input(node, request);
+        #[cfg(not(feature = "host-input"))]
+        {
+            let _ = node;
+            let reason = "the backend was built without the pointer and keys for a NativeHost";
+            request.answer(Err(ActionError::NotPossible(reason.into())));
+        }
     }
 
     fn copy_text(&mut self, request: CopyRequest) {

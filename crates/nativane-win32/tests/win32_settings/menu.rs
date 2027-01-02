@@ -17,13 +17,13 @@ use crate::support::{Ui, client, content, outer};
 use crate::user::{move_pointer, press};
 
 /// The keyboard of a country while this lives.
-struct Keyboard {
+pub struct Keyboard {
     before: HKL,
     own: HKL,
 }
 
 impl Keyboard {
-    fn of(name: PCWSTR) -> Keyboard {
+    pub fn of(name: PCWSTR) -> Keyboard {
         // SAFETY: the name ends with a zero.
         unsafe {
             let before = GetKeyboardLayout(0);

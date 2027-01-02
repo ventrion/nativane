@@ -14,6 +14,10 @@ categories = ["gui"]
 [package.metadata.docs.rs]
 targets = ["x86_64-pc-windows-msvc"]
 
+[features]
+# The pointer and keys for the widget in a NativeHost, which the inspection asks for. ADR 0040.
+host-input = []
+
 [lints]
 workspace = true
 

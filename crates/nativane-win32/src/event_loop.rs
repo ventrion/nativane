@@ -43,6 +43,10 @@ pub(crate) const FOLLOW: u32 = 5;
 /// The loop of a program has got Tab, and has done with it what it does.
 pub(crate) const TABBED: u32 = 6;
 
+/// The pointer and keys of an agent may go on, see [`host_input`](crate::host_input).
+#[cfg(feature = "host-input")]
+pub(crate) const INPUT: u32 = 7;
+
 /// How long messages may hold up a turn, if there is no end of them: a control
 /// that draws itself whenever it has done so, for example. Input alone comes no
 /// faster than a user makes it.
@@ -146,6 +150,8 @@ impl Shared {
             self.follow_sizes();
             // Returns once that is closed.
             self.open_asked_menu();
+            #[cfg(feature = "host-input")]
+            self.host_input.wake(self.hub);
             // The last, as the application may end with it.
             let after = self.after_turn.borrow().clone();
             after.into_iter().for_each(|after| after());
@@ -223,6 +229,8 @@ fn go_on_panicking() {
 }
 
 fn handle(message: &sys::Taken) {
+    #[cfg(feature = "host-input")]
+    let _keys = sys::host_input::KeysAfter;
     let backends = all_backends();
     let mut all = backends.iter();
     if let Some(shared) = all.find(|shared| message.was_posted_to(shared.hub, TURN)) {

@@ -195,6 +195,7 @@ jobs:
           cargo clippy --locked $OTHERS --all-targets -- -D warnings
           # The command alone has only the client's side of the inspection.
           cargo clippy --locked -p nativane-cli -- -D warnings
+          cargo clippy --locked -p nativane-win32 --features host-input --all-targets -- -D warnings
           cargo clippy --locked $BINDING --all-targets -- -D warnings
           cargo clippy --locked $CONFORMANCE --all-targets -- -D warnings
           cargo clippy --locked $FFI --all-targets -- -D warnings
@@ -207,7 +208,7 @@ jobs:
       - name: Test nativane-win32
         if: "!cancelled()"
         timeout-minutes: 5
-        run: cargo test --locked --no-fail-fast -p nativane-win32
+        run: cargo test --locked --no-fail-fast -p nativane-win32 --features host-input
       - name: Test the conformance of nativane-win32
         if: "!cancelled()"
         timeout-minutes: 5

@@ -2,6 +2,8 @@
 #![allow(dead_code)]
 
 pub mod around;
+#[cfg(feature = "host-input")]
+pub mod host_input;
 pub mod layout;
 pub mod list;
 pub mod looks;

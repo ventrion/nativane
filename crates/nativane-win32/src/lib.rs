@@ -120,6 +120,8 @@ mod embedded;
 mod event_loop;
 mod files;
 mod host;
+#[cfg(feature = "host-input")]
+mod host_input;
 mod image;
 mod list;
 mod menu;
