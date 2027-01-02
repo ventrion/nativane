@@ -432,9 +432,15 @@ impl Pointer {
             part,
             at: spot.on_screen,
         };
-        let is_there = target.has(window) && sys::is_enabled_within(window);
+        let is_there = target.has(window) && hears_releases(window);
         is_there.then_some((event, window))
     }
+}
+
+/// What has taken the pointer hears of the release also if something around it was disabled
+/// meanwhile, from a user too. Else it would keep the pointer, and the next click with it.
+fn hears_releases(window: HWND) -> bool {
+    calls::capture() == Some(window) || sys::is_enabled_within(window)
 }
 
 impl Drop for Pointer {
@@ -649,7 +655,8 @@ impl Giving<'_> {
         if let Some((event, window)) = receiver {
             let there = self.target.clone();
             let is_allowed = move || {
-                there.has(window) && sys::is_enabled_within(window) && !sys::has_windows_the_keys()
+                let is_waiting = hears_releases(window) || !there.is_there();
+                there.has(window) && is_waiting && !sys::has_windows_the_keys()
             };
             self.give(window, event, pointer.held, is_allowed).await;
         }

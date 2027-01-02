@@ -18,7 +18,9 @@ use nativane_core::{
 use nativane_win32::windows::Win32::Foundation::{
     DRAGDROP_S_CANCEL, DRAGDROP_S_DROP, DRAGDROP_S_USEDEFAULTCURSORS, HWND, POINT, POINTL, S_OK,
 };
-use nativane_win32::windows::Win32::Graphics::Gdi::{CreateRectRgn, SetWindowRgn};
+use nativane_win32::windows::Win32::Graphics::Gdi::{
+    ClientToScreen, CreateRectRgn, ScreenToClient, SetWindowRgn,
+};
 use nativane_win32::windows::Win32::System::Com::IDataObject;
 use nativane_win32::windows::Win32::System::Ole::{
     DROPEFFECT, DROPEFFECT_COPY, DROPEFFECT_NONE, DoDragDrop, IDropSource, IDropSource_Impl,
@@ -450,10 +452,14 @@ fn only_what_a_user_reaches_gets_the_pointer() {
     let form = Form::new();
     let around = form.ui.handle(form.window);
     let host = outer(form.ui.handle(form.host));
-    let window = outer(around);
-    let corner = (host.left - window.left, host.top - window.top);
+    let mut corner = POINT {
+        x: host.left,
+        y: host.top,
+    };
+    // SAFETY: takes a handle and a point.
+    let _ = unsafe { ScreenToClient(around, &mut corner) };
     let neighbour = Logger::new(40.0, 40.0);
-    put_into(neighbour.window, around, corner);
+    put_into(neighbour.window, around, (corner.x, corner.y));
     let shown = |is_shown| {
         let how = if is_shown { wm::SW_SHOW } else { wm::SW_HIDE };
         // SAFETY: takes a handle.
@@ -870,6 +876,8 @@ fn nothing_stays_pressed_when_a_drag_cannot_go_on() {
         let moves = log.iter().filter(|line| line.starts_with("move "));
         assert_eq!(moves.count(), 1, "{expected}: {log:?}");
         assert_eq!(keyboard(), before);
+        // SAFETY: takes nothing.
+        assert!(unsafe { GetCapture() }.is_invalid(), "{expected}");
         for root in form.ui.app.roots() {
             if root != form.window {
                 form.ui.app.destroy(root).unwrap();
@@ -1161,8 +1169,7 @@ fn a_control_that_waits_for_a_drag_sees_it() {
             };
             // SAFETY: takes a handle and a point.
             let is_drag = unsafe {
-                let _ =
-                    nativane_win32::windows::Win32::Graphics::Gdi::ClientToScreen(window, &mut at);
+                let _ = ClientToScreen(window, &mut at);
                 DragDetect(window, at)
             };
             noted.borrow_mut().push(is_drag.as_bool());
