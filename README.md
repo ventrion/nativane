@@ -74,7 +74,7 @@ Known from that trial, with GTK4:
 Known from a trial with the screen reader NVDA 2026.3 on Windows Server 2025 ([how](scripts/windows/nvda/README.md)):
 
 - NVDA does not say the place of an option or a tab.
-- NVDA says nothing when a status or the error at a field changes: there is no way yet to announce it.
+- NVDA says nothing when a status changes: there is no way yet to announce it. It says the error at the field in which one types as it changes, which is the `accessible_description` of the field.
 
 Known from a trial of IBus and Fcitx 5 with Pinyin, Anthy and Hangul, with GTK4 on X11 and on GNOME 48 and KWin 6.3 with Wayland ([how](scripts/desktops/README.md)). A GTK4 program without Nativane does the same in each of these:
 

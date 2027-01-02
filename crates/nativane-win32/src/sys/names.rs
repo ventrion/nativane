@@ -21,10 +21,11 @@ use windows::Win32::UI::Accessibility::{
     ROLE_SYSTEM_LIST, ROLE_SYSTEM_PROPERTYPAGE, ROLE_SYSTEM_ROW, SizeOfSet_Property_GUID,
 };
 use windows::Win32::UI::Accessibility::{
-    ControlType_Property_GUID, NotifyWinEvent, UIA_ListItemControlTypeId,
+    ControlType_Property_GUID, IRawElementProviderSimple, NotifyWinEvent, UIA_ListItemControlTypeId,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
-    self as wm, CHILDID_SELF, EVENT_OBJECT_VALUECHANGE, OBJID_CLIENT, OBJID_WINDOW,
+    self as wm, CHILDID_SELF, EVENT_OBJECT_DESCRIPTIONCHANGE, EVENT_OBJECT_NAMECHANGE,
+    EVENT_OBJECT_VALUECHANGE, OBJID_CLIENT, OBJID_WINDOW,
 };
 use windows::core::{Error, GUID, PCWSTR, Result, w};
 
@@ -39,10 +40,23 @@ pub(crate) struct Names {
     sliders: RefCell<HashMap<isize, Slider>>,
     /// The Images, in the same way.
     images: RefCell<HashMap<isize, Image>>,
+    /// The names and descriptions that are annotated, by the window and what is in it.
+    /// One of which neither is has no entry.
+    said: RefCell<HashMap<(isize, u32), Texts>>,
     /// Whether it has been said that a name was not taken.
     has_told: Cell<bool>,
     /// The last, as it ends what the services need.
     _com: Com,
+}
+
+/// A name and a description.
+type Texts = (String, String);
+
+/// Says that something of a control, or of what is in it, has changed. Windows says so
+/// itself when the text of a window changes, but not when an annotation does.
+fn notify(window: HWND, event: u32, child: u32) {
+    // SAFETY: takes a handle, valid or not, and numbers.
+    unsafe { NotifyWinEvent(event, window, OBJID_CLIENT.0, child as i32) };
 }
 
 /// The state of a control that is disabled, for which the crate has no name.
@@ -132,6 +146,7 @@ impl Names {
             services: services.ok(),
             sliders: RefCell::default(),
             images: RefCell::default(),
+            said: RefCell::default(),
             has_told: Cell::new(false),
             _com: com,
         };
@@ -164,8 +179,21 @@ impl Names {
         }
     }
 
-    /// Sets the name and the description. An empty one is that of Windows.
+    /// Sets the name and the description. An empty one is that of Windows. Tells screen
+    /// readers of the one that is not what it was.
     pub fn set(&self, window: HWND, name: &str, description: &str) {
+        let before = self.set_new(window, name, description);
+        tell_changes(window, CHILDID_SELF, &before, name, description);
+        // Their providers answer UI Automation, which the events above do not reach.
+        let provider = self.provider(window);
+        if let Some(provider) = provider {
+            automation::tell_texts(&provider, &before, (name, description));
+        }
+    }
+
+    /// The same for a control that is being made or goes, of which nothing is to be
+    /// told. Returns what the texts were.
+    pub fn set_new(&self, window: HWND, name: &str, description: &str) -> Texts {
         self.set_one(window, &[PROPID_ACC_NAME], name);
         let description_properties = [PROPID_ACC_DESCRIPTION, FullDescription_Property_GUID];
         self.set_one(window, &description_properties, description);
@@ -175,6 +203,25 @@ impl Names {
         if let Some(image) = self.images.borrow().get(&(window.0 as isize)) {
             image.set_texts(name, description);
         }
+        self.remember(window, CHILDID_SELF, name, description)
+    }
+
+    fn remember(&self, window: HWND, child: u32, name: &str, description: &str) -> Texts {
+        let key = (window.0 as isize, child);
+        let mut said = self.said.borrow_mut();
+        if name.is_empty() && description.is_empty() {
+            said.remove(&key)
+        } else {
+            said.insert(key, (name.to_owned(), description.to_owned()))
+        }
+        .unwrap_or_default()
+    }
+
+    /// The provider of a control that answers UI Automation itself.
+    fn provider(&self, window: HWND) -> Option<IRawElementProviderSimple> {
+        let number = window.0 as isize;
+        let image = self.images.borrow().get(&number).map(Image::provider);
+        image.or_else(|| self.sliders.borrow().get(&number).map(Slider::provider))
     }
 
     /// Sets the numbers of a Slider, of which a trackbar only knows its
@@ -196,15 +243,7 @@ impl Names {
         }
         // For the tools that do not use UI Automation.
         self.set_one(window, &[PROPID_ACC_VALUE], &numbers.value.to_string());
-        // SAFETY: takes a handle, valid or not, and numbers.
-        unsafe {
-            NotifyWinEvent(
-                EVENT_OBJECT_VALUECHANGE,
-                window,
-                OBJID_CLIENT.0,
-                CHILDID_SELF as i32,
-            );
-        }
+        notify(window, EVENT_OBJECT_VALUECHANGE, CHILDID_SELF);
     }
 
     /// The value that a tool wants a Slider to have, once.
@@ -215,12 +254,7 @@ impl Names {
 
     /// Answers UI Automation for a control. `None` leaves that to Windows.
     pub fn answer(&self, window: HWND, wparam: WPARAM, lparam: LPARAM) -> Option<isize> {
-        let number = window.0 as isize;
-        let image = self.images.borrow().get(&number).map(Image::provider);
-        let provider = match image {
-            Some(provider) => provider,
-            None => self.sliders.borrow().get(&number)?.provider(),
-        };
+        let provider = self.provider(window)?;
         Some(automation::answer(&provider, window, wparam, lparam))
     }
 
@@ -259,7 +293,7 @@ impl Names {
 
     /// Takes back all that was said of a group.
     pub fn forget_group(&self, group: HWND) {
-        self.set(group, "", "");
+        self.set_new(group, "", "");
         self.clear(group, &[PROPID_ACC_ROLE, PROPID_ACC_STATE]);
     }
 
@@ -289,15 +323,7 @@ impl Names {
             let value = place_of(first + 1, count);
             self.set_client(list, PROPID_ACC_VALUE, &value);
         }
-        // SAFETY: takes a handle, valid or not, and numbers.
-        unsafe {
-            NotifyWinEvent(
-                EVENT_OBJECT_VALUECHANGE,
-                list,
-                OBJID_CLIENT.0,
-                CHILDID_SELF as i32,
-            );
-        }
+        notify(list, EVENT_OBJECT_VALUECHANGE, CHILDID_SELF);
     }
 
     /// Sets a text of what is in a window, and not of the window around that, which a
@@ -388,7 +414,7 @@ impl Names {
 
     /// Takes everything back, which Windows wants before a control goes.
     pub fn forget(&self, window: HWND) {
-        self.set(window, "", "");
+        self.set_new(window, "", "");
         self.set_heading_level(window, None);
         self.clear(window, &[PROPID_ACC_ROLE, IsDialog_Property_GUID]);
         let slider = self.sliders.borrow_mut().remove(&(window.0 as isize));
@@ -409,9 +435,21 @@ impl Names {
     pub fn set_heading(&self, header: HWND, place: usize, name: &str, description: &str) {
         // Windows counts what is in a control from 1.
         let child = place as u32 + 1;
+        let before = self.set_new_heading(header, place, name, description);
+        tell_changes(header, child, &before, name, description);
+    }
+
+    /// Takes back what [`Names::set_heading`] has said, as the heading goes.
+    pub fn forget_heading(&self, header: HWND, place: usize) {
+        self.set_new_heading(header, place, "", "");
+    }
+
+    fn set_new_heading(&self, header: HWND, place: usize, name: &str, description: &str) -> Texts {
+        let child = place as u32 + 1;
         self.set_child(header, child, &[PROPID_ACC_NAME], name);
         let properties = [PROPID_ACC_DESCRIPTION, FullDescription_Property_GUID];
         self.set_child(header, child, &properties, description);
+        self.remember(header, child, name, description)
     }
 
     /// The same for a tab, and which one of how many it is.
@@ -425,7 +463,7 @@ impl Names {
 
     /// Takes back what [`Names::set_tab`] has said of the tab at this place.
     pub fn forget_tab(&self, tabs: HWND, place: usize) {
-        self.set_heading(tabs, place, "", "");
+        self.forget_heading(tabs, place);
         if let Some(services) = &self.services {
             let all = [PositionInSet_Property_GUID, SizeOfSet_Property_GUID];
             let object = OBJID_CLIENT.0 as u32;
@@ -508,6 +546,16 @@ impl Names {
                 }
             }
         }
+    }
+}
+
+/// Says which of the name and the description is not what it was.
+fn tell_changes(window: HWND, child: u32, before: &Texts, name: &str, description: &str) {
+    if before.0 != name {
+        notify(window, EVENT_OBJECT_NAMECHANGE, child);
+    }
+    if before.1 != description {
+        notify(window, EVENT_OBJECT_DESCRIPTIONCHANGE, child);
     }
 }
 

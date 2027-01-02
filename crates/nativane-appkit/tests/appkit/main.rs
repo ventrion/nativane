@@ -54,6 +54,8 @@ mod slider;
 #[cfg(target_os = "macos")]
 mod support;
 #[cfg(target_os = "macos")]
+mod tab_goes_on;
+#[cfg(target_os = "macos")]
 mod table;
 #[cfg(target_os = "macos")]
 mod tabs;
@@ -133,6 +135,7 @@ fn main() -> std::process::ExitCode {
         scrolling::TESTS,
         select::TESTS,
         slider::TESTS,
+        tab_goes_on::TESTS,
         table::TESTS,
         tabs::TESTS,
         text_area::TESTS,

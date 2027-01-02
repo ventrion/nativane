@@ -151,6 +151,8 @@ pub(crate) struct Shared {
     /// The NativeHosts that get the focus once GTK has their content, one in each window at
     /// most, as each has a focus of its own.
     awaited_focus: RefCell<Vec<AwaitedFocus>>,
+    /// The node that had the focus when that was asked last, to find it again at once.
+    pub last_focused: Cell<Option<NodeId>>,
     /// NativeHosts whose content has changed, see [`Host::settle`].
     pub unsettled: RefCell<Vec<(NodeId, Host)>>,
     /// Real input that arrived during one of them.
@@ -290,6 +292,7 @@ impl GtkBackend {
             decoding: RefCell::default(),
             busy: Cell::new(0),
             awaited_focus: RefCell::default(),
+            last_focused: Cell::default(),
             unsettled: RefCell::default(),
             held: RefCell::default(),
             is_turn_asked: Arc::default(),
@@ -1467,7 +1470,7 @@ impl Shared {
     }
 
     /// The control of a node, if it is Tabs.
-    fn tabs(&self, node: NodeId) -> Option<Tabs> {
+    pub fn tabs(&self, node: NodeId) -> Option<Tabs> {
         self.widget(node).and_downcast::<Tabs>()
     }
 
@@ -2641,6 +2644,10 @@ impl Backend for GtkBackend {
 
     fn observe(&self, node: NodeId) -> Option<Observed> {
         self.0.busy(|| self.0.observed(node))
+    }
+
+    fn focused(&self, root: NodeId) -> Option<NodeId> {
+        self.0.focused_in(root)
     }
 
     fn has_focus(&self, node: NodeId) -> bool {

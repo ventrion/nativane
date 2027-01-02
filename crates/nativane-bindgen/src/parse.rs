@@ -94,6 +94,7 @@ const RESERVED: &[&str] = &[
     "SliderMove",
     "Some",
     "String",
+    "TabOrder",
     "TurnError",
     "UsageError",
     "Value",

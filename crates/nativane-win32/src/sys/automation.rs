@@ -144,6 +144,30 @@ pub(super) fn answer(
     unsafe { UiaReturnRawElementProvider(control, wparam, lparam, provider).0 }
 }
 
+/// Tells UI Automation which of the name and the description of a control is not
+/// what it was. That may ask back.
+pub(super) fn tell_texts(
+    provider: &IRawElementProviderSimple,
+    before: &(String, String),
+    now: (&str, &str),
+) {
+    // SAFETY: takes nothing.
+    if !unsafe { UiaClientsAreListening() }.as_bool() {
+        return;
+    }
+    for (property, old, new) in [
+        (UIA_NamePropertyId, &before.0, now.0),
+        (UIA_FullDescriptionPropertyId, &before.1, now.1),
+    ] {
+        if old != new {
+            let (old, new) = (text(old), text(new));
+            // SAFETY: all live until the call returns.
+            let _ =
+                unsafe { UiaRaiseAutomationPropertyChangedEvent(provider, property, &old, &new) };
+        }
+    }
+}
+
 /// An Image, for UI Automation. Its provider ends with it.
 #[derive(Debug)]
 pub(crate) struct Image(Arc<Drawn>);

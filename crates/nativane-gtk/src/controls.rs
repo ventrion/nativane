@@ -730,15 +730,16 @@ pub(crate) fn name_by_text(widget: &gtk4::Widget, text: &str) {
 /// would hand it on to another control when this one is hidden or removed. And
 /// a GtkText that is disabled with the focus gets no focus-out event: GTK warns,
 /// and an input method does not learn that its composition has ended.
-pub(crate) fn take_focus_from(widget: &gtk4::Widget) {
+pub(crate) fn take_focus_from(widget: &gtk4::Widget) -> bool {
     let Some(window) = widget.root().and_downcast::<gtk4::Window>() else {
-        return;
+        return false;
     };
     let is_inside = gtk4::prelude::GtkWindowExt::focus(&window)
         .is_some_and(|focus| focus == *widget || focus.is_ancestor(widget));
     if is_inside {
         gtk4::prelude::GtkWindowExt::set_focus(&window, None::<&gtk4::Widget>);
     }
+    is_inside
 }
 
 /// The widgets by which assistive technology knows a control: for most the widget itself.

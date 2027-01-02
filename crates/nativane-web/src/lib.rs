@@ -112,6 +112,7 @@
 mod backend;
 mod clipboard;
 mod dialog;
+mod focus;
 mod host;
 mod image;
 mod input;

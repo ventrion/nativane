@@ -55,8 +55,9 @@
 //! A control also fires its change signal when `apply` changes it, which the
 //! backend filters; see [`Headless::send_echoes`]. Visibility and enabled state
 //! are inherited. A ScrollView is scrolled by the action `scroll_to` and by
-//! [`Headless::scroll`], never past its content. The focus moves only through the action `focus`, and is lost
-//! when its control is destroyed or can no longer be operated. A window cannot
+//! [`Headless::scroll`], never past its content. The focus moves through the action `focus`
+//! and [`Headless::press_tab`], and is lost when its control is destroyed or can no longer be
+//! operated. A window cannot
 //! be made smaller than the minimum size of its content.
 //!
 //! `apply` returns an error for an op that breaks rule 1 of the architecture
@@ -1179,6 +1180,7 @@ impl Headless {
     fn drop_focus_of(&self, host: NodeId) {
         if self.0.focus.get() == Some(host) {
             self.0.focus.set(None);
+            self.0.sink.focus_lost(host);
         }
     }
 
@@ -1234,19 +1236,72 @@ impl Headless {
         if is_off(PropertyId::Visible) || is_off(PropertyId::Enabled) {
             return None;
         }
-        let contents = self.0.contents.borrow();
-        let takes_focus = match control.kind {
-            WidgetKind::NativeHost => contents.get(&node).is_some_and(|c| c.takes_focus),
-            // There is nothing in it to go to.
-            WidgetKind::RadioGroup => !metrics::options(&control.properties).is_empty(),
-            WidgetKind::Tabs => control.page.is_some(),
-            kind => kind.is_focusable(),
-        };
-        if takes_focus {
+        if self.takes_focus(node, control) {
             return Some(node);
         }
         let mut children = control.children.iter();
         children.find_map(|child| self.first_in_order(controls, *child))
+    }
+
+    /// Whether an enabled control takes the focus, as one of its kind does.
+    fn takes_focus(&self, node: NodeId, control: &Control) -> bool {
+        match control.kind {
+            WidgetKind::NativeHost => {
+                let contents = self.0.contents.borrow();
+                contents.get(&node).is_some_and(|c| c.takes_focus)
+            }
+            // There is nothing in it to go to.
+            WidgetKind::RadioGroup => !metrics::options(&control.properties).is_empty(),
+            WidgetKind::Tabs => control.page.is_some(),
+            kind => kind.is_focusable(),
+        }
+    }
+
+    /// The topmost node around the control with the focus.
+    fn root_with_focus(&self) -> Option<NodeId> {
+        let controls = self.0.controls.borrow();
+        nodes_to_top(&controls, self.0.focus.get()?).last()
+    }
+
+    /// What has the focus in a root, also behind a Dialog, which gives it back.
+    fn focused_in(&self, root: NodeId) -> Option<NodeId> {
+        let controls = self.0.controls.borrow();
+        let opened = self.0.opened.borrow();
+        let before = opened.iter().filter_map(|opened| opened.before.flatten());
+        let mut all = self.0.focus.get().into_iter().chain(before);
+        all.find(|node| {
+            nodes_to_top(&controls, *node).last() == Some(root)
+                && self.keeps_focus(&controls, *node)
+        })
+    }
+
+    /// Nothing has the focus any more, as on a platform whose loss of it no batch has
+    /// caused. Where it was does not change for it.
+    pub fn leave_focus(&self) {
+        self.0.focus.set(None);
+    }
+
+    /// The user presses Tab in a window, or Shift and Tab with `is_back`. At the end it
+    /// goes around. A ScrollView is passed over, as no key scrolls one here.
+    pub fn press_tab(&self, root: NodeId, is_back: bool) {
+        let sink = &self.0.sink;
+        let order = match self.focused_in(root) {
+            Some(node) => sink.tab_order_from(node),
+            None => match sink.tab_order(root) {
+                Some(order) => order,
+                None => sink.tab_order_from(root),
+            },
+        };
+        let controls = self.0.controls.borrow();
+        let onward = order.onward(is_back).into_iter();
+        let mut all = onward.chain(order.around(is_back));
+        let next = all.find(|node| {
+            let control = controls.get(node);
+            control.is_some_and(|control| self.takes_focus(*node, control))
+        });
+        if next.is_some() {
+            self.0.focus.set(next);
+        }
     }
 
     /// The user presses Enter in a window: the control with the focus takes the key, or
@@ -1386,21 +1441,21 @@ impl Headless {
 
     /// Takes the focus from a control that cannot have it any more.
     fn check_focus(&self) {
-        let Some(node) = self.0.focus.get() else {
-            return;
-        };
-        let controls = self.0.controls.borrow();
+        if let Some(node) = self.0.focus.get()
+            && !self.keeps_focus(&self.0.controls.borrow(), node)
+        {
+            self.0.focus.set(None);
+        }
+    }
+
+    /// Whether a control that has the focus may keep it.
+    fn keeps_focus(&self, controls: &HashMap<NodeId, Control>, node: NodeId) -> bool {
         let is_empty = controls.get(&node).is_some_and(|control| {
             let has_none = metrics::options(&control.properties).is_empty();
             control.kind == WidgetKind::RadioGroup && has_none
                 || control.kind == WidgetKind::Tabs && control.page.is_none()
         });
-        if is_empty
-            || !is_shown(&controls, node)
-            || inherits_off(&controls, node, PropertyId::Enabled)
-        {
-            self.0.focus.set(None);
-        }
+        !is_empty && is_shown(controls, node) && !inherits_off(controls, node, PropertyId::Enabled)
     }
 }
 
@@ -1698,6 +1753,7 @@ impl Backend for HeadlessBackend {
 
     fn apply(&mut self, ops: &[Op]) -> Result<(), BackendError> {
         let headless = &self.0;
+        let root = headless.root_with_focus();
         headless.0.applying.set(true);
         let result = ops.iter().try_for_each(|op| headless.apply_op(op));
         headless.0.applying.set(false);
@@ -1705,6 +1761,10 @@ impl Backend for HeadlessBackend {
         let mut contents = headless.0.contents.borrow_mut();
         contents.retain(|host, _| headless.0.sink.check_host(*host).is_ok());
         drop(contents);
+        // What moves keeps it within its window only.
+        if headless.root_with_focus() != root {
+            headless.0.focus.set(None);
+        }
         headless.check_focus();
         headless.follow_dialogs();
         headless.check_focus();
@@ -1748,6 +1808,10 @@ impl Backend for HeadlessBackend {
     fn insets(&self, node: NodeId) -> Insets {
         let controls = self.0.0.controls.borrow();
         controls.get(&node).map(insets).unwrap_or_default()
+    }
+
+    fn focused(&self, root: NodeId) -> Option<NodeId> {
+        self.0.focused_in(root)
     }
 
     fn observe(&self, node: NodeId) -> Option<Observed> {

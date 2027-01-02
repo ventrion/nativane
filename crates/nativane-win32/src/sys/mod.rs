@@ -81,7 +81,7 @@ pub(crate) use embedded::{
 pub(crate) use files::{OpenFiles, Wish, wait_for};
 pub(crate) use host::{
     class_name, fill, first_tab_stop, follow_content, has_font, is_child, is_in_no_window,
-    is_own_window, keep_place, leave_content, parent, tab_stop_in, take_font, take_out,
+    is_own_window, keep_place, leave_content, parent, tab_stop, tab_stop_in, take_font, take_out,
 };
 pub(crate) use image::{Picture, Scaled, decode, decode_beside, draw_image};
 pub(crate) use looks::{

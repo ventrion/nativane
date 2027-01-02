@@ -337,6 +337,10 @@ impl Backend for FaultyBackend {
         self.controls.observe(node)
     }
 
+    fn focused(&self, root: NodeId) -> Option<NodeId> {
+        self.controls.focused(root)
+    }
+
     fn decode_error(&self, node: NodeId) -> Option<ImageFileError> {
         self.controls.decode_error(node)
     }

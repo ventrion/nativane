@@ -34,12 +34,20 @@ pub(crate) struct Embedded {
 mod imp {
     use super::*;
 
+    /// What is listened to in the window around.
+    struct Around {
+        window: glib::WeakRef<gtk4::Window>,
+        follower: glib::SignalHandlerId,
+        /// For Tab while nothing in the window has the focus.
+        keys: gtk4::EventControllerKey,
+    }
+
     #[derive(Default)]
     pub struct Shell {
         pub(super) node: OnceCell<(Weak<Shared>, NodeId)>,
         /// The window around it, whose focus is followed. It holds this widget, so a
         /// reference would keep both for ever.
-        window: RefCell<Option<(glib::WeakRef<gtk4::Window>, glib::SignalHandlerId)>>,
+        window: RefCell<Option<Around>>,
         /// The clock of that window, by which it is known what is drawn.
         clock: RefCell<Option<(gdk::FrameClock, Vec<glib::SignalHandlerId>)>>,
         is_map_noted: Cell<bool>,
@@ -96,14 +104,36 @@ mod imp {
         fn root(&self) {
             self.parent_root();
             let window = self.obj().root().and_downcast::<gtk4::Window>();
-            if let Some((window, (shared, _))) = window.zip(self.node.get()) {
-                let shared = shared.clone();
+            if let Some((window, (shared, node))) = window.zip(self.node.get()) {
+                let node = *node;
+                let weak = shared.clone();
                 let follower = window.connect_focus_widget_notify(move |window| {
-                    if let Some(shared) = shared.upgrade() {
+                    if let Some(shared) = weak.upgrade() {
+                        if gtk4::prelude::GtkWindowExt::focus(window).is_some() {
+                            shared.sink.focus_gained(node);
+                        }
                         shared.show_focus(window);
                     }
                 });
-                self.window.replace(Some((window.downgrade(), follower)));
+                let weak = shared.clone();
+                let keys = gtk4::EventControllerKey::new();
+                keys.set_propagation_phase(gtk4::PropagationPhase::Capture);
+                keys.connect_key_pressed(move |keys, key, _, modifiers| {
+                    let window = keys.widget().and_downcast::<gtk4::Window>();
+                    let is_taken = weak.upgrade().zip(window).is_some_and(|(shared, window)| {
+                        shared.tab_pressed(node, &window, key, modifiers)
+                    });
+                    match is_taken {
+                        true => glib::Propagation::Stop,
+                        false => glib::Propagation::Proceed,
+                    }
+                });
+                window.add_controller(keys.clone());
+                self.window.replace(Some(Around {
+                    window: window.downgrade(),
+                    follower,
+                    keys,
+                }));
             }
             // The rules of style sheets go by what is around a control.
             self.later(|shared, node| {
@@ -113,11 +143,11 @@ mod imp {
         }
 
         fn unroot(&self) {
-            let around = self.window.take();
-            if let Some((window, follower)) =
-                around.and_then(|(window, id)| Some((window.upgrade()?, id)))
+            if let Some(around) = self.window.take()
+                && let Some(window) = around.window.upgrade()
             {
-                window.disconnect(follower);
+                window.disconnect(around.follower);
+                window.remove_controller(&around.keys);
             }
             self.parent_unroot();
         }

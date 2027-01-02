@@ -86,12 +86,12 @@ fn keys_do_what_macos_has_them_do() {
     ui.settle();
     assert!(clicks.are(&[0, 0]));
 
-    // Tab passes over one that is gone, and begins anew.
+    // Tab goes on from where one that is gone was, and then around.
     handled(ui.app.destroy(one));
     ui.settle();
     let rest = || [two, three, four].map(|button| ui.is_focused(button));
     assert_eq!(rest(), [false; 3]);
-    for target in [two, four, two] {
+    for target in [four, two, four] {
         ui.press(window, NONE, TAB);
         let expected = [two, three, four].map(|button| has_navigation && button == target);
         assert_eq!(rest(), expected);

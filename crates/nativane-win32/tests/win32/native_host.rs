@@ -60,7 +60,7 @@ fn is_alive(window: HWND) -> bool {
     unsafe { wm::IsWindow(Some(window)) }.as_bool()
 }
 
-fn destroy(window: HWND) {
+pub fn destroy(window: HWND) {
     // SAFETY: takes a handle.
     unsafe { wm::DestroyWindow(window) }.unwrap();
 }
@@ -70,6 +70,12 @@ fn resize(window: HWND, (width, height): (i32, i32)) {
     let flags = wm::SWP_NOMOVE | wm::SWP_NOZORDER | wm::SWP_NOACTIVATE;
     // SAFETY: takes a handle and numbers.
     unsafe { wm::SetWindowPos(window, None, 0, 0, width, height, flags) }.unwrap();
+}
+
+/// A text field with a text, in which Tab is typed.
+pub fn tab_field(text: &str) -> HWND {
+    let style = WS_TABSTOP | WINDOW_STYLE(wm::ES_MULTILINE as u32);
+    control("Edit", text, style, 100.0, 40.0).unwrap()
 }
 
 /// A window with two text fields in it that takes no focus itself.

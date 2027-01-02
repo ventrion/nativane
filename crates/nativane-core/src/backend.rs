@@ -169,6 +169,18 @@ pub trait Backend {
         self.observe(node).is_some_and(|observed| observed.focused)
     }
 
+    /// The node in a root whose control has the focus, or gets it once the user turns to
+    /// the window, also behind a Dialog: the one for which [`has_focus`](Self::has_focus)
+    /// says so. The core asks before and after each batch, and so learns where the focus
+    /// was that a control has lost, see [`InputSink::tab_order`](crate::InputSink::tab_order).
+    ///
+    /// A backend whose platform goes on from there by itself, as a browser does, leaves
+    /// this as it is. `None` also if the root is not there.
+    fn focused(&self, root: NodeId) -> Option<NodeId> {
+        let _ = root;
+        None
+    }
+
     /// Whether the platform shows a root as `apply` and `perform` have made it:
     /// everything they have changed is laid out and drawn, at the size that the
     /// platform has given the root in the end.
