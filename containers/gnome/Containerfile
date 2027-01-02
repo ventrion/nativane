@@ -42,3 +42,12 @@ RUN printf '%s\n' 'AddModule "silent" "sd_generic" "silent.conf"' 'DefaultModule
  && printf '%s\n' 'GenericExecuteSynth "true"' 'AddVoice "en" "MALE1" "silent"' \
         > /etc/speech-dispatcher/modules/silent.conf \
  && echo 'pcm.!default { type null }' > /etc/asound.conf
+# Input methods for Chinese, Japanese and Korean through IBus, which GNOME runs by itself, and
+# a font with their characters.
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends \
+        fonts-droid-fallback \
+        ibus-anthy \
+        ibus-hangul \
+        ibus-libpinyin \
+ && rm -rf /var/lib/apt/lists/*

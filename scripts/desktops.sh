@@ -2,10 +2,10 @@
 # A trial by hand of the GTK4 backend on a desktop with Wayland, GNOME or KDE, without a screen.
 # Not a part of the checks. See scripts/desktops/README.md.
 #
-#   scripts/desktops.sh build gnome|kde                 the image, and the examples and command
-#   scripts/desktops.sh start gnome|kde [scale]         1280x1024 logical pixels; scale only with GNOME
-#   scripts/desktops.sh run gnome|kde <command...>      a command in that session
-#   scripts/desktops.sh stop [gnome|kde]
+#   scripts/desktops.sh build gnome|kde|x11                 the image, and the examples and command
+#   scripts/desktops.sh start gnome|kde|x11 [scale]     1280x1024 logical pixels; scale not with KDE
+#   scripts/desktops.sh run gnome|kde|x11 <command...>      a command in that session
+#   scripts/desktops.sh stop [gnome|kde|x11]
 #   scripts/desktops.sh clean                           removes the images and the build
 
 # shellcheck source=scripts/check.sh
@@ -15,7 +15,7 @@ target=$root/target/desktops
 out=$root/target/desktops-out
 
 usage() {
-    echo "usage: scripts/desktops.sh build|start|run|stop|clean [gnome|kde] ..." >&2
+    echo "usage: scripts/desktops.sh build|start|run|stop|clean [gnome|kde|x11] ..." >&2
     exit 2
 }
 
@@ -66,13 +66,14 @@ case ${1:-} in
         podman exec "$(name "$desktop")" /work/scripts/desktops/in-session.sh "$@"
         ;;
     stop)
-        for desktop in ${2:-gnome kde}; do
+        for desktop in ${2:-gnome kde x11}; do
             podman rm --force --ignore --time 2 "$(name "$desktop")" > /dev/null
         done
         ;;
     clean)
         "$0" stop
-        podman rmi --force --ignore localhost/nativane-desktop-gnome localhost/nativane-desktop-kde
+        podman rmi --force --ignore localhost/nativane-desktop-gnome localhost/nativane-desktop-kde \
+            localhost/nativane-desktop-x11
         rm -rf "${target:?}" "${out:?}"
         ;;
     *) usage ;;

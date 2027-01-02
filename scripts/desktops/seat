@@ -1,7 +1,23 @@
 #!/usr/bin/env python3
 """Sends one line to seat.py and prints what it answers."""
+import os
 import socket
 import sys
+
+if os.environ.get("DESKTOP") == "x11":
+    # The X server has a pointer and a keyboard of its own for whoever asks: XTEST.
+    command, *rest = sys.argv[1:]
+    if command == "shot":
+        os.execvp("sh", ["sh", "-c", 'xwd -root -silent | xwdtopnm 2> /dev/null | pnmtopng > "$1"',
+                         "shot", f"/out/{rest[0]}.png"])
+    scale = int(os.environ.get("GDK_SCALE", "1"))
+    if command in ("move", "click"):
+        words = ["mousemove", *[str(int(value) * scale) for value in rest[:2]]]
+        words += ["click", "1"] if command == "click" else []
+    else:
+        text = [" ".join(rest)] if command == "type" else rest
+        words = [command, "--delay", "60", *text]
+    os.execvp("xdotool", ["xdotool", *words])
 
 with socket.socket(socket.AF_UNIX) as connection:
     connection.connect("/tmp/seat.sock")

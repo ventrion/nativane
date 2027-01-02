@@ -1,0 +1,80 @@
+#!/bin/sh
+# Starts an input method in the session and turns an engine of it on:
+#   im ibus|fcitx hangul|pinyin|anthy|none
+# On X11 the application also needs GTK_IM_MODULE=ibus or fcitx in its environment.
+set -eu
+framework=$1 engine=${2:-}
+
+# Waits for a command that succeeds once the service answers.
+await() {
+    i=0
+    until "$@" > /dev/null 2>&1; do
+        i=$((i + 1))
+        [ "$i" -le 150 ] || { echo "no answer: $*" >&2; exit 1; }
+        sleep 0.1
+    done
+}
+
+# The engines, of which the one that is asked for is turned on, in every text control.
+configure_fcitx() {
+    mkdir -p ~/.config/fcitx5
+    {
+        printf '[Groups/0]\nName=Default\nDefault Layout=us\nDefaultIM=pinyin\n'
+        i=0
+        for name in keyboard-us pinyin anthy hangul; do
+            printf '[Groups/0/Items/%s]\nName=%s\n' "$i" "$name"
+            i=$((i + 1))
+        done
+        printf '[GroupOrder]\n0=Default\n'
+    } > ~/.config/fcitx5/profile
+    printf '[Behavior]\nActiveByDefault=True\nShareInputState=All\n' > ~/.config/fcitx5/config
+}
+
+# KWin starts Fcitx 5 itself, as its input method, and needs the settings before that.
+if [ "$framework" = configure ]; then
+    configure_fcitx
+    exit
+fi
+
+case $framework in
+    ibus)
+        # Hangul and Anthy start with Latin letters otherwise.
+        gsettings set org.freedesktop.ibus.engine.hangul initial-input-mode hangul
+        gsettings set org.freedesktop.ibus.engine.anthy.common input-mode 0
+        # GNOME runs IBus itself and chooses the engine.
+        if [ "$DESKTOP" = gnome ]; then
+            case $engine in
+                none) source="('xkb', 'us')" ;;
+                pinyin) source="('ibus', 'libpinyin')" ;;
+                *) source="('ibus', '$engine')" ;;
+            esac
+            gsettings set org.gnome.desktop.input-sources sources "[$source]"
+            # Keys typed before the engine is loaded go to the application as they are.
+            case $engine in
+                none) ;;
+                pinyin) await sh -c '[ "$(ibus engine)" = libpinyin ]' ;;
+                *) await sh -c "[ \"\$(ibus engine)\" = '$engine' ]" ;;
+            esac
+            exit
+        fi
+        pgrep -x ibus-daemon > /dev/null ||
+            ibus-daemon --daemonize --panel /usr/libexec/ibus-ui-gtk3 > /tmp/ibus.log 2>&1
+        case $engine in
+            none) engine=xkb:us::eng ;;
+            pinyin) engine=libpinyin ;;
+        esac
+        # The command may give up while the engine still loads: ask what is on.
+        await sh -c "ibus engine '$engine'; [ \"\$(ibus engine)\" = '$engine' ]"
+        ;;
+    fcitx)
+        if ! pgrep -x fcitx5 > /dev/null; then
+            configure_fcitx
+            fcitx5 -d > /tmp/fcitx.log 2>&1
+        fi
+        [ "$engine" != none ] || engine=keyboard-us
+        await fcitx5-remote
+        fcitx5-remote -s "$engine"
+        fcitx5-remote -o
+        ;;
+    *) echo "no such input method: $framework" >&2; exit 2 ;;
+esac

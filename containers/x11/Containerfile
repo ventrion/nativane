@@ -1,0 +1,24 @@
+# X11 on a virtual screen with the input methods IBus and Fcitx 5, on top of the image of the
+# GTK checks, for a trial by hand: scripts/desktops.sh. Not a part of the checks.
+ARG BASE
+FROM ${BASE}
+
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends \
+        dbus-user-session \
+        dconf-gsettings-backend \
+        fcitx5 \
+        fcitx5-anthy \
+        fcitx5-chinese-addons \
+        fcitx5-frontend-gtk4 \
+        fcitx5-hangul \
+        fonts-droid-fallback \
+        ibus \
+        ibus-anthy \
+        ibus-gtk4 \
+        ibus-hangul \
+        ibus-libpinyin \
+        netpbm \
+        x11-apps \
+        xdotool \
+ && rm -rf /var/lib/apt/lists/* /etc/gtk-4.0/settings.ini

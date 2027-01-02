@@ -26,3 +26,15 @@ RUN apt-get update \
 
 # KWin asks for a capability that a container without root does not give; a copy has none.
 RUN cp /usr/bin/kwin_wayland /tmp/kwin && mv /tmp/kwin /usr/bin/kwin_wayland
+
+# Input methods for Chinese, Japanese and Korean through Fcitx 5, which KWin runs for the
+# applications (see scripts/desktops/README.md), and a font with their characters.
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends \
+        fcitx5 \
+        fcitx5-anthy \
+        fcitx5-chinese-addons \
+        fcitx5-frontend-gtk4 \
+        fcitx5-hangul \
+        fonts-droid-fallback \
+ && rm -rf /var/lib/apt/lists/*

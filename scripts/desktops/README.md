@@ -1,9 +1,10 @@
-# A trial on GNOME and KDE without a screen
+# A trial on GNOME, KDE and X11 without a screen
 
 For a person, or an agent, who looks for what the GTK4 backend gets wrong on a real desktop: GNOME
 Shell or KWin with Wayland, each headless in a container, with a pointer and keyboard from outside
-of the application and pictures of the whole screen. It is not a part of the checks. The images are
-the image of the GTK checks with about 600 MB (GNOME, 3.1 GB in all) or 500 MB (KDE) on top, and
+of the application and pictures of the whole screen. There is also `x11`, a virtual screen without a
+window manager, for the input methods. It is not a part of the checks. The images are the image of
+the GTK checks with about 900 MB (GNOME, 3.5 GB in all), 800 MB (KDE) or 400 MB (X11) on top, and
 the build of the examples takes 2 GB in `target/desktops`.
 
 ```sh
@@ -31,6 +32,24 @@ Places are logical pixels of the screen, so at a scale of 2 half those of a pict
 | `key Control+c Alt+F4 ...`, `press name`, `release name`, `type text` | the keyboard, US layout with KDE |
 | `shot name` | the whole screen with the pointer, `/out/name.png` |
 | `eval javascript` | GNOME only, in the Shell: `global.display.focus_window.get_frame_rect()` |
+
+## With input methods
+
+`im ibus|fcitx pinyin|anthy|hangul|none` starts IBus or Fcitx 5 and turns an engine on, Hangul and
+Anthy with their own letters on. GNOME runs IBus by itself, KWin runs Fcitx 5 as its input method,
+and X11 runs either, as a module of GTK, which the application is told with `GTK_IM_MODULE`.
+
+```sh
+scripts/desktops.sh run gnome im ibus pinyin      # Wayland
+scripts/desktops.sh run kde im fcitx hangul       # Wayland
+scripts/desktops.sh run x11 sh -c 'GTK_IM_MODULE=ibus contacts > /tmp/app.log 2>&1 &'
+scripts/desktops.sh run x11 im ibus anthy         # or GTK_IM_MODULE=fcitx and `im fcitx anthy`
+scripts/desktops.sh run x11 seat type nihon
+scripts/desktops.sh run x11 seat shot candidates
+```
+
+On X11, `seat` has only `move`, `click`, `key`, `type` and `shot`, with the names of keys of
+`xdotool`, and the keyboard goes to the window under the pointer. A scale of 2 is `start x11 2`.
 
 ## With the screen reader
 
@@ -88,5 +107,10 @@ Before that, on the same day, with GTK 4.18, GNOME Shell 48.7 and KWin 6.3.6, wi
 and an agent beside the person. With GNOME also scales of 1.5 and 2, high contrast, a larger font
 and no animations. What was found is in [docs/state.md](../../docs/state.md).
 
+On 2027-01-02 also the input methods: IBus and Fcitx 5 with Pinyin, Anthy and Hangul, on X11, with
+IBus on GNOME and with Fcitx 5 on KWin, in a TextInput, a TextArea, a Dialog, rows of a List, with a
+Select and a widget of one's own, with scales of 1 and 2 (KWin only 1). Dead keys and Compose on
+X11 without an input method.
+
 Not with KWin: other scales than 1, and the settings of a desktop but the dark colours. Not at all: a session of Plasma,
-GTK 4.20 or later, X11 desktops, two monitors, input methods, Braille, and Orca with KDE.
+GTK 4.20 or later, X11 desktops, two monitors, Braille, and Orca with KDE.
