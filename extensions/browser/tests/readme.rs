@@ -1,4 +1,4 @@
-//! The pages of the browser view on PyPI and npm show the program that is tested.
+//! The pages of the browser view on PyPI, npm and NuGet show the program that is tested.
 
 #[test]
 fn the_readme_has_the_example_in_python() {
@@ -13,6 +13,14 @@ fn the_readme_has_the_example_in_typescript() {
     shows(
         include_str!("../typescript/README.md"),
         include_str!("../typescript/examples/browser.ts"),
+    );
+}
+
+#[test]
+fn the_readme_has_the_example_in_csharp() {
+    shows(
+        include_str!("../csharp/README.md"),
+        include_str!("../csharp/examples/browser/Program.cs"),
     );
 }
 

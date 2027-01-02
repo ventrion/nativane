@@ -4,7 +4,7 @@
 # command `nativane` and closes it. `cargo xtask gen` copies the steps between
 # the markers into the skill, so what it says is what is run here.
 #
-#   scripts/reference-setup.sh rust|cpp|python|go|typescript
+#   scripts/reference-setup.sh rust|cpp|python|go|typescript|csharp
 #
 # It needs GTK4 and a display, so it runs in the container of scripts/check.sh,
 # after the command has been built. On macOS it runs as it is, and follows the steps for
@@ -26,7 +26,7 @@ checkout=$work/nativane
 nativane=$target/debug/nativane
 
 usage() {
-    echo "usage: scripts/reference-setup.sh rust|cpp|python|go|typescript" >&2
+    echo "usage: scripts/reference-setup.sh rust|cpp|python|go|typescript|csharp" >&2
     exit 2
 }
 
@@ -160,7 +160,29 @@ run_typescript() {
     # end: typescript-run
 }
 
+build_csharp() {
+    cp "$apps/Notes.csproj" .
+    cp "$checkout/bindings/csharp/examples/tasks/Program.cs" .
+    export DOTNET_CLI_TELEMETRY_OPTOUT=1 DOTNET_NOLOGO=1
+    # snippet: csharp-build
+    (cd ../nativane && cargo build -p nativane-ffi)
+    dotnet build
+    # end: csharp-build
+}
+
+run_csharp() {
+    # snippet: csharp-run
+    NATIVANE_INSPECT=1 dotnet run
+    # end: csharp-run
+}
+
 [[ -n $language && $(type -t "build_$language") == function ]] || usage
+
+if [[ $language == csharp ]]; then
+    # shellcheck source=scripts/csharp.sh
+    source "$root/scripts/csharp.sh"
+    with_csharp "the application in C#" || exit 0
+fi
 
 # A checkout of its own with links into this one, and one target directory.
 rm -rf "$checkout" "${work:?}/$language"

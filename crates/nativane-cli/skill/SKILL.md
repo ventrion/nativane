@@ -1,6 +1,6 @@
 ---
 name: nativane
-description: Writing and debugging applications with Nativane, a UI toolkit for native applications written as code in Rust, C++, Python, Go or TypeScript (GTK4 controls on Linux, those of Win32 on Windows and of AppKit on macOS, and for Rust HTML controls in a browser). Use when creating or changing a window, form or list with Nativane, when code imports or depends on nativane, or when looking at and operating a running Nativane application with the `nativane` command or its MCP tools.
+description: Writing and debugging applications with Nativane, a UI toolkit for native applications written as code in Rust, C++, Python, Go, TypeScript or C# (GTK4 controls on Linux, those of Win32 on Windows and of AppKit on macOS, and for Rust HTML controls in a browser). Use when creating or changing a window, form or list with Nativane, when code imports or depends on nativane, or when looking at and operating a running Nativane application with the `nativane` command or its MCP tools.
 metadata:
   version: "0.2.0"
 ---
@@ -17,8 +17,9 @@ Read the reference of your language before you write code: how to depend on Nati
 - [Python 3.11+](reference/python.md): Linux with GTK4, Windows, and macOS
 - [Go 1.24+](reference/go.md): Linux with GTK4, Windows, and macOS
 - [TypeScript on Node 24+](reference/typescript.md): Linux with GTK4, Windows, and macOS
+- [C# on .NET 10+](reference/csharp.md), experimental: Linux with GTK4, Windows, and macOS
 
-`nativane skill install` puts this skill into the project of an application, `nativane skill` says whether that one is older than the command, and `--language rust|cpp|python|go|typescript` adds the reference of a language that is missing here.
+`nativane skill install` puts this skill into the project of an application, `nativane skill` says whether that one is older than the command, and `--language rust|cpp|python|go|typescript|csharp` adds the reference of a language that is missing here.
 
 ## What there is
 
@@ -38,6 +39,7 @@ Do not search for these, they do not exist yet:
 - The browser has only Rust, and shows no Menus, context menus or dialogs for files (Rust can ask for both): it runs without them, so give what matters a Button too.
 - The browser view does not run on Windows or in the browser, and has no packages yet: they are made and tried for Linux and macOS, and the next release publishes them.
 - TypeScript cannot yet show a page of Nativane in a program that exists already. Its packages, with those of the canvas and the browser view, come to npm with the next release.
+- C# has no packages yet: they are made and tried, and wait for its first release. Until then [you build it from the repository](https://nativane.dev/docs/start/csharp/).
 - C++ packages are not in the registries of vcpkg and Conan: the repository has [recipes for both](https://nativane.dev/docs/install-cpp/), and each release an archive.
 
 ## How an application is written

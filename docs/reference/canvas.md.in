@@ -63,3 +63,20 @@ The package is `github.com/ventrion/nativane/extensions/canvas/go`, imported as 
 | lines, with a slice of `canvas.Point` | `Polyline(points)`, `Polygon(points)` |
 | colours, and one through which something is seen | `canvas.Accent`, `Text`, `Muted`, `Background`, `Separator`, `canvas.Own(light, dark)`, `canvas.Accent.Opacity(0.5)` |
 | a place | `canvas.Rect{X: x, Y: y, Width: width, Height: height}` |
+
+## In C#
+
+The package is `Nativane.Canvas`, with the namespace `Nativane.Drawing`, and `Canvas.Of(ui, value, draw)` makes one. In a file that also uses `System.Drawing`, `Color` is ambiguous: `Nativane.Drawing.Color` says which.
+
+{{snippet extensions/canvas/csharp/examples/chart/Program.cs chart}}
+
+| Pen | C# |
+|---|---|
+| the size of the canvas | `Width`, `Height` |
+| what draws the next shape: filled, or its outline | `Fill(color, opacity: 1)`, `Stroke(color, width, opacity: 1)` |
+| the font of the texts that follow, and the size of one | `TextSize(size)`, `Measure(text)` with `Width` and `Height` |
+| a part, and a value that glides | `Part(name, text, frame)`, `Glide(name, value, seconds)` |
+| shapes, after `Fill` or `Stroke` | `Rect(frame)`, `RoundRect(frame, radius)`, `Circle(x, y, radius)`, `Text(x, y, text)` |
+| lines, with a list of points | `Polyline([(x, y), (x, y)])`, `Polygon([(x, y), (x, y)])` |
+| colours | `Color.Accent`, `Text`, `Muted`, `Background`, `Separator`, `Color.Own(light, dark)` |
+| a place | `new Rect(x, y, width, height)` |

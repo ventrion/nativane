@@ -1,24 +1,36 @@
 #!/usr/bin/env bash
 # The shared library of Nativane for those who do not build it: an archive for C, C++
 # and Go, a wheel for Python and two packages of npm for TypeScript, for the platform on
-# which this runs.
+# which this runs, and a package for C#.
 #
 #   scripts/release/library.sh build           into target/dist
 #   scripts/release/library.sh archive         the archive alone
+#   scripts/release/library.sh nuget           makes the package for C# again, of the libraries
+#                                              of all platforms, which are in
+#                                              target/dist/runtimes
 #   scripts/release/library.sh test [node...]  uses these files, and nothing else of the
 #                                              checkout but the examples and what operates
 #                                              them. With each of these programs `node`, or
 #                                              with the one of the PATH
+#   scripts/release/library.sh test-nuget      of these the package for C# alone
 #
 # On Linux it needs GTK 4.14 or later, and `test` a display. The files work on every
 # system that has the C library and the GTK of this one or newer. On macOS they are for
 # both processors, on Windows for x86_64. It needs CMake, uv, Node, and for `test` Go.
+# For C#, which scripts/csharp.sh leaves out without it, it needs the SDK of .NET 10, and to try
+# that compiled ahead of time Clang, or on Windows the compiler of Visual Studio.
+#
+# The package for C# that `build` makes has the library of this platform alone. To look how one
+# for all is laid out without the other computers, put any file in the place of their libraries,
+# such as target/dist/runtimes/win-x64/native/nativane_ffi.dll, and run `nuget` and `test`.
 #
 # It has to work with the Bash of macOS, version 3.2, and with Git Bash.
 set -euo pipefail
 
 # shellcheck source=scripts/release/common.sh
 source "$(dirname "${BASH_SOURCE[0]}")/common.sh"
+# shellcheck source=scripts/release/nuget.sh
+source "$(dirname "${BASH_SOURCE[0]}")/nuget.sh"
 cd "$root"
 
 dist=$target/dist
@@ -67,6 +79,20 @@ npm_packages() {
     without_build_paths "$library_and_addon/nativane.node"
     install_typescript
     node scripts/release/npm.mts pack "$version" "$library_and_addon" "$dist"
+}
+
+# The package for C#, of the libraries in target/dist/runtimes.
+nuget() {
+    local files=$work/nuget targets_there
+    rm -rf "${files:?}"
+    mkdir -p "$files"
+    cp -R "$dist/runtimes" LICENSE "$files"
+    # Those of every platform that is in it.
+    targets_there=$(targets_in "$dist")
+    # shellcheck disable=SC2086 # Each is a word.
+    uv run --no-project python scripts/release/licences.py "$files/THIRD-PARTY.txt" $targets_there
+    pack_nuget "$root/bindings/csharp/src/Nativane/Nativane.csproj" "$files" "$dist/nuget" \
+        "$work/dotnet"
 }
 
 test_archive() {
@@ -131,13 +157,71 @@ test_npm() {
     )
 }
 
+test_nuget() {
+    local place version examples=bindings/csharp/examples way triple status
+    # Outside of the checkout, whose Directory.Build.props would count.
+    place=$(mktemp -d)
+    [[ ! $is_windows ]] || place=$(cygpath -m "$place")
+    nuget_place "$place" "$dist/nuget"
+    version=$(csharp_version)
+    # Cargo lets its tests look for libraries in its own directory. A program that lacks the one of
+    # the package would find that.
+    triple=$(rustc -vV | sed -n 's/^host: //p' | tr 'a-z-' 'A-Z_' | tr -d '\r')
+    [[ $is_windows || $is_macos ]] ||
+        export "CARGO_TARGET_${triple}_RUNNER=env -u LD_LIBRARY_PATH"
+
+    cat > "$work/Hello.cs" <<'END'
+using Nativane;
+
+new App("dev.nativane.Hello").Run(ui =>
+{
+    ui.Window().Title("Hello");
+    ui.Post(ui.Quit);
+});
+System.Console.WriteLine("it has run");
+END
+    nuget_program "$place" hello "$work/Hello.cs" Nativane "$version"
+    (cd "$place/hello" && dotnet run) | tee "$work/hello.log"
+    grep -q '^it has run' "$work/hello.log"
+
+    # The text that everyone reads first is the example that is tried.
+    diff <(sed -n '/^```csharp$/,/^```$/p' bindings/csharp/README.md | sed '1d;$d') \
+        <(sed 1d "$examples/counter/Program.cs")
+    nuget_program "$place" counter "$examples/counter/Program.cs" Nativane "$version"
+    dotnet build "$place/counter" -o "$place/out/counter/build"
+    operate "$place/out/counter/build"
+    publish_ways "$place" counter
+    for way in "${nuget_ways[@]}"; do
+        operate "$place/out/counter/$way"
+    done
+    publish_elsewhere "$place" counter "$dist/nuget/Nativane.$version.nupkg" nativane_ffi
+
+    # Without the library it says so.
+    rm "$place/out/counter/framework/$library"
+    status=0
+    "$place/out/counter/framework/counter$suffix" > "$work/missing.log" 2>&1 || status=$?
+    grep 'the library of Nativane cannot be loaded: there is none' "$work/missing.log"
+    ((status != 0))
+
+    nuget_program "$place" fsharp bindings/csharp/tests/FSharp/Program.fs Nativane "$version"
+    dotnet build "$place/fsharp"
+    rm -rf "${place:?}"
+}
+
 case ${1:-} in
     build)
         compile
         archive
         wheel
         npm_packages
+        mkdir -p "$dist/runtimes/$runtime/native"
+        cp "$work/lib/$library" "$dist/runtimes/$runtime/native"
+        ! with_csharp "the package for C#" || nuget
         ls -l "$dist"
+        ;;
+    nuget)
+        need_runtimes "$dist" "${runtimes[@]}"
+        ! with_csharp "the package for C#" || nuget
         ;;
     archive)
         compile
@@ -153,9 +237,15 @@ case ${1:-} in
         shift
         (($#)) || set -- "$(command -v node)"
         for node in "$@"; do test_npm "$node"; done
+        ! with_csharp "the test of the package for C#" || test_nuget
+        ;;
+    test-nuget)
+        cargo test --locked -p nativane --features inspect --test examples --no-run
+        mkdir -p "$work"
+        ! with_csharp "the test of the package for C#" || test_nuget
         ;;
     *)
-        echo "usage: scripts/release/library.sh build|archive|test [node...]" >&2
+        echo "usage: scripts/release/library.sh build|archive|nuget|test [node...]|test-nuget" >&2
         exit 2
         ;;
 esac

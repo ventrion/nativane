@@ -296,7 +296,7 @@ fn writer(out: &mut String, extension: &Extension, kind: &ExtensionKind) {
         code: |of| format!("f64::from({of}.code())"),
         text_len: |of| format!("{of}.len() as f64"),
         points_len: |of| format!("{of}.len() as f64"),
-        item: |of, at| format!("{of}[{at}]"),
+        item: |of, _, at| format!("{of}[{at}]"),
     };
     for shape in extension.kind_shapes(kind) {
         let mut parameters = String::new();

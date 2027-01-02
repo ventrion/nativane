@@ -25,7 +25,7 @@ browser(ui).address(address).grow(1);
 
 With `.on_address(move |now| address.set(now))` the signal follows the user. Without it, a user who goes to another page comes back.
 
-[examples/browser.rs](https://github.com/ventrion/nativane/blob/main/extensions/browser/examples/browser.rs) is a small browser, which is also there in [C++](https://github.com/ventrion/nativane/blob/main/extensions/browser/examples/browser.cpp), [Python](https://github.com/ventrion/nativane/blob/main/extensions/browser/examples/browser.py), [Go](https://github.com/ventrion/nativane/blob/main/extensions/browser/go/examples/browser/main.go) and [TypeScript](https://github.com/ventrion/nativane/blob/main/extensions/browser/typescript/examples/browser.ts). All functions are in [extension.toml](https://github.com/ventrion/nativane/blob/main/extensions/browser/extension.toml).
+[examples/browser.rs](https://github.com/ventrion/nativane/blob/main/extensions/browser/examples/browser.rs) is a small browser, which is also there in [C++](https://github.com/ventrion/nativane/blob/main/extensions/browser/examples/browser.cpp), [Python](https://github.com/ventrion/nativane/blob/main/extensions/browser/examples/browser.py), [Go](https://github.com/ventrion/nativane/blob/main/extensions/browser/go/examples/browser/main.go), [TypeScript](https://github.com/ventrion/nativane/blob/main/extensions/browser/typescript/examples/browser.ts) and [C#](https://github.com/ventrion/nativane/blob/main/extensions/browser/csharp/examples/browser/Program.cs). All functions are in [extension.toml](https://github.com/ventrion/nativane/blob/main/extensions/browser/extension.toml).
 
 ## What it needs
 
@@ -59,6 +59,7 @@ In Python the program is the interpreter, such as that of a virtual environment 
 
 - A program in Rust, C++ or Go does not start. The loader of the system names the file: `error while loading shared libraries: libwebkitgtk-6.0.so.4: cannot open shared object file: No such file or directory`.
 - In Python and TypeScript the application runs, and making a view is an error that ends with what to install: `the library nativane_browser cannot be loaded: libwebkitgtk-6.0.so.4: cannot open shared object file: No such file or directory. The variable NATIVANE_BROWSER_LIBRARY can name the file. The browser view needs WebKitGTK 6.0: install libwebkitgtk-6.0-4 on Debian and Ubuntu, or webkitgtk6.0 on Fedora`.
+- In C# making a view is the same error, without the variable. `Run` throws it if the view is made in the build function, and `OnError` is told of a later one.
 
 ## What it does
 
@@ -157,7 +158,7 @@ A menu that is open there, of the page or of a `<select>`, may stay until the us
 The browser view does not run on Windows or in a browser yet.
 
 - **In Rust** an application with it builds there and runs, but the place of the node stays empty: no page is shown, no event comes and no error says why.
-- **C++, Python and Go** have no package for Windows. **That for TypeScript** can be installed there, but has no library for it: making a view is an error that says so.
+- **C++, Python, Go and C#** have no package for Windows. **That for TypeScript** can be installed there, but has no library for it: making a view is an error that says so.
 
 ## Tried
 

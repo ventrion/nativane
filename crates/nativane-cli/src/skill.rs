@@ -35,6 +35,9 @@ const REFERENCES: &str = "reference";
 #[serde(rename_all = "lowercase")]
 pub(crate) enum Language {
     Cpp,
+    // Without this, its name would be `c-sharp`.
+    #[value(name = "csharp")]
+    CSharp,
     Go,
     Python,
     Rust,
@@ -44,8 +47,9 @@ pub(crate) enum Language {
 }
 
 impl Language {
-    const ALL: [Language; 5] = [
+    const ALL: [Language; 6] = [
         Language::Cpp,
+        Language::CSharp,
         Language::Go,
         Language::Python,
         Language::Rust,
@@ -55,6 +59,7 @@ impl Language {
     fn name(self) -> &'static str {
         match self {
             Language::Cpp => "cpp",
+            Language::CSharp => "csharp",
             Language::Go => "go",
             Language::Python => "python",
             Language::Rust => "rust",
@@ -62,10 +67,12 @@ impl Language {
         }
     }
 
-    /// The files by which a project shows that it uses the language.
+    /// The files by which a project shows that it uses the language. With a `*` at the
+    /// beginning one is any file whose name ends like this.
     fn signs(self) -> &'static [&'static str] {
         match self {
             Language::Cpp => &["CMakeLists.txt"],
+            Language::CSharp => &["*.csproj"],
             Language::Go => &["go.mod"],
             Language::Python => &["pyproject.toml"],
             Language::Rust => &["Cargo.toml"],
@@ -80,6 +87,10 @@ impl Language {
             Language::Cpp => (
                 include_str!("../skill/reference/own-control-cpp.md"),
                 include_str!("../skill/reference/cpp.md"),
+            ),
+            Language::CSharp => (
+                include_str!("../skill/reference/own-control-csharp.md"),
+                include_str!("../skill/reference/csharp.md"),
             ),
             Language::Go => (
                 include_str!("../skill/reference/own-control-go.md"),
@@ -673,7 +684,7 @@ fn link(
 fn detected(project: &Project) -> Vec<(Language, &'static str)> {
     let has = |sign: &str| {
         let mut folders = project.above.iter();
-        folders.any(|folder| folder.join(sign).is_file())
+        folders.any(|folder| has_sign(folder, sign))
     };
     let mut found: Vec<_> = Language::ALL
         .into_iter()
@@ -687,6 +698,18 @@ fn detected(project: &Project) -> Vec<(Language, &'static str)> {
         found.retain(|(_, sign)| *sign != "package.json");
     }
     found
+}
+
+/// Whether the folder has a file of this name, as [`Language::signs`] has it.
+fn has_sign(folder: &Path, sign: &str) -> bool {
+    let Some(end) = sign.strip_prefix('*') else {
+        return folder.join(sign).is_file();
+    };
+    fs::read_dir(folder).is_ok_and(|entries| {
+        entries.flatten().any(|entry| {
+            entry.file_name().to_string_lossy().ends_with(end) && entry.path().is_file()
+        })
+    })
 }
 
 fn names(languages: &[Language]) -> String {
@@ -788,10 +811,9 @@ fn install(
         project.described(),
         names(&languages),
     );
-    // A new project shows no language, and four references are three too many.
+    // A new project shows no language, and most of the references are too many.
     if !asked && detected(project).is_empty() {
-        output +=
-            "Only those of one language: `nativane skill install --language cpp|go|python|rust`\n";
+        output += "Only those of one language: `nativane skill install --language cpp|csharp|go|python|rust`\n";
     }
     for (one, kind) in agents {
         output += &match kind {

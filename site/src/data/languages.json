@@ -3,5 +3,6 @@
   { "id": "cpp", "name": "C++", "fence": "cpp", "setup": "Build with it" },
   { "id": "python", "name": "Python", "fence": "python", "setup": "Install it" },
   { "id": "go", "name": "Go", "fence": "go", "setup": "Depend on it" },
-  { "id": "typescript", "name": "TypeScript", "fence": "ts", "setup": "Install it" }
+  { "id": "typescript", "name": "TypeScript", "fence": "ts", "setup": "Install it" },
+  { "id": "csharp", "name": "C#", "fence": "csharp", "setup": "Install it", "experimental": true }
 ]

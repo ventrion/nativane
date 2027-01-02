@@ -362,6 +362,7 @@ cl /LD /O2 stars_win32.c /link /EXPORT:stars_new /EXPORT:stars_show /EXPORT:star
 # macOS
 clang -dynamiclib -fobjc-arc -O2 stars_appkit.m -o libstars.dylib -framework AppKit
 ```
+
 ## 4. Mouse, keys and focus
 
 What the mouse can do, the keys must do too. Here a click on a star chooses it. The arrows go one up or down, Home and End go to the ends, and a digit chooses directly.
@@ -1011,7 +1012,7 @@ await run("dev.nativane.GuideOwnControl", build);
 - **In a ScrollView** the control moves along and is cut off at the edge. Nothing is needed for that.
 - **Threads.** The control belongs to the thread of the application, like the nodes. See [Work that takes long](https://github.com/ventrion/nativane/blob/main/docs/guides/thread.md).
 - **What `follow` runs** may come at any time until the node is destroyed, also while the host is hidden. So the function must not need the control to be seen.
-- **Errors in C.** No exception of C++, panic of Go or error of TypeScript may leave a function that C has called.
+- **Errors in C.** No exception of C++ or C#, panic of Go or error of TypeScript may leave a function that C has called.
 - **Windows and Python:** `ctypes` keeps no function that you give to Windows. Keep it yourself, or the program crashes later.
 - **Tests.** Let the test press the keys and click, and compare the picture of the control before and after. `nativane screenshot stars` takes one.
 

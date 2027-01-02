@@ -1,0 +1,15 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Stands for a Nativane before this one, for OlderPackage to be compiled with. -->
+  <PropertyGroup>
+    <AssemblyName>Nativane</AssemblyName>
+    <AssemblyVersion>0.0.0.1</AssemblyVersion>
+    <TargetFramework>net10.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="Nativane.cs" />
+  </ItemGroup>
+</Project>
