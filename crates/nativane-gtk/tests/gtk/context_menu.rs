@@ -8,7 +8,7 @@ use nativane_core::{
 };
 
 use crate::list::list_in;
-use crate::support::{Ui, gtk_test, px, take_warnings, text, wait_until};
+use crate::support::{Ui, change_while_animated, gtk_test, px, take_warnings, text, wait_until};
 use crate::table::Names;
 use crate::x11::{DOWN, ESCAPE, F10, RETURN, User};
 
@@ -497,6 +497,31 @@ fn a_menu_is_as_high_as_its_entries() {
             user.press(ESCAPE);
             scene.wait_for_no_menu(node);
         }
+    });
+}
+
+/// The theme of GTK animates the scroll bar of a menu that has just opened, which is not
+/// shown, but has a part in how small the menu may be. A menu with one entry is no larger
+/// than that, and GTK closes one that has become too small.
+#[test]
+fn a_menu_with_one_entry_stays_open_as_it_changes() {
+    gtk_test(|| {
+        let scene = Scene::new();
+        let label = scene.ui.add(
+            scene.column,
+            WidgetKind::Label,
+            &[titled("Right-click here")],
+        );
+        let (_, item) = scene.give(label, "One");
+        let user = scene.user();
+        scene.right_click(&user, label);
+        wait_until("the menu", || scene.open_at(label).is_some());
+        let popover = scene.open_at(label).unwrap();
+        let mut texts = ["Two", "One"].into_iter().cycle();
+        change_while_animated(&scene.gtk(), || {
+            scene.ui.set(item, PropertyId::Text, texts.next().unwrap());
+        });
+        assert!(popover.is_mapped(), "the menu has closed");
     });
 }
 
