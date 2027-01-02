@@ -1,0 +1,3 @@
+#!/bin/sh
+# What Orca says about one command of the seat, see hear.py.
+exec python3 /work/scripts/desktops/hear.py "$@"

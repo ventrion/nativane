@@ -1,0 +1,3 @@
+#!/bin/sh
+# What an application tells a screen reader, see atree.py.
+exec python3 /work/scripts/desktops/atree.py "$@"
