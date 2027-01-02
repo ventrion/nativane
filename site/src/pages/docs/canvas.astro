@@ -4,7 +4,7 @@
 import Page from '../../layouts/Page.astro';
 import Pictures from '../../components/Pictures.astro';
 import Contents from '../../components/Contents.astro';
-import { codeOf, markdown, withoutExtension } from '../../lib/markdown.ts';
+import { codeOf, markdown } from '../../lib/markdown.ts';
 import { document } from '../../lib/repo.ts';
 
 const about = document('docs/canvas.md');
@@ -13,11 +13,14 @@ const making = document('extensions/canvas/skills/nativane-canvas/making.md');
 const languageOf = (body: string) =>
   codeOf(body)
     .replace(/^\| Pen \| Rust \|[\s\S]*?\n\n/m, (table) => `<div class="in-language" data-lang="rust cpp python">\n\n${table}</div>\n\n`)
-    .replace(/^## In Go\n[\s\S]*$/m, (part) => `<div class="in-language" data-lang="go">\n\n${part}\n\n</div>\n`);
+    .replace(
+      /^## In (Go|TypeScript)\n[\s\S]*?(?=^## |(?![\s\S]))/gm,
+      (part, name) => `<div class="in-language" data-lang="${name.toLowerCase()}">\n\n${part}\n\n</div>\n\n`,
+    );
 const parts = await Promise.all(
   [
     { text: about.body.replace(/<!--[\s\S]*?-->/g, ''), from: about.file },
-    { text: `## ${making.title}\n\n${withoutExtension('The canvas')}${languageOf(making.body).replace(/^## /gm, '### ')}`, from: making.file },
+    { text: `## ${making.title}\n\n${languageOf(making.body).replace(/^## /gm, '### ')}`, from: making.file },
   ].map(({ text, from }) => markdown(text, { from })),
 );
 const headings = parts.flatMap((part) => part.headings).filter((heading) => heading.depth === 2);
