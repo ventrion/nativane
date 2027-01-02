@@ -40,7 +40,8 @@ tests![
     tab_goes_into_the_tree_and_out_again_in_both_directions,
     tab_goes_around_where_nothing_else_is,
     tab_goes_on_in_the_tree_and_out_of_it_from_where_the_focus_was,
-    tab_goes_on_from_what_had_the_focus_last_in_the_window,
+    tab_goes_on_in_the_tree_that_had_the_focus_last,
+    a_control_of_the_program_that_had_the_focus_ends_the_place,
     return_stays_in_the_tree_and_escape_leaves_it,
     a_primary_button_leaves_the_window_its_default_button,
     the_program_gives_the_view_the_focus,
@@ -655,8 +656,8 @@ fn tab_goes_on_in_the_tree_and_out_of_it_from_where_the_focus_was() {
     assert!(around.has_focus(&around.before));
 }
 
-/// The place in a tree ends as another one gets the focus, or a control of the program.
-fn tab_goes_on_from_what_had_the_focus_last_in_the_window() {
+/// The place in a tree ends as another one in the window gets the focus.
+fn tab_goes_on_in_the_tree_that_had_the_focus_last() {
     let page = page();
     let around = Around::new();
     let in_first = [(); 2].map(|()| page.add(WidgetKind::TextInput, ""));
@@ -701,13 +702,27 @@ fn tab_goes_on_from_what_had_the_focus_last_in_the_window() {
         enable(in_first[0]);
         enable(in_second[0]);
     }
-    focus(in_first[0]);
-    disable(in_first[0]);
+}
+
+/// Nothing of the program tells the core of it.
+fn a_control_of_the_program_that_had_the_focus_ends_the_place() {
+    let page = page();
+    let around = Around::new();
+    let [first, second] = [(); 2].map(|()| page.add(WidgetKind::TextInput, ""));
+    around.put(&page);
+    around.show();
+    page.settle();
+    page.app.focus(first).unwrap();
+    page.settle();
+    page.set(first, PropertyId::Enabled, false);
+    page.settle();
     around.window.makeFirstResponder(Some(&around.after));
     turn_loop();
     around.window.makeFirstResponder(None);
+    around.seen.take();
     around.tap(TAB);
-    assert!(around.has_focus(&around.before));
+    assert!(!page.has_focus(second));
+    assert_eq!(around.seen.take(), ["key"], "the program gets it");
 }
 
 fn return_stays_in_the_tree_and_escape_leaves_it() {
