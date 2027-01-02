@@ -28,7 +28,7 @@ An agent that writes a control of its own could only test what the application s
 
 **On Wayland the pointer is not taken out of another window of the application.** The compositor would go on to send its movements, and GDK would give them to the window that it was told of last. So the input is refused while the person points at another window of the program.
 
-**On macOS `hover` tells a widget that the pointer comes and goes, and no more.** Tried on macOS 15, 26 and 27, in front and behind, with every way to say when an `NSTrackingArea` is active:
+**On macOS `hover` tells a widget that the pointer comes and goes, and no more.** Tried on macOS 15, 26 and 27, with areas that are always active and with those of the window in front. The application itself never was in front: the runners of GitHub did not give it that. So this is still to be tried there:
 
 - An `NSEvent` of `enterExitEvent…` whose `trackingNumber` is the address of the area reaches the owner of the area as `mouseEntered:` or `mouseExited:`. Nothing promises that number, so the event is asked for its `trackingArea` first.
 - A `mouseMoved` that is posted reaches no area, neither as an `NSEvent` nor made from a `CGEvent` with the number of the window, also after `mouseEntered:`. AppKit follows the real pointer there. `cursorUpdate` does not arrive either.
