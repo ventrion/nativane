@@ -83,17 +83,21 @@ with tarfile.open(one("*.tgz")) as package:
 PYTHON
 
 # On npm there is one package with the libraries of all platforms.
-mkdir other joined
+mkdir other
 tar -xzf target/packages/acme-gauge/acme-gauge-"$version"-*.tgz -C other
 mv other/package/lib/* other/package/lib/another
 tar -czf another.tgz -C other package
-node ../nativane/scripts/release/npm.mts join joined target/packages/acme-gauge/*.tgz another.tgz
-tar -tzf "joined/acme-gauge-$version.tgz" > inside
+../nativane/scripts/release/extension.sh join target/packages/acme-gauge/*.tgz another.tgz
+tar -tzf "target/packages/acme-gauge/joined/acme-gauge-$version.tgz" > inside
 [[ $(grep -c '^package/lib/[^/]*/[^/]*acme_gauge\.' inside) == 2 ]] ||
     fail "the package for npm has not the libraries of both platforms: $(cat inside)"
-if node ../nativane/scripts/release/npm.mts join joined another.tgz another.tgz > refused 2>&1 ||
+if ../nativane/scripts/release/extension.sh join another.tgz another.tgz > refused 2>&1 ||
     ! grep -q 'two of the packages are for another' refused; then
     fail "two packages for one platform are not refused"
+fi
+if node ../nativane/scripts/release/npm.mts join whole 'linux macos' another.tgz > refused 2>&1 ||
+    ! grep -q 'no library for linux-x64, linux-arm64, darwin-universal' refused; then
+    fail "a package without the library for a platform is not refused: $(cat refused)"
 fi
 
 # What does not fit the version of Nativane is refused before anything is built.

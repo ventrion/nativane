@@ -913,6 +913,7 @@ test_typescript() {
     fi
     scripts/typescript-addon.sh "$out" "${flags[@]}"
     build_extension_test
+    build_canvas_stand_in
     export NATIVANE_EXTENSION_TEST_LIBRARY=$extension_test
     typescript_packages
     cd "$files"
@@ -923,7 +924,6 @@ test_typescript() {
     [[ $backend != headless ]] || tests=(tests/*.test.ts)
     # The pen of the canvas, with the library in whose hand its clock is.
     tests+=(../../extensions/canvas/typescript/tests/pen.test.ts)
-    build_canvas_stand_in
     NATIVANE_TEST_BACKEND=$backend NATIVANE_ADDON=$addon NATIVANE_CANVAS_LIBRARY=$canvas_stand_in \
         run 240 ${beside[@]+"${beside[@]}"} node --test "${tests[@]}"
     cd "$root"

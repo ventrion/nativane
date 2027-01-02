@@ -129,9 +129,43 @@ jobs:
           path: target/packages
           if-no-files-found: error
 
+  # On npm an extension is one package with the libraries of all platforms: what is tried below
+  # is what is published.
+  join:
+    needs: library
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: rustup toolchain install "$RUST" --profile minimal && rustup default "$RUST"
+      - run: pipx install uv==0.12.9
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          package-manager-cache: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: extensions-*
+          path: all
+      # An error if the library for a platform is missing.
+      - run: |
+          for one in extensions/*/; do
+              name=nativane-$(basename "$one")
+              (cd "$one" && ../../scripts/release/extension.sh join ../../all/*/"$name"/*.tgz)
+              mkdir -p "joined/$name"
+              cp "target/packages/$name/joined/"*.tgz "joined/$name"
+          done
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: joined
+          path: joined
+          if-no-files-found: error
+
   # An application in C++, Go, Python and TypeScript with these files, started and operated.
   try:
-    needs: library
+    needs: [library, join]
     strategy:
       fail-fast: false
       matrix:
@@ -189,6 +223,18 @@ jobs:
         with:
           name: extensions-${{ matrix.name }}
           path: target/packages
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: joined
+          path: joined
+      # In place of the one that has the library for this platform alone.
+      - run: |
+          for one in joined/*/; do
+              name=$(basename "$one")
+              [[ -d target/packages/$name ]] || continue
+              rm "target/packages/$name/"*.tgz
+              cp "$one"*.tgz "target/packages/$name"
+          done
       - if: runner.os == 'Linux'
         run: >-
           dbus-run-session -- xvfb-run --auto-servernum
@@ -221,7 +267,7 @@ jobs:
   # while, so nothing waits for this: whoever approves the publication looks at it, or
   # tries the files on a Mac of their own (docs/releasing.md).
   try-arm-mac:
-    needs: library
+    needs: [library, join]
     strategy:
       matrix:
         include:
@@ -295,12 +341,8 @@ jobs:
     timeout-minutes: 15
     environment: release
     permissions:
-      contents: read
       id-token: write
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
       # Its npm asks for a token by itself, as the packages trust this workflow.
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
@@ -312,19 +354,15 @@ jobs:
           path: all
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          pattern: extensions-*
-          path: packages
-      # An extension is one package with the libraries of all platforms.
-      - run: |
-          mkdir joined
-          for one in $EXTENSIONS; do
-              node scripts/release/npm.mts join joined packages/*/"nativane-$one"/*.tgz
-          done
+          name: joined
+          path: joined
       # Those for the platforms first, as that of TypeScript asks for them. It is the same from
-      # each platform. What is there already is left out, so that a run can be repeated.
+      # each platform. The extensions are last. What is there already is left out, so that a run
+      # can be repeated.
       - run: |
-          for file in ./all/*/nativane-*-*-*.tgz ./all/library-linux-x86_64/nativane-[0-9]*.tgz \
-              ./joined/*.tgz; do
+          files=(./all/*/nativane-*-*-*.tgz ./all/library-linux-x86_64/nativane-[0-9]*.tgz)
+          for one in $EXTENSIONS; do files+=("./joined/nativane-$one"/*.tgz); done
+          for file in "${files[@]}"; do
               one=$(tar -xzOf "$file" package/package.json | jq -r '.name + "@" + .version')
               if npm view "$one" version > /dev/null 2>&1; then
                   echo "$one is published already"

@@ -13,9 +13,10 @@
 //     Makes the package of the extension in <directory>, as a file in <to>, with the library for
 //     the platform on which this runs. <work> has that in `lib`, and its licences in `licences`.
 //
-//   node scripts/release/npm.mts join <to> <file>...
+//   node scripts/release/npm.mts join <to> <systems> <file>...
 //     Makes of the packages of one extension, each for another platform, the one that is
-//     published, with the libraries of all.
+//     published, with the libraries of all. <systems> names those for which there has to be each
+//     library, as in `linux macos windows`, or is empty.
 //
 //   node scripts/release/npm.mts try-extension <version> <packed> <directory> <package> <project>
 //     Has npm install the file <package> of the extension in <directory>, with Nativane in this
@@ -165,7 +166,10 @@ function packExtension(directory: string, from: string, to: string): void {
   if (readme !== undefined) cpSync(readme, join(made, "README.md"));
   // The licences of what is in a library are beside it, as they differ.
   const libraries = join(made, "lib", PLATFORM);
-  cpSync(join(from, "lib"), libraries, { recursive: true });
+  // On Windows there is a library for the linker too, which nobody needs here.
+  for (const file of readdirSync(join(from, "lib")).filter((name) => !name.endsWith(".lib"))) {
+    cpSync(join(from, "lib", file), join(libraries, file));
+  }
   for (const file of readdirSync(join(from, "licences"))) {
     cpSync(join(from, "licences", file), join(file.startsWith("LICENSE") ? made : libraries, file));
   }
@@ -199,7 +203,10 @@ function packExtension(directory: string, from: string, to: string): void {
   rmSync(work, { recursive: true });
 }
 
-function joinPackages(to: string, files: string[]): void {
+/** The systems as an extension names them, and as Node does. */
+const SYSTEMS: Record<string, string> = { linux: "linux", macos: "darwin", windows: "win32" };
+
+function joinPackages(to: string, systems: string, files: string[]): void {
   const work = mkdtempSync(join(tmpdir(), "nativane-join-"));
   const all = files.map((file, at) => {
     const directory = join(work, String(at));
@@ -221,11 +228,19 @@ function joinPackages(to: string, files: string[]): void {
       cpSync(join(other, "lib", platform), into, { recursive: true });
     }
   }
+  const { name, version } = JSON.parse(manifest);
+  const there = readdirSync(join(first, "lib")).sort();
+  const wanted = systems.split(" ").filter((system) => system !== "").flatMap((system) =>
+    Object.keys(PLATFORMS).filter((platform) => PLATFORMS[platform]?.os === SYSTEMS[system])
+  );
+  // What is published cannot be replaced.
+  const missing = wanted.map((platform) => platform.slice("@nativane/".length))
+    .filter((platform) => !there.includes(platform));
+  if (missing.length > 0) throw new Error(`${name} has no library for ${missing.join(", ")}`);
+  mkdirSync(to, { recursive: true });
   packDirectory(first, to);
   rmSync(work, { recursive: true });
-  const { name, version } = JSON.parse(manifest);
-  const has = files.length === 1 ? "one platform" : `${files.length} platforms`;
-  console.log(`${packed(name, version)} has the libraries for ${has}`);
+  console.log(`${packed(name, version)} has the libraries for ${there.join(", ")}`);
 }
 
 /** The registry of npm, for what is not ours. */
@@ -378,14 +393,16 @@ async function attempt(version: string, from: string, project: string): Promise<
 }
 
 const [, , command = "", ...words] = process.argv;
-// The version is no path.
-const given = words.map((word) => /^\d+\.\d+\.\d+$/.test(word) ? word : resolve(word));
+// A version is no path, nor are the names of systems.
+const given = words.map((word, at) =>
+  /^\d+\.\d+\.\d+$/.test(word) || (command === "join" && at === 1) ? word : resolve(word)
+);
 const [one = "", two = "", three = "", four = "", five = ""] = given;
 const COMMANDS: Record<string, [words: number, () => void | Promise<void>]> = {
   "pack": [3, () => pack(one, two, three)],
   "try": [3, () => attempt(one, two, three)],
   "pack-extension": [3, () => packExtension(one, two, three)],
-  "join": [given.length > 1 ? given.length : 2, () => joinPackages(one, given.slice(1))],
+  "join": [Math.max(given.length, 3), () => joinPackages(one, two, given.slice(2))],
   "try-extension": [5, () => attemptExtension(one, two, three, four, five)],
 };
 const [count, run] = COMMANDS[command] ?? [-1];
