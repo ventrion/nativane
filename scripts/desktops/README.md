@@ -3,7 +3,7 @@
 For a person, or an agent, who looks for what the GTK4 backend gets wrong on a real desktop: GNOME
 Shell or KWin with Wayland, each headless in a container, with a pointer and keyboard from outside
 of the application and pictures of the whole screen. It is not a part of the checks. The images are
-the image of the GTK checks with about 600 MB (GNOME, 3.1 GB in all) or 450 MB (KDE) on top, and
+the image of the GTK checks with about 600 MB (GNOME, 3.1 GB in all) or 500 MB (KDE) on top, and
 the build of the examples takes 2 GB in `target/desktops`.
 
 ```sh
@@ -37,7 +37,13 @@ Places are logical pixels of the screen, so at a scale of 2 half those of a pict
 With GNOME, `gsettings set org.gnome.desktop.interface color-scheme prefer-dark`,
 `text-scaling-factor`, `enable-animations`, and
 `org.gnome.desktop.a11y.interface high-contrast`. KWin alone has none of the settings of a Plasma
-session; `kwriteconfig6` and the portal of KDE give applications the colour scheme.
+session, but the portal of KDE gives applications the colour scheme of `~/.config/kdeglobals`, when
+it is told of a change (the title bar, which KWin draws, keeps its colours):
+
+```sh
+cp /usr/share/color-schemes/BreezeDark.colors ~/.config/kdeglobals
+gdbus emit --session --object-path /KGlobalSettings --signal org.kde.KGlobalSettings.notifyChange 0 0
+```
 
 ## What is not as on a real desktop
 
@@ -55,5 +61,5 @@ On 2027-01-02, with GTK 4.18, GNOME Shell 48.7 and KWin 6.3.6, without a graphic
 and an agent beside the person. With GNOME also scales of 1.5 and 2, high contrast, a larger font
 and no animations. What was found is in [docs/state.md](../../docs/state.md).
 
-Not with KWin: other scales than 1, and the settings of a desktop. Not at all: a session of Plasma,
+Not with KWin: other scales than 1, and the settings of a desktop but the dark colours. Not at all: a session of Plasma,
 two monitors, screen readers, input methods, saving a file through the portal, and the other examples.
