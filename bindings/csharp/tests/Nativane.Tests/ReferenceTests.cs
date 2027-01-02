@@ -1,13 +1,8 @@
 // The code in C# of the skill for coding agents (`skills/nativane`): `cargo xtask gen` copies what
 // stands between the markers into its reference. Here each part runs. The widgets of the platform
-// are in HostedTests.cs.
-using System;
+// are in HostedTests.cs. What `ImplicitUsings` brings is not named, so a part that needs more does
+// not compile here. `System.Collections` is for the steps of the tests.
 using System.Collections;
-using System.Collections.Generic;
-using System.IO;
-using System.Linq;
-using System.Threading;
-using System.Threading.Tasks;
 using static Nativane.Tests.Library;
 using static Nativane.Tests.Support;
 
