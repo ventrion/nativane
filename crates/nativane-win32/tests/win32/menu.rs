@@ -9,6 +9,12 @@ use nativane_core::{
     Action, ActionError, Application, EventKind, MenuRole, PropertyId, Value, WidgetKind,
 };
 use nativane_win32::windows::Win32::Foundation::{LPARAM, LRESULT, WPARAM};
+use nativane_win32::windows::Win32::System::Com::{
+    CLSCTX_INPROC_SERVER, COINIT_APARTMENTTHREADED, CoCreateInstance, CoInitializeEx,
+    CoTaskMemFree, CoUninitialize,
+};
+use nativane_win32::windows::Win32::System::DataExchange::GlobalGetAtomNameW;
+use nativane_win32::windows::Win32::UI::Accessibility::{CAccPropServices, IAccPropServices};
 use nativane_win32::windows::Win32::UI::Input::KeyboardAndMouse::{
     VIRTUAL_KEY, VK_A, VK_ADD, VK_C, VK_CONTROL, VK_DELETE, VK_DOWN, VK_ESCAPE, VK_F, VK_F4,
     VK_F10, VK_M, VK_MENU, VK_OEM_MINUS, VK_OEM_PLUS, VK_Q, VK_RETURN, VK_RIGHT, VK_S, VK_SHIFT,
@@ -719,6 +725,59 @@ fn entries_keep_their_names_when_another_thread_ends() {
     end.send(()).unwrap();
     other.join().unwrap();
     named_and_found(scene);
+}
+
+/// How many atoms Windows has for the names of this entry. All programs of the session share
+/// the room for them, and they stay when a program ends.
+fn atoms_of(menu: wm::HMENU, place: u32) -> usize {
+    // SAFETY: the class is that of the interface. Windows makes the identity, says how long
+    // it is, and leaves it to the caller. `name` is there for the calls to write into.
+    unsafe {
+        let services: IAccPropServices =
+            CoCreateInstance(&CAccPropServices, None, CLSCTX_INPROC_SERVER).unwrap();
+        let (mut identity, mut length) = (std::ptr::null_mut(), 0);
+        services
+            .ComposeHmenuIdentityString(menu, place + 1, &mut identity, &mut length)
+            .unwrap();
+        let bytes = std::slice::from_raw_parts(identity, length as usize);
+        let wanted: String = bytes.iter().map(|byte| format!("{byte:02X}")).collect();
+        CoTaskMemFree(Some(identity.cast()));
+        let is_one = |atom: &u16| {
+            let mut name = [0; 256];
+            let length = GlobalGetAtomNameW(*atom, &mut name) as usize;
+            String::from_utf16_lossy(&name[..length]).contains(&wanted)
+        };
+        (0xC000..=0xFFFF).filter(is_one).count()
+    }
+}
+
+#[test]
+fn nothing_stays_of_the_names_of_entries() {
+    // The thread has COM after the application too, for what the test asks.
+    // SAFETY: goes with the call at the end.
+    unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED) }.unwrap();
+    let scene = Scene::new();
+    let save = scene.item(scene.file, &[titled("Save")]);
+    let set = |name: &str, description: &str| {
+        for node in [scene.file, save] {
+            scene.ui.set(node, PropertyId::AccessibleLabel, name);
+            let property = PropertyId::AccessibleDescription;
+            scene.ui.set(node, property, description);
+        }
+        scene.ui.settle();
+    };
+    set("First", "One");
+    set("Second", "Another");
+    // SAFETY: take handles, valid or not.
+    let menus = unsafe {
+        let bar = wm::GetMenu(scene.handle());
+        [bar, wm::GetSubMenu(bar, 0)]
+    };
+    assert_eq!(menus.map(|menu| atoms_of(menu, 0)), [1, 1]);
+    drop(scene);
+    assert_eq!(menus.map(|menu| atoms_of(menu, 0)), [0, 0]);
+    // SAFETY: goes with the call at the beginning.
+    unsafe { CoUninitialize() };
 }
 
 #[test]

@@ -387,10 +387,11 @@ impl Names {
             (PROPID_ACC_DESCRIPTION, description),
             (FullDescription_Property_GUID, description),
         ] {
+            // Also before another text, as Windows would keep what it has made for the first one
+            // until the user logs out.
+            // SAFETY: Windows refuses a handle that is none, and to take back what was not set.
+            let _ = unsafe { services.ClearHmenuProps(menu, child, &[property]) };
             if text.is_empty() {
-                // SAFETY: Windows refuses a handle that is none. It also refuses to take back
-                // what was never set.
-                let _ = unsafe { services.ClearHmenuProps(menu, child, &[property]) };
                 continue;
             }
             let wide = wide(text);

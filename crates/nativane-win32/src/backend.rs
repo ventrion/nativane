@@ -528,6 +528,7 @@ impl Drop for Win32Backend {
         // The controls go with the window that they are in.
         for node in shared.nodes.take().into_values() {
             shared.forget_names(&node);
+            drop(shared.forget_entry(node.entry));
             if let Some(window) = node.window {
                 window.bar.iter().for_each(|bar| shared.forget_bar(bar));
                 sys::destroy(window.handle);
