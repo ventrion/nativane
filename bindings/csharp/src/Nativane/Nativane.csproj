@@ -1,5 +1,5 @@
 <Project Sdk="Microsoft.NET.Sdk">
-  <!-- The binding for C#, and its package for NuGet. Experimental: it is not published yet.
+  <!-- The binding for C#, and its package for NuGet. Experimental.
        scripts/release/library.sh makes the package, which has the library for all platforms. -->
   <PropertyGroup>
     <!-- The version of the workspace: `cargo xtask version` writes it. -->

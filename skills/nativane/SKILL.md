@@ -37,9 +37,8 @@ Do not search for these, they do not exist yet:
 - No tooltips, timers, drag and drop or notifications, and only texts on the clipboard. No way to read or set how far a ScrollView is scrolled, only to scroll to a node.
 - No styling of controls: no fonts, colors or borders of your own. Controls look as the platform draws them; what you draw yourself goes on a canvas.
 - The browser has only Rust, and shows no Menus, context menus or dialogs for files (Rust can ask for both): it runs without them, so give what matters a Button too.
-- The browser view does not run on Windows or in the browser, and has no packages yet: they are made and tried for Linux and macOS, and the next release publishes them.
-- TypeScript cannot yet show a page of Nativane in a program that exists already. Its packages, with those of the canvas and the browser view, come to npm with the next release.
-- C# has no packages yet: they are made and tried, and wait for its first release. Until then [you build it from the repository](https://nativane.dev/docs/start/csharp/).
+- The browser view does not run on Windows or in the browser.
+- TypeScript cannot yet show a page of Nativane in a program that exists already.
 - C++ packages are not in the registries of vcpkg and Conan: the repository has [recipes for both](https://nativane.dev/docs/install-cpp/), and each release an archive.
 
 ## How an application is written

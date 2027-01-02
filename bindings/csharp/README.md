@@ -22,7 +22,7 @@ new App("dev.nativane.Counter").Run(ui =>
 
 `App` starts an application, `ui` makes its nodes and states, and the methods of a node build and change it. A handler may be `async`: what follows an `await` is back on the thread of the application.
 
-Install it with `dotnet add package Nativane --prerelease`. Before the first release with C#, NuGet has only an empty package, which keeps the name: [build it from the repository](https://nativane.dev/docs/start/csharp/) until then. The [reference](https://nativane.dev/docs/reference/csharp/) has all kinds, methods and rules, and the [guides](https://nativane.dev/docs/guides/) a whole program for each task.
+Install it with `dotnet add package Nativane --prerelease`. The [reference](https://nativane.dev/docs/reference/csharp/) has all kinds, methods and rules, and the [guides](https://nativane.dev/docs/guides/) a whole program for each task.
 
 ## What it needs
 

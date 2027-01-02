@@ -2,22 +2,15 @@
 
 The order in which the gaps of [the state of Nativane](state.md) are closed. The owner has agreed to it on 2027-01-01. Each version begins with a proposal in [docs/proposals](proposals/), which says what the API looks like in every language, what each platform has for it, and what the owner has to decide; nothing is built before that. What a version finds out may change the next ones. There are no dates.
 
-## 0.3.0: what is in work
+## Alongside: trying it for real
 
-- **The browser view,** experimental, with GTK4 and on macOS.
-- **Input for a NativeHost:** an agent tries a control that it has written with the mouse and the keys.
-- **TypeScript** for Node.
-- **C#,** experimental at first: in this repository and outside of the required checks, until it meets the conditions of the [proposal](proposals/csharp-binding.md#where-it-stands). The binding, its packages and its documentation are written; its first release on NuGet is a decision of the owner.
-- **The texts of menu entries** such as Copy and Quit in the language of the user, with GTK4.
-- **C++:** all ways to install it are described in one place: the archive of a release with CMake or pkg-config, CMake's FetchContent, and the library built from the source. Recipes for vcpkg and Conan are in the repository, tried by our checks, for whoever wants them. They are not published there.
+Most was tried on virtual screens. GNOME and KDE with Wayland, Orca, NVDA and the input methods of Linux have been tried since, and what they found is repaired or named in [the state](state.md). Still to do:
 
-## Alongside, from now on: trying it for real
+- **VoiceOver,** with the same small program as the other screen readers. It needs the Mac of a person.
 
-Everything was tried on virtual screens so far. These trials come early, as they can change what follows:
+## C#
 
-- **Desktops:** GNOME and KDE with Wayland, with their window managers, scales and dark mode.
-- **Screen readers:** Orca, NVDA and VoiceOver, each with the same small program: what is said, in which order, and what is missing. VoiceOver needs the Mac of a person.
-- **Input methods on Linux:** IBus and Fcitx.
+It is experimental, outside of the required checks, until it meets the conditions of the [proposal](proposals/csharp-binding.md#where-it-stands).
 
 ## 0.4.0: whole forms
 

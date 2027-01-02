@@ -41,7 +41,7 @@ ${guides.map((g) => `- [${g.title}](${at(`/docs/guides/${g.file.split('/').at(-1
 - [The canvas: charts and drawings with parts to choose](${at('/docs/canvas/')})
 - [The browser view, experimental: web pages in an application](${at('/docs/browser/')})
 - [Put Nativane into an application that you have](${at('/docs/guides/embedding/')})
-- [Write an extension: a widget of your own for Rust, C++, Python, Go and C#](${at('/docs/extensions/')})
+- [Write an extension: a widget of your own for Rust, C++, Python, Go, TypeScript and C#](${at('/docs/extensions/')})
 
 ## For choosing a toolkit
 
