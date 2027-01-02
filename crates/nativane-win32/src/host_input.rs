@@ -633,6 +633,10 @@ impl Giving<'_> {
 
     /// Releases the button, if one is held.
     async fn release(&self, pointer: &mut Pointer) {
+        if self.alone.has_dragged_out() {
+            // With the button up it would drop what it drags.
+            until(|| !self.alone.is_dragging_out()).await;
+        }
         let receiver = pointer.receiver();
         let is_held = pointer.pressed.is_some();
         self.let_go(pointer);

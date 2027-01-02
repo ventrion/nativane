@@ -129,6 +129,23 @@ pub fn hold(key: VIRTUAL_KEY, times: usize) {
     inject(&vec![keyboard(key, false); times]);
 }
 
+/// Holds a key until this is dropped.
+pub struct HeldKey(VIRTUAL_KEY);
+
+impl HeldKey {
+    #[track_caller]
+    pub fn new(key: VIRTUAL_KEY) -> HeldKey {
+        hold(key, 1);
+        HeldKey(key)
+    }
+}
+
+impl Drop for HeldKey {
+    fn drop(&mut self) {
+        release(self.0);
+    }
+}
+
 pub fn release(key: VIRTUAL_KEY) {
     inject(&[keyboard(key, true)]);
 }

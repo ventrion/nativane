@@ -11,12 +11,14 @@ use std::cell::{Cell, RefCell};
 use std::collections::HashSet;
 use std::rc::Rc;
 
-use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, POINT, RECT, WPARAM};
+use windows::Win32::Foundation::{COLORREF, HWND, LPARAM, LRESULT, POINT, RECT, WPARAM};
 use windows::Win32::Graphics::Gdi::{
     ClientToScreen, CreateRectRgn, DeleteObject, GetWindowRgn, PtInRegion, RGN_ERROR,
     ScreenToClient,
 };
-use windows::Win32::System::Threading::GetCurrentThreadId;
+use windows::Win32::System::SystemServices::SS_NOTIFY;
+use windows::Win32::System::Threading::{GetCurrentProcessId, GetCurrentThreadId};
+use windows::Win32::UI::Accessibility::{HWINEVENTHOOK, SetWinEventHook, UnhookWinEvent};
 use windows::Win32::UI::Controls::{EM_GETPASSWORDCHAR, WM_MOUSELEAVE};
 use windows::Win32::UI::Input::KeyboardAndMouse::{
     GetAsyncKeyState, GetCapture, GetKeyboardLayout, GetKeyboardState, HKL, MAPVK_VK_TO_VSC,
@@ -27,7 +29,7 @@ use windows::Win32::UI::Input::KeyboardAndMouse::{
     VkKeyScanExW,
 };
 use windows::Win32::UI::WindowsAndMessaging as wm;
-use windows::core::BOOL;
+use windows::core::{BOOL, PCWSTR, w};
 
 use super::host::{has_style, is_own_window};
 use super::{class_name, contains, is_visible, owner};
@@ -684,6 +686,7 @@ struct State {
     is_other: Cell<bool>,
     /// The widget, while a button is held in it, and what is held.
     holding: Cell<Option<(HWND, Held)>>,
+    guard: RefCell<Option<Rc<Guard>>>,
     has_dragged_out: Cell<bool>,
     inside: Cell<Option<Inside>>,
     borrowed: RefCell<Option<Borrowed>>,
@@ -808,6 +811,14 @@ impl Alone {
     /// whatever it is told, and hears nothing of the real pointer.
     pub fn hold(&self, holding: Option<(HWND, Held)>) {
         self.0.holding.set(holding);
+        let guard = holding.map(|_| Rc::new(Guard::new()));
+        let before = self.0.guard.replace(guard);
+        drop(before);
+    }
+
+    /// Whether the widget is dragging something out of itself, which is about to end.
+    pub fn is_dragging_out(&self) -> bool {
+        drag_window().is_some()
     }
 
     /// Whether the widget has begun to drag something out of itself since, which was ended.
@@ -844,6 +855,7 @@ impl Drop for Alone {
         drop(state.awaited.take());
         state.typing.set(None);
         state.holding.set(None);
+        drop(state.guard.take());
         state.is_taken.set(false);
         put_back(state, None);
         rest(state);
@@ -1002,6 +1014,9 @@ fn look_at(message: &mut wm::MSG, is_removed: bool) {
 
 /// Something that is not from here: of the person, of Windows or of the application.
 fn look_at_other(state: &State, message: &mut wm::MSG) {
+    if end_drag_out(state, message, false) {
+        return;
+    }
     let inside = state.inside.get();
     let is_leave = [WM_MOUSELEAVE, wm::WM_NCMOUSELEAVE].contains(&message.message);
     if is_leave && inside.is_some_and(|inside| inside.window == message.hwnd) {
@@ -1014,9 +1029,6 @@ fn look_at_other(state: &State, message: &mut wm::MSG) {
     }
     if [wm::WM_MOUSEMOVE, wm::WM_NCMOUSEMOVE].contains(&message.message) {
         follow_person(state, message);
-    }
-    if end_drag_out(state, message, false) {
-        return;
     }
     let is_input = (wm::WM_KEYFIRST..=wm::WM_KEYLAST).contains(&message.message)
         || (wm::WM_MOUSEFIRST..=wm::WM_MOUSELAST).contains(&message.message);
@@ -1146,47 +1158,125 @@ fn end_tracking(window: HWND) -> Option<Left> {
 /// The window with which OLE follows the pointer in `DoDragDrop`.
 const DRAG_CLASS: &str = "CLIPBRDWNDCLASS";
 
+fn drag_window() -> Option<HWND> {
+    capture().filter(|window| class_name(*window) == DRAG_CLASS)
+}
+
 /// Ends `DoDragDrop`, if the widget is in it: it follows the real pointer, and would drop what
-/// is dragged on whatever program is there. The loop gets Escape, if it can be in place of
-/// this message, and the button stays held until then. Returns whether it is so, and then
-/// nobody gets an event from here.
+/// is dragged on whatever program is there, once it hears that no button is held. So it gets
+/// Escape, and until then whatever it is told of the pointer says that the button is held.
+/// Returns whether it is so.
 fn end_drag_out(state: &State, message: &mut wm::MSG, is_from_here: bool) -> bool {
     let Some((_, held)) = state.holding.get() else {
         return false;
     };
-    let Some(window) = capture().filter(|window| class_name(*window) == DRAG_CLASS) else {
+    let Some(window) = drag_window() else {
         return false;
     };
     borrow(state, held);
-    if state.has_dragged_out.replace(true) {
-        if is_from_here {
-            erase(message);
-        }
-        return true;
+    if !state.has_dragged_out.replace(true) {
+        let (number, wparam, lparam) = Key::of(VK_ESCAPE.0).message(Held::default(), true);
+        // SAFETY: the message has no pointers.
+        let _ = unsafe { wm::PostMessageW(Some(window), number, wparam, lparam) };
     }
-    let (number, wparam, lparam) = Key::of(VK_ESCAPE.0).message(Held::default(), true);
-    let escape = wm::MSG {
-        hwnd: window,
-        message: number,
-        wParam: wparam,
-        lParam: lparam,
-        ..*message
-    };
-    // SAFETY: what goes back into the queue has come out of it, and nobody has seen it yet.
-    let post = |message: &wm::MSG| unsafe {
-        let (window, number) = (Some(message.hwnd), message.message);
-        let _ = wm::PostMessageW(window, number, message.wParam, message.lParam);
-    };
-    let is_pointer = (wm::WM_MOUSEFIRST..=wm::WM_MOUSELAST).contains(&message.message);
-    let is_made = [wm::WM_PAINT, wm::WM_TIMER, wm::WM_QUIT].contains(&message.message);
-    if is_made || message.hwnd.is_invalid() {
-        // Windows makes these of something else as they are fetched.
-        post(&escape);
-    } else {
-        if !is_from_here && !is_pointer {
-            post(message);
-        }
-        *message = escape;
+    if is_from_here || (wm::WM_MOUSEFIRST..=wm::WM_MOUSELAST).contains(&message.message) {
+        message.hwnd = window;
+        message.message = wm::WM_MOUSEMOVE;
+        message.wParam = WPARAM(held.flags());
     }
     true
+}
+
+/// As long as a button is held in a widget, this sees who takes the pointer, at once and not
+/// with the next message.
+struct Guard {
+    event: HWINEVENTHOOK,
+    shield: Cell<Option<HWND>>,
+}
+
+impl Guard {
+    fn new() -> Guard {
+        let (first, last) = (wm::EVENT_SYSTEM_CAPTURESTART, wm::EVENT_SYSTEM_CAPTUREEND);
+        // SAFETY: the procedure is a function of this module, which stays, and is called on
+        // this thread alone.
+        let event = unsafe {
+            let (process, thread) = (GetCurrentProcessId(), GetCurrentThreadId());
+            let module = Some(super::class::module().into());
+            let how = wm::WINEVENT_INCONTEXT;
+            SetWinEventHook(first, last, module, Some(captured), process, thread, how)
+        };
+        Guard {
+            event,
+            shield: Cell::new(None),
+        }
+    }
+
+    /// OLE offers what is dragged to the window below the real pointer before it looks at any
+    /// message, and that may be one of another program. So there is a window of this thread
+    /// there, of one pixel, that wants nothing, until the drag is ended.
+    fn shield(&self) {
+        if self.shield.get().is_some() {
+            return;
+        }
+        let place = pointer();
+        let styles =
+            wm::WS_EX_TOPMOST | wm::WS_EX_TOOLWINDOW | wm::WS_EX_NOACTIVATE | wm::WS_EX_LAYERED;
+        // SAFETY: the class is one of Windows, and the texts are static. `drop` destroys the
+        // window.
+        let window = unsafe {
+            wm::CreateWindowExW(
+                styles,
+                w!("Static"),
+                PCWSTR::null(),
+                // Else the pointer goes through it.
+                wm::WS_POPUP | wm::WINDOW_STYLE(SS_NOTIFY.0),
+                place.x,
+                place.y,
+                1,
+                1,
+                None,
+                None,
+                Some(super::class::module()),
+                None,
+            )
+        };
+        let Ok(window) = window else {
+            return;
+        };
+        self.shield.set(Some(window));
+        // SAFETY: take handles and numbers.
+        unsafe {
+            // Nearly nothing of it is seen. With 0 it would not be there for the pointer.
+            let _ = wm::SetLayeredWindowAttributes(window, COLORREF(0), 1, wm::LWA_ALPHA);
+            let _ = wm::ShowWindow(window, wm::SW_SHOWNOACTIVATE);
+        }
+    }
+}
+
+impl Drop for Guard {
+    fn drop(&mut self) {
+        // SAFETY: made by this, and given back once.
+        unsafe {
+            let _ = UnhookWinEvent(self.event);
+            if let Some(shield) = self.shield.take() {
+                let _ = wm::DestroyWindow(shield);
+            }
+        }
+    }
+}
+
+unsafe extern "system" fn captured(
+    _: HWINEVENTHOOK,
+    event: u32,
+    window: HWND,
+    _: i32,
+    _: i32,
+    _: u32,
+    _: u32,
+) {
+    let is_drag = event == wm::EVENT_SYSTEM_CAPTURESTART && class_name(window) == DRAG_CLASS;
+    let guard = state().guard.borrow().clone();
+    if let Some(guard) = guard.filter(|_| is_drag) {
+        guard.shield();
+    }
 }

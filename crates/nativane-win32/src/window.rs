@@ -299,6 +299,12 @@ impl Shared {
             }
             // Not from within the change of the active window.
             Message::Activated => {
+                // A window behind another program may have the focus already. Windows gives it
+                // to the window itself now, as the user comes back.
+                let focus = sys::focus();
+                if focus != handle && sys::contains(handle, focus) {
+                    self.save_focus(node, Some(focus));
+                }
                 if !self.opened.borrow().is_empty() {
                     sys::post(self.hub, COVER);
                 }
