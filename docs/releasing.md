@@ -22,6 +22,8 @@ All packages have one version, and are published together by [release.yml](../.g
 5. Put the new version into the formula of the tap, with the SHA-256 of the crate `nativane-cli`.
 6. Bring the recipes in `packaging/` and the commands of [docs/install-cpp.md](install-cpp.md) to the release: `python3 scripts/release/recipes.py 0.2.0`, then `cargo xtask gen`, and commit. It downloads the archives, looks at them against `SHA256SUMS` and writes the version and the checksums. Not `cargo xtask version`, which is ahead of the release: the recipes name what can be downloaded. `gh workflow run check.yml --ref <branch> -f part=cpp-install` then tries each way on Linux, Windows and macOS.
 
+`THIRD-PARTY.txt` takes what is of the standard library of Rust from the toolchain that builds, which needs its component `rust-src` for that. A new version of Rust needs nothing by hand: `scripts/release/licences.py` stops if the toolchain names a licence that it does not know or lays its file of copyrights out in another way.
+
 A run can be repeated after a failure (`gh run rerun --failed`): what is published already is left out. A published version cannot be replaced. If one is broken, yank it on crates.io and PyPI, unlist it on nuget.org, and publish the next.
 
 ## C#

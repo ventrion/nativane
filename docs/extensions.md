@@ -596,6 +596,8 @@ To give your extension to others, run this in its directory, in Git Bash on Wind
 ../nativane/scripts/release/extension.sh build
 ```
 
+The licences of the standard library of Rust, which go with the library, come from your toolchain, which needs its sources for them: `rustup component add rust-src`.
+
 It publishes nothing. `target/packages/<name>/` then has, for the platform that you are on:
 
 - `<name>-<version>.crate`, the crate, which it has built from what is in it.
