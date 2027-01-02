@@ -234,7 +234,10 @@ fn a_release_leaves_keys_alone_that_another_thread_shares() {
         // SAFETY: takes numbers.
         unsafe { AttachThreadInput(thread(), other, is_joined) }.as_bool()
     };
-    let before = keyboard();
+    // Which keys are down. What each has turned on or off differs between two threads, and
+    // Windows takes over that of the other.
+    let down = || keyboard().map(|key| key & 0x80);
+    let before = down();
     form.logger.act(move |_, message, _, _| {
         if message == wm::WM_LBUTTONDOWN {
             assert!(join(true));
@@ -246,10 +249,10 @@ fn a_release_leaves_keys_alone_that_another_thread_shares() {
     assert_eq!(form.input(&with), Ok(()));
     let log = form.logger.take();
     assert!(log.contains(&"left up 8 c001e".into()), "{log:?}");
-    assert_eq!(keyboard(), before);
+    assert_eq!(down(), before);
     assert!(join(false));
     assert_eq!(foreign.end(&form.ui), "");
-    assert_eq!(keyboard(), before);
+    assert_eq!(down(), before);
 }
 
 /// It would make capital letters of small ones.
