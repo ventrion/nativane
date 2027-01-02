@@ -1,9 +1,22 @@
-//! The page of the browser view on PyPI shows the program that is tested.
+//! The pages of the browser view on PyPI and npm show the program that is tested.
 
 #[test]
 fn the_readme_has_the_example_in_python() {
-    let readme = include_str!("../python/README.md");
-    let program = include_str!("../examples/browser.py");
+    shows(
+        include_str!("../python/README.md"),
+        include_str!("../examples/browser.py"),
+    );
+}
+
+#[test]
+fn the_readme_has_the_example_in_typescript() {
+    shows(
+        include_str!("../typescript/README.md"),
+        include_str!("../typescript/examples/browser.ts"),
+    );
+}
+
+fn shows(readme: &str, program: &str) {
     // Without the marks of what the guide shows. A checkout on Windows may have other line
     // ends, which `lines` takes away. A mark that is taken out may leave more blank lines
     // than the formatter of the page allows, so a run of them is one.

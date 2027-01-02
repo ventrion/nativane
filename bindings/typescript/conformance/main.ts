@@ -2,9 +2,6 @@
 // `crates/nativane-conformance/src/bin/nativane-binding/main.rs` says what it does.
 //
 //     node bindings/typescript/conformance/main.ts <scenario>
-//
-// The binding has no function for a widget of the platform yet, so there is no scenario
-// `content`.
 
 import process from "node:process";
 
@@ -12,7 +9,7 @@ import { run, type Ui } from "nativane";
 
 import { every } from "./every.ts";
 import { errors, failingHandler, laterErrors, noWindow } from "./failures.ts";
-import { flood, post } from "./outside.ts";
+import { content, flood, post } from "./outside.ts";
 import * as scenarios from "./scenarios.ts";
 
 const ID = "dev.nativane.Binding";
@@ -30,6 +27,7 @@ const interfaces = new Map<string, (ui: Ui) => void>([
   ["quit", scenarios.quit],
   ["errors", errors],
   ["no_window", noWindow],
+  ["content", content],
   ["post", post],
   ["flood", flood],
 ]);

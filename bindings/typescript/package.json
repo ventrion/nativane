@@ -20,7 +20,9 @@
   },
   "type": "module",
   "exports": {
-    ".": "./src/index.ts"
+    ".": "./src/index.ts",
+    "./extension": "./src/extension.ts",
+    "./win32": "./src/win32.ts"
   },
   "engines": {
     "node": ">=24"
@@ -31,6 +33,7 @@
   },
   "devDependencies": {
     "@types/node": "^24.19.5",
+    "koffi": "3.6.0",
     "typescript": "^7.1.2"
   }
 }

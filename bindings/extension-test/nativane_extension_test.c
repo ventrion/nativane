@@ -6,6 +6,11 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#ifdef _WIN32
+#include <process.h>
+#else
+#include <pthread.h>
+#endif
 
 #ifdef EXTENSION_TEST_GTK
 #include <gtk/gtk.h>
@@ -64,6 +69,13 @@ static int32_t (*when_heard)(void *user_data);
 static void *when_heard_data;
 static double heard_steps;
 static int32_t heard_refuses;
+/* The function for the amount that was given last, which outlives its instance here. */
+static struct {
+    nativane_extension_test_f64_fn function;
+    void *user_data;
+    double amount;
+} late;
+static volatile int32_t told_elsewhere;
 
 static int32_t refuse(const char *why, const char *text, size_t length)
 {
@@ -260,6 +272,8 @@ int32_t nativane_extension_test_stepper_on_change(
         return given_already();
     stepper->on_change = function;
     stepper->user_data[amount_event] = user_data;
+    late.function = function;
+    late.user_data = user_data;
     return 0;
 }
 
@@ -578,6 +592,38 @@ void nativane_extension_test_test_tell_tone(int32_t tone)
     tell(last);
 }
 void nativane_extension_test_test_tell_on_free(void) { tells_on_free = 1; }
+void nativane_extension_test_test_tell_late(double amount) { late.function(late.user_data, amount); }
+
+#ifdef _WIN32
+static void elsewhere(void *unused)
+#else
+static void *elsewhere(void *unused)
+#endif
+{
+    (void)unused;
+    nativane_extension_test_test_tell_late(late.amount);
+    told_elsewhere = 1;
+#ifndef _WIN32
+    return NULL;
+#endif
+}
+
+void nativane_extension_test_test_tell_elsewhere(double amount)
+{
+    late.amount = amount;
+    told_elsewhere = 0;
+#ifdef _WIN32
+    _beginthread(elsewhere, 0, NULL);
+#else
+    {
+        pthread_t thread;
+        if (pthread_create(&thread, NULL, elsewhere, NULL) == 0)
+            pthread_detach(thread);
+    }
+#endif
+}
+
+int32_t nativane_extension_test_test_told_elsewhere(void) { return told_elsewhere; }
 void nativane_extension_test_test_show_something(int32_t is_there) { is_something = is_there; }
 double nativane_extension_test_test_amount(void) { return last->amount; }
 int32_t nativane_extension_test_test_wraps(void) { return last->wraps; }

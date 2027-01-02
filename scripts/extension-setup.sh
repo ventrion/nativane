@@ -135,6 +135,20 @@ run_go() {
     # end: go
 }
 
+run_typescript() {
+    # snippet: typescript
+    # The addon with which Node calls Nativane.
+    (cd ../nativane && scripts/typescript-addon.sh target/debug)
+    export NATIVANE_ADDON="$PWD/../nativane/target/debug/nativane.node"
+    # Where the package looks for the library of the extension.
+    mkdir -p typescript/lib
+    ln -sfn ../../target/release "typescript/lib/linux-$(node -p process.arch)"
+    cd typescript
+    npm install --no-save ../../nativane/bindings/typescript
+    NATIVANE_INSPECT=1 node examples/number.ts
+    # end: typescript
+}
+
 # It writes over nothing that is there.
 mkdir ../taken && touch ../taken/Cargo.toml
 if (cd ../taken && ../nativane/scripts/extension-new.sh a-b Ab a.example/go) > log 2>&1 ||
@@ -159,3 +173,5 @@ build_cpp
 operate run_cpp
 operate run_python
 operate run_go
+export npm_config_audit=false npm_config_fund=false npm_config_ignore_scripts=true
+operate run_typescript

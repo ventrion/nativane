@@ -1,0 +1,27 @@
+# GNOME without a screen, on top of the image of the GTK checks, for a trial by hand:
+# scripts/desktops.sh. Not a part of the checks.
+ARG BASE
+FROM ${BASE}
+
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends \
+        adwaita-icon-theme \
+        dbus-user-session \
+        fonts-cantarell \
+        gnome-settings-daemon \
+        gnome-shell \
+        gsettings-desktop-schemas \
+        mutter \
+        python3-dbus \
+        wl-clipboard \
+        xdg-desktop-portal \
+        xdg-desktop-portal-gnome \
+        xdg-desktop-portal-gtk \
+        xwayland \
+ && rm -rf /var/lib/apt/lists/* /etc/gtk-4.0/settings.ini
+
+
+# The dialogs for files of GNOME's portal are those of its file manager.
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends nautilus \
+ && rm -rf /var/lib/apt/lists/*

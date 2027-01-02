@@ -39,7 +39,7 @@ What takes time, a download for example, runs in a thread of its own and sends i
 - The same in TypeScript on Node 24 or later, which goes on while the application runs: [bindings/typescript](bindings/typescript/README.md). Below is what it cannot do yet.
 - Windows, dialogs, questions to the user and the platform's dialogs for files; columns, rows, grids, scroll views and tabs; labels, buttons, one-line and multi-line text fields, check boxes, switches, radio buttons, selects, sliders and progress bars; images from PNG and JPEG files; tables and lists of 100,000 records, and tables that stay sorted by a click on their headers; Labels that are headings or name the control beside them for screen readers; menus, context menus and shortcuts; copying and pasting texts. A NativeHost takes a widget of the platform, such as one that shows a video, and an agent reads and operates what the widget tells of. [examples/contacts.rs](crates/nativane/examples/contacts.rs) is an address book that uses most of them.
 - A program that exists already, in Rust, C, C++, Python or Go, shows a page or a panel of Nativane in its own window, with GTK4, Win32 or AppKit: [Put Nativane into an application that you have](docs/guides/embedding.md).
-- An extension is a widget of your own for Rust, C++, Python and Go, made from one description, with its packages: [Write an extension](docs/extensions.md).
+- An extension is a widget of your own for Rust, C++, Python, Go and TypeScript, made from one description, with its packages: [Write an extension](docs/extensions.md).
 - The canvas, the extension `nativane-canvas`, draws charts, ratings and diagrams with parts that the user chooses with the mouse, the keyboard or a screen reader, with GTK4, Win32, AppKit and in the browser: [The canvas](docs/canvas.md).
 - The browser view, the extension `nativane-browser`, is experimental: its functions may change. It shows a page of the web, or HTML of the application, with GTK4 and on macOS: [The browser view](extensions/browser/README.md).
 - One command, `nativane skill install`, puts the skill for coding agents into the project of an application, and `nativane skill` says when that one is older than the command.
@@ -52,7 +52,7 @@ What takes time, a download for example, runs in a thread of its own and sends i
 - No styling of controls: no fonts, colors or borders of your own. Controls look as the platform draws them; what you draw yourself goes on a canvas.
 - The browser has only Rust, and shows no Menus, context menus or dialogs for files (Rust can ask for both): it runs without them, so give what matters a Button too.
 - The browser view does not run on Windows or in the browser, and has no packages yet: they are made and tried for Linux and macOS, and the next release publishes them.
-- TypeScript cannot yet show a widget of the platform in a NativeHost, a page in a program that exists already, or an extension, the canvas and the browser view among them. Its package comes to npm with the next release.
+- TypeScript cannot yet show a page of Nativane in a program that exists already. Its packages, with those of the canvas and the browser view, come to npm with the next release.
 - C++ packages are not in the registries of vcpkg and Conan: the repository has [recipes for both](https://nativane.dev/docs/install-cpp/), and each release an archive.
 
 **Next:**
@@ -60,7 +60,15 @@ What takes time, a download for example, runs in a thread of its own and sends i
 - Keys and the pointer of an agent for a control that you have written, which GTK4 and macOS have already, on Windows.
 - The texts of menu entries such as Copy and Quit in the language of the user, as GTK4 has them, on Windows and macOS.
 
-This is an alpha: the API still changes, and a new version may break an application. It is tested with GTK 4.18 on a virtual display, with Chromium, on Windows Server 2025 and on macOS 15 and 26. Real window managers, Wayland and screen readers have not been tried, and of input methods only those of Windows for Chinese and Korean and those of macOS for Chinese, Japanese and Korean.
+This is an alpha: the API still changes, and a new version may break an application. It is tested with GTK 4.18 on a virtual display, with Chromium, on Windows Server 2025 and on macOS 15 and 26. GTK4 was also tried by hand on GNOME 48 and KWin 6.3 with Wayland ([how, and with what](scripts/desktops/README.md)).
+
+Known from that trial, with GTK4:
+
+- Applications stay light where GNOME is set to dark.
+- With the pointer on an entry of a menu, an arrow key to the next menu shows none until Escape or a click.
+- On GNOME, a Window that the user has resized can ignore another size that is asked for later.
+
+A session of Plasma, X11 desktops and screen readers have not been tried, and of input methods only those of Windows for Chinese and Korean and those of macOS for Chinese, Japanese and Korean.
 
 <!-- state: end -->
 

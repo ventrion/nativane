@@ -5,7 +5,7 @@ import { parentPort, workerData } from "node:worker_threads";
 
 import type { Button, Window } from "../src/generated.ts";
 import { run } from "../src/run.ts";
-import { acts, perform } from "./running.ts";
+import { acts, perform, stepped } from "./running.ts";
 
 const how = workerData as string;
 const send = (message: string): void => parentPort!.postMessage(message);
@@ -17,7 +17,7 @@ const running = run("org.example.Worker", (ui) => {
   button = ui.button().onClick(() => process.exit(3));
   window = ui.window().onClosed(() => send("closed")).child(button);
 });
-await after(5);
+await stepped();
 if (acts.testLoop().watches === (how === "blind")) send("the wrong way to wait");
 send("runs");
 if (how === "exit in a timer") setTimeout(() => process.exit(3), 1);

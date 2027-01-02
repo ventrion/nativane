@@ -3,11 +3,11 @@
 // what a page may do from the README of the extension.
 import Page from '../../layouts/Page.astro';
 import Contents from '../../components/Contents.astro';
-import { codeOf, markdown, withoutExtension } from '../../lib/markdown.ts';
+import { codeOf, markdown } from '../../lib/markdown.ts';
 import { document } from '../../lib/repo.ts';
 
 const using = document('extensions/browser/skills/nativane-browser/using.md');
-const page = await markdown(withoutExtension('The browser view') + codeOf(using.body), { from: using.file });
+const page = await markdown(codeOf(using.body), { from: using.file });
 const headings = page.headings.filter((heading) => heading.depth === 2);
 ---
 
