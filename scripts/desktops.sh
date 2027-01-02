@@ -35,7 +35,8 @@ build() {
         --env CARGO_HOME=/cargo --env CARGO_TARGET_DIR=/target --env CARGO_INCREMENTAL=0 \
         --env CARGO_PROFILE_DEV_DEBUG=line-tables-only --workdir /work "$image" \
         sh -c 'cargo build --locked -p nativane --features inspect --examples &&
-            cargo build --locked -p nativane-cli'
+            cargo build --locked -p nativane-cli &&
+            cargo build --locked -p nativane-canvas --example chart --example stars'
 }
 
 start() {

@@ -15,6 +15,9 @@ KEYSYMS = {
     "Left": 0xFF51, "Up": 0xFF52, "Right": 0xFF53, "Down": 0xFF54, "Home": 0xFF50, "End": 0xFF57,
     "space": 0x20, "Control": 0xFFE3, "Shift": 0xFFE1, "Alt": 0xFFE9, "Super": 0xFFEB,
     "Menu": 0xFF67, **{f"F{i}": 0xFFBD + i for i in range(1, 13)},
+    "Page_Up": 0xFF55, "Page_Down": 0xFF56, "Insert": 0xFF63,
+    # The number pad, which holds the keys of the flat review of Orca.
+    "KP_7": 0xFF95, "KP_8": 0xFF97, "KP_9": 0xFF9A, "KP_5": 0xFF9D, "KP_Enter": 0xFF8D,
 }
 # Codes of the keys of a US keyboard, as the kernel has them.
 EVDEV = {
