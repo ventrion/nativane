@@ -97,7 +97,7 @@ define_class!(
     #[unsafe(super = NSWindow)]
     #[thread_kind = MainThreadOnly]
     #[ivars = Rc<RefCell<Vec<&'static str>>>]
-    struct AroundWindow;
+    pub struct AroundWindow;
 
     impl AroundWindow {
         #[unsafe(method(cancelOperation:))]
@@ -129,8 +129,8 @@ define_class!(
 
 /// A window of a program: a field, below it a place for the page, below that another field
 /// and a default button.
-struct Around {
-    window: Retained<AroundWindow>,
+pub struct Around {
+    pub window: Retained<AroundWindow>,
     before: Retained<NSTextField>,
     after: Retained<NSTextField>,
     button: Retained<NSButton>,
@@ -142,7 +142,7 @@ fn area(x: f64, y: f64, width: f64, height: f64) -> NSRect {
 }
 
 impl Around {
-    fn new() -> Around {
+    pub fn new() -> Around {
         let main = main_thread();
         let seen = Rc::<RefCell<Vec<&'static str>>>::default();
         let this = AroundWindow::alloc(main).set_ivars(Rc::clone(&seen));
@@ -196,7 +196,7 @@ impl Around {
     }
 
     /// Puts the view between the two fields, also for Tab.
-    fn put(&self, page: &Page) {
+    pub fn put(&self, page: &Page) {
         let view = page.view();
         view.setFrame(area(0.0, 80.0, 400.0, 260.0));
         self.content().addSubview_positioned_relativeTo(
@@ -217,7 +217,7 @@ impl Around {
         self.window.setInitialFirstResponder(Some(&self.before));
     }
 
-    fn show(&self) {
+    pub fn show(&self) {
         self.window.orderBack(None);
         turn_loop();
     }
@@ -322,7 +322,7 @@ fn turn_loop() {
 }
 
 #[track_caller]
-fn wait_for(what: &str, mut is_done: impl FnMut() -> bool) {
+pub fn wait_for(what: &str, mut is_done: impl FnMut() -> bool) {
     let deadline = Instant::now() + PATIENCE;
     while !is_done() {
         assert!(Instant::now() < deadline, "never: {what}");
@@ -331,18 +331,18 @@ fn wait_for(what: &str, mut is_done: impl FnMut() -> bool) {
 }
 
 /// An application with one embedded Window and a Column in it.
-struct Page {
-    app: Application,
+pub struct Page {
+    pub app: Application,
     running: Running,
     window: NodeId,
-    column: NodeId,
+    pub column: NodeId,
     /// Until the test lets it go.
     view: RefCell<Option<Retained<NSView>>>,
     closed: Rc<Cell<u32>>,
     clicked: Rc<RefCell<Vec<NodeId>>>,
 }
 
-fn page() -> Page {
+pub fn page() -> Page {
     note_monitors();
     let mut made = None;
     let closed = Rc::new(Cell::new(0));
@@ -379,7 +379,7 @@ impl Page {
         self.view.borrow().clone().expect("the view")
     }
 
-    fn node(&self, parent: NodeId, kind: WidgetKind, text: &str) -> NodeId {
+    pub fn node(&self, parent: NodeId, kind: WidgetKind, text: &str) -> NodeId {
         let node = self.app.create(kind).unwrap();
         if !text.is_empty() {
             self.app.set(node, PropertyId::Text, text).unwrap();
@@ -413,7 +413,7 @@ impl Page {
     }
 
     #[track_caller]
-    fn settle(&self) {
+    pub fn settle(&self) {
         wait_for("it settles", || !self.app.is_turn_requested());
         // Once more for what is around it.
         turn_loop();

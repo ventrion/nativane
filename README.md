@@ -59,7 +59,7 @@ What takes time, a download for example, runs in a thread of its own and sends i
 
 **Next:**
 
-- Keys and the pointer of an agent for a control that you have written, which GTK4 has already, on Windows and macOS.
+- Keys and the pointer of an agent for a control that you have written, which GTK4 and macOS have already, on Windows.
 - The texts of menu entries such as Copy and Quit in the language of the user, as GTK4 has them, on Windows and macOS.
 
 This is an alpha: the API still changes, and a new version may break an application. It is tested with GTK 4.18 on a virtual display, with Chromium, on Windows Server 2025 and on macOS 15 and 26. GTK4 was also tried by hand on GNOME 48 and KWin 6.3 with Wayland ([how, and with what](scripts/desktops/README.md)).
