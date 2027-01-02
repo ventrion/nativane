@@ -703,6 +703,8 @@ All this holds for a Dialog as well, whose size does not depend on that of its o
 
 On the web an application is an element in the page, and that element decides the size: the backend ignores `width` and `height` of a Window. That holds for an embedded Window on every platform, but for its natural size (section 6).
 
+An application of its own is dark where the user has the desktop so, from its first picture, and follows a change while it runs, on the web where the page lets it; where it is part of a program that has its own look, that program decides (section 6). With GTK4 before 4.20 the backend asks the settings portal for this, and does so only if it is the one that initializes GTK.
+
 A page switches an application off with `inert` on a container of it; the user can then not operate it, and `perform` refuses as for a node that is not shown. The `disabled` attribute of a `<fieldset>` around it does nothing, as the browser does not carry it into the backend's shadow root.
 
 ### Core layout

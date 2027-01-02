@@ -102,6 +102,7 @@ mod backend;
 mod buffer;
 mod click;
 mod clipboard;
+mod color_scheme;
 mod container;
 mod context_menu;
 mod controls;
@@ -572,5 +573,11 @@ fn init() -> Result<(), BackendError> {
     if gtk4::is_initialized() && !gtk4::is_initialized_main_thread() {
         return Err(BackendError::new("GTK runs on another thread"));
     }
-    gtk4::init().map_err(|error| BackendError::new(format!("cannot initialize GTK: {error}")))
+    // A program that has GTK already decides itself how it looks.
+    let is_ours = !gtk4::is_initialized();
+    gtk4::init().map_err(|error| BackendError::new(format!("cannot initialize GTK: {error}")))?;
+    if is_ours {
+        color_scheme::follow();
+    }
+    Ok(())
 }

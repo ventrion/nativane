@@ -31,7 +31,6 @@ This is an alpha: the API still changes, and a new version may break an applicat
 
 Known from that trial, with GTK4:
 
-- Applications stay light where GNOME is set to dark.
 - With the pointer on an entry of a menu, an arrow key to the next menu shows none until Escape or a click.
 - On GNOME, a Window that the user has resized can ignore another size that is asked for later.
 
