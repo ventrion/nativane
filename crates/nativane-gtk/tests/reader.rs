@@ -1,10 +1,14 @@
 //! What a screen reader gets over the bus of AT-SPI. The other tests need no bus and use
 //! none (`containers/gtk`). This program starts itself as the application that is read,
-//! once for each case, and asks it from outside.
+//! once for each case, and asks it from outside. A line on its input has the application
+//! change what it shows.
 
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
-use std::process::{Child, Command};
+use std::io::Write;
+use std::ops::Range;
+use std::process::{Child, Command, Stdio};
+use std::rc::Rc;
 use std::time::{Duration, Instant};
 
 use gtk4::gio::{
@@ -12,7 +16,10 @@ use gtk4::gio::{
 };
 use gtk4::glib::variant::{ToVariant, Variant};
 use gtk4::glib::{self, ControlFlow};
-use nativane_core::{Application, PropertyId, WidgetKind};
+use nativane_core::{
+    Application, Length, NodeId, PropertyId, RecordSource, RowSource, SignalId, SortOrder,
+    UsageError, Value, WidgetKind,
+};
 
 /// Names what a started program is to show.
 const CASE: &str = "NATIVANE_TEST_READ";
@@ -21,22 +28,65 @@ const PATIENCE: Duration = Duration::from_secs(20);
 const ACCESSIBLE: &str = "org.a11y.atspi.Accessible";
 const PROPERTIES: &str = "org.freedesktop.DBus.Properties";
 
-/// What the application shows, and what has to be read of it.
+/// What the application shows, and what has to be read of it, before and after the
+/// change that `show` returns.
 struct Case {
     name: &'static str,
-    show: fn(&Application),
+    show: fn(&Application) -> Change,
     check: fn(&Object) -> bool,
+    changed: Option<fn(&Object) -> bool>,
 }
 
-const CASES: [Case; 1] = [Case {
-    name: "a Message",
-    show: show_message,
-    check: reads_message,
-}];
+type Change = Box<dyn Fn(&Application)>;
 
-fn show_message(app: &Application) {
+const CASES: [Case; 3] = [
+    Case {
+        name: "a Message",
+        show: show_message,
+        check: reads_message,
+        changed: None,
+    },
+    Case {
+        name: "a Table",
+        show: show_table,
+        check: |program| reads_table(program, "Who is here\nName \u{2191}, City", 1_000),
+        changed: Some(|program| reads_table(program, "Name \u{2193}, Town", 999)),
+    },
+    Case {
+        name: "a List",
+        show: show_list,
+        check: |program| reads_list(program, 1_000),
+        changed: Some(|program| reads_list(program, 500)),
+    },
+];
+
+/// A window with a title and a Column.
+fn window(app: &Application) -> (NodeId, NodeId) {
     let window = app.create(WidgetKind::Window).unwrap();
     app.set(window, PropertyId::Title, "Owner").unwrap();
+    let column = add(app, window, WidgetKind::Column, &[]);
+    (window, column)
+}
+
+fn add(app: &Application, parent: NodeId, kind: WidgetKind, set: &[(PropertyId, Value)]) -> NodeId {
+    let node = app.create(kind).unwrap();
+    for (property, value) in set {
+        app.set(node, *property, value.clone()).unwrap();
+    }
+    app.append(parent, node).unwrap();
+    node
+}
+
+fn text(text: &str) -> Value {
+    Value::from(text)
+}
+
+fn px(pixels: f64) -> Value {
+    Value::Length(Length::px(pixels).unwrap())
+}
+
+fn show_message(app: &Application) -> Change {
+    let (window, _) = window(app);
     let message = app.create(WidgetKind::Message).unwrap();
     app.set(message, PropertyId::Title, "Discard the changes?")
         .unwrap();
@@ -44,13 +94,123 @@ fn show_message(app: &Application) {
         .unwrap();
     app.set(message, PropertyId::Confirm, "Discard").unwrap();
     app.open(message, window).unwrap();
+    Box::new(|_| {})
 }
 
 fn reads_message(program: &Object) -> bool {
     let Some(message) = program.find("Discard the changes?", &["alert", "alert dialog"]) else {
         return false;
     };
+    // Orca takes what it says of an alert that has just come up from the labels in
+    // it, and does not look into a view that scrolls.
     message.text("Description").as_deref() == Some("They cannot be brought back.")
+        && message.all("label").len() == 3
+        && message.all("scroll pane").is_empty()
+}
+
+/// Records whose texts are their number and column.
+struct Records;
+
+impl RecordSource for Records {
+    fn cells(&mut self, _: &Application, rows: Range<usize>, columns: usize) -> Vec<String> {
+        let row = |row| (0..columns).map(move |column| format!("{row}/{column}"));
+        rows.flat_map(row).collect()
+    }
+
+    fn keys(&mut self, _: &Application, rows: Range<usize>) -> Vec<String> {
+        rows.map(|row| row.to_string()).collect()
+    }
+
+    fn find(&mut self, _: &Application, keys: &[String]) -> Option<Vec<Option<usize>>> {
+        Some(keys.iter().map(|key| key.parse().ok()).collect())
+    }
+}
+
+impl RowSource for Records {
+    fn build(&mut self, app: &Application, list: NodeId, place: usize, _: SignalId) -> bool {
+        let name = text(&format!("Task {place}"));
+        add(app, list, WidgetKind::Checkbox, &[(PropertyId::Text, name)]);
+        true
+    }
+
+    fn keys(&mut self, app: &Application, rows: Range<usize>) -> Vec<String> {
+        RecordSource::keys(self, app, rows)
+    }
+
+    fn find(&mut self, app: &Application, keys: &[String]) -> Option<Vec<Option<usize>>> {
+        RecordSource::find(self, app, keys)
+    }
+
+    fn refused(&mut self, _: &Application, error: UsageError) {
+        panic!("{error}");
+    }
+}
+
+fn show_table(app: &Application) -> Change {
+    let (_, column) = window(app);
+    let set = [
+        (PropertyId::Height, px(200.0)),
+        (PropertyId::AccessibleLabel, text("People")),
+        (PropertyId::AccessibleDescription, text("Who is here")),
+    ];
+    let table = add(app, column, WidgetKind::Table, &set);
+    let name = [(PropertyId::Text, text("Name"))];
+    let name = add(app, table, WidgetKind::TableColumn, &name);
+    app.set(name, PropertyId::Sort, SortOrder::Ascending)
+        .unwrap();
+    let city = [(PropertyId::Text, text("City"))];
+    let city = add(app, table, WidgetKind::TableColumn, &city);
+    app.set_records(table, 1_000, Records).unwrap();
+    Box::new(move |app| {
+        app.set(name, PropertyId::Sort, SortOrder::Descending)
+            .unwrap();
+        app.set(city, PropertyId::AccessibleLabel, "Town").unwrap();
+        app.set(table, PropertyId::AccessibleDescription, "")
+            .unwrap();
+        app.reset_records(table, 999).unwrap();
+    })
+}
+
+/// The Table is a group with its name, which has the headers in its description, and each
+/// row says its place.
+fn reads_table(program: &Object, description: &str, count: usize) -> bool {
+    let Some(table) = program.find("People", &["group", "grouping"]) else {
+        return false;
+    };
+    let rows = table.all("row");
+    let places = rows.iter().filter_map(|row| row.text("Description"));
+    // The first has the headers.
+    let places: Vec<_> = places.filter(|said| !said.is_empty()).collect();
+    table.text("Description").as_deref() == Some(description)
+        && places.first() == Some(&format!("1 / {count}"))
+        && places
+            .iter()
+            .all(|said| said.ends_with(&format!(" / {count}")))
+}
+
+fn show_list(app: &Application) -> Change {
+    let (_, column) = window(app);
+    let set = [
+        (PropertyId::Height, px(200.0)),
+        (PropertyId::RowHeight, px(30.0)),
+        (PropertyId::AccessibleLabel, text("Tasks")),
+    ];
+    let list = add(app, column, WidgetKind::List, &set);
+    app.set_list_records(list, 1_000, Records).unwrap();
+    Box::new(move |app| app.reset_records(list, 500).unwrap())
+}
+
+/// Each row says its place in its name.
+fn reads_list(program: &Object, count: usize) -> bool {
+    let Some(list) = program.find("Tasks", &["list"]) else {
+        return false;
+    };
+    let rows = list.all("article");
+    let places: Vec<_> = rows.iter().filter_map(|row| row.text("Name")).collect();
+    places.first() == Some(&format!("1 / {count}"))
+        && places
+            .iter()
+            .all(|said| said.ends_with(&format!(" / {count}")))
 }
 
 fn main() {
@@ -63,7 +223,26 @@ fn main() {
 /// The application that is read, until it is ended from outside.
 fn application(case: &Case) {
     let (app, _gtk) = nativane_gtk::application().unwrap();
-    (case.show)(&app);
+    let app = Rc::new(app);
+    let change = (case.show)(&app);
+    let changing = Rc::clone(&app);
+    // Its lines come in on a thread, and are looked for on that of GTK.
+    let (send, lines) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let mut line = String::new();
+        while std::io::stdin()
+            .read_line(&mut line)
+            .is_ok_and(|read| read > 0)
+        {
+            let _ = send.send(());
+        }
+    });
+    glib::timeout_add_local(Duration::from_millis(10), move || {
+        if lines.try_recv().is_ok() {
+            change(&changing);
+        }
+        ControlFlow::Continue
+    });
     // If who reads it is gone.
     let late = glib::MainLoop::new(None, false);
     let end = late.clone();
@@ -89,15 +268,28 @@ fn check(case: &Case) {
         Command::new(program)
             .env(CASE, case.name)
             .env("GTK_A11Y", "atspi")
+            // What GTK or GLib complain about fails the case.
+            .env("G_DEBUG", "fatal-criticals")
+            .stdin(Stdio::piped())
             .spawn()
             .unwrap(),
     );
     let bus = bus();
+    read(case, &bus, &mut child, case.check);
+    if let Some(changed) = case.changed {
+        let input = child.0.stdin.as_mut().unwrap();
+        input.write_all(b"\n").unwrap();
+        read(case, &bus, &mut child, changed);
+    }
+    println!("{}: ok", case.name);
+}
+
+/// Asks until the program says what `check` wants.
+fn read(case: &Case, bus: &Object, child: &mut Ended, check: fn(&Object) -> bool) {
     let start = Instant::now();
     loop {
         let found = bus.program(child.0.id());
-        if found.as_ref().is_some_and(case.check) {
-            println!("{}: ok", case.name);
+        if found.as_ref().is_some_and(check) {
             return;
         }
         assert!(
@@ -217,6 +409,19 @@ impl Object {
             }
             child.find(name, roles)
         })
+    }
+
+    /// All objects below this one with this role.
+    fn all(&self, role: &str) -> Vec<Object> {
+        let mut found = Vec::new();
+        for child in self.children() {
+            if child.role() == role {
+                found.push(child);
+            } else {
+                found.extend(child.all(role));
+            }
+        }
+        found
     }
 
     /// For the message of a failure.

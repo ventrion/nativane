@@ -229,8 +229,33 @@ impl Column {
             _ => {}
         }
         if let Some(table) = self.table() {
+            table.describe_again();
             table.queue_allocate();
         }
+    }
+
+    /// What the Table says of this column, if it shows it: the name, and an arrow where
+    /// the rows are sorted by it.
+    pub(super) fn heading(&self) -> Option<String> {
+        let imp = self.imp();
+        if !self.shown().is_visible() {
+            return None;
+        }
+        let label = imp.label.borrow();
+        let name = match label.is_empty() {
+            true => imp.text.borrow(),
+            false => label,
+        };
+        let mut heading = as_line(&name, MAX_SIZE);
+        if heading.is_empty() {
+            return None;
+        }
+        heading.push_str(match imp.sort.get() {
+            SortOrder::None => "",
+            SortOrder::Ascending => " \u{2191}",
+            SortOrder::Descending => " \u{2193}",
+        });
+        Some(heading)
     }
 
     /// Writes everything into the header, which GTK makes anew when the column gets
