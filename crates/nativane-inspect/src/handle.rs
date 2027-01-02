@@ -13,7 +13,7 @@ use nativane_core::{
 use crate::host_input;
 
 use crate::protocol::{
-    ActionKind, ActionParams, ActionResult, Argument, Call, Error, ErrorData, MethodResult,
+    ActionKind, ActionParams, ActionResult, Argument, Call, Error, ErrorData, Frame, MethodResult,
     ROWS_FORMAT, Refusal, Request, Response, Rows, SIZE_FORMAT, Screenshot, ScreenshotParams, Tree,
     VALUE_FOR_SET_VALUE, codes, parse_rows, parse_size,
 };
@@ -657,10 +657,23 @@ impl Pending {
                 asked,
             } => {
                 let index = snapshot.position(node);
+                let node_as_it_is = index.map(|index| snapshot.report(index));
+                let (value_unchanged, size_instead) = match asked {
+                    Some(Asked::Value(asked)) => (asked.unchanged(app, node), None),
+                    Some(Asked::Size { width, height }) => {
+                        let frame = node_as_it_is.as_ref().and_then(|node| node.frame);
+                        (
+                            None,
+                            frame.and_then(|frame| other_size(width, height, frame)),
+                        )
+                    }
+                    None => (None, None),
+                };
                 Ok(MethodResult::Action(Box::new(ActionResult {
-                    node: index.map(|index| snapshot.report(index)),
+                    node: node_as_it_is,
                     turn_error,
-                    value_unchanged: asked.and_then(|asked| asked.unchanged(app, node)),
+                    value_unchanged,
+                    size_instead,
                 })))
             }
         };
@@ -681,9 +694,30 @@ fn tree(app: &Application, snapshot: &Snapshot) -> Tree {
     }
 }
 
+/// The size of a frame, as `resize` writes one, if it is not the one asked for. Platforms
+/// round to whole pixels.
+fn other_size(width: Option<f64>, height: Option<f64>, frame: Frame) -> Option<String> {
+    let (got_width, got_height) = (frame.width, frame.height);
+    let is_other = |asked: Option<f64>, got: f64| asked.is_some_and(|it| (it - got).abs() >= 1.0);
+    let differs = is_other(width, got_width) || is_other(height, got_height);
+    // As the frame of the node is written.
+    let written = |length: f64| (length * 100.0).round() / 100.0;
+    differs.then(|| format!("{}x{}", written(got_width), written(got_height)))
+}
+
+/// What was asked for that only the node as it is afterwards tells whether it has.
+enum Asked {
+    Value(AskedValue),
+    /// The size of a Window or Dialog, which the platform decides.
+    Size {
+        width: Option<f64>,
+        height: Option<f64>,
+    },
+}
+
 /// A value that the application was asked to give the widget in a NativeHost. Only what
 /// the host says of its value afterwards tells whether it has.
-struct Asked {
+struct AskedValue {
     value: String,
     before: String,
 }
@@ -692,18 +726,21 @@ impl Asked {
     /// Before the turn that hands it to the application.
     fn of(app: &Application, node: NodeId, action: Action) -> Option<Asked> {
         match (app.kind(node), action) {
+            (_, Action::Resize { width, height }) => Some(Asked::Size { width, height }),
             (Ok(WidgetKind::NativeHost), Action::SetValue(Value::String(value)))
                 if app.tells_value(node) == Ok(true) =>
             {
-                Some(Asked {
+                Some(Asked::Value(AskedValue {
                     value,
-                    before: Asked::now(app, node)?,
-                })
+                    before: AskedValue::now(app, node)?,
+                }))
             }
             _ => None,
         }
     }
+}
 
+impl AskedValue {
     fn now(app: &Application, node: NodeId) -> Option<String> {
         match app.property(node, PropertyId::HostedValue) {
             Ok(Value::String(value)) => Some(value),
@@ -714,8 +751,8 @@ impl Asked {
     /// The value that the host still has, if it has neither changed nor is the one
     /// asked for. That is no error: the application may take it later.
     fn unchanged(self, app: &Application, node: NodeId) -> Option<String> {
-        let Asked { value, before } = self;
-        let is_same = Asked::now(app, node).is_some_and(|now| now == before);
+        let AskedValue { value, before } = self;
+        let is_same = AskedValue::now(app, node).is_some_and(|now| now == before);
         (is_same && value != before).then_some(before)
     }
 }

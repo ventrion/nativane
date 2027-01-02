@@ -16,6 +16,7 @@ use gtk4::{accessible, gdk, glib};
 use nativane_core::{Around, Insets, ListRows, NodeId, Rect, ScrollAxis, View, positions_to_show};
 
 use crate::backend::{Shared, fit, round};
+use crate::controls::place_of;
 
 /// How far from the view a row may be put, in pixels. One that is kept further away is put
 /// here, out of sight, so that GTK's positions stay exact.
@@ -215,7 +216,10 @@ mod imp {
         type ParentType = gtk4::Widget;
 
         fn class_init(class: &mut Self::Class) {
-            class.set_accessible_role(gtk4::AccessibleRole::ListItem);
+            // A list item says nothing of itself when the focus comes into it, and GTK
+            // does not pass on its position. An article says its name then, which
+            // has the place.
+            class.set_accessible_role(gtk4::AccessibleRole::Article);
         }
     }
 
@@ -310,6 +314,8 @@ impl Rows {
             let now = (*place, rows.count);
             if item.imp().said.replace(Some(now)) != Some(now) {
                 let number = |n: usize| i32::try_from(n).unwrap_or(i32::MAX);
+                let said = place_of(*place, rows.count);
+                item.update_property(&[accessible::Property::Label(&said)]);
                 item.update_relation(&[
                     accessible::Relation::PosInSet(number(place + 1)),
                     accessible::Relation::SetSize(number(rows.count)),

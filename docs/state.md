@@ -34,9 +34,9 @@ This is an alpha: the API still changes, and a new version may break an applicat
 Known from that trial, with GTK4:
 
 - With the pointer on an entry of a menu, an arrow key to the next menu shows none until Escape or a click, and GTK uses a processor meanwhile. The application goes on. GTK does this without Nativane too.
-- On GNOME, a Window that the user has resized can ignore another size that is asked for later.
-- In a Message, Tab past the last button leaves the focus nowhere (Shift+Tab brings it back), and Orca reads its title but not its text.
-- Orca hears no row's place or number in a List or Table, and no column headers; GTK does not pass them on.
+- On GNOME, a Window that the user has resized can ignore another size that is asked for later; `resize` then says which size it has.
+- Orca does not read the text of a Message by itself if it is shorter than three words, or so long that it scrolls.
+- Of a Table, Orca says the column headers and the order of the sort as the focus comes into it, not again with each text, and not when the order changes.
 - Orca says nothing when a status or a ProgressBar changes: there is no way yet to announce it.
 
 A session of Plasma, X11 desktops and screen readers other than Orca 48 on GNOME have not been tried, and of input methods only those of Windows for Chinese and Korean and those of macOS for Chinese, Japanese and Korean.

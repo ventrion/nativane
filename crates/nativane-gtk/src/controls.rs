@@ -749,8 +749,10 @@ fn told(widget: &gtk4::Widget) -> Vec<gtk4::Widget> {
         parts.extend(select.button());
         return parts;
     }
+    // The focus is in the ColumnView, and a screen reader says the name of the group
+    // around it.
     if let Some(table) = widget.downcast_ref::<Table>() {
-        return one(table.view().upcast_ref());
+        return vec![table.view().clone().upcast(), widget.clone()];
     }
     if let Some(tabs) = widget.downcast_ref::<Tabs>() {
         return tabs.told();
@@ -786,6 +788,10 @@ pub(crate) fn describe(widget: &gtk4::Widget, label: &str, description: &str, te
     for part in told(widget) {
         describe_one(&part, label, description);
     }
+    // Its headers follow the description.
+    if let Some(table) = widget.downcast_ref::<Table>() {
+        table.describe(description);
+    }
     if let Some(toggle) = widget.downcast_ref::<Toggle>() {
         name_toggle(toggle, label, text);
         return;
@@ -808,6 +814,12 @@ pub(crate) fn describe(widget: &gtk4::Widget, label: &str, description: &str, te
     {
         name_by_text(widget, text);
     }
+}
+
+/// The place of a row and the number of all, without words, counted from 1. Screen
+/// readers get no position and set size of a row, so it is said as a text.
+pub(crate) fn place_of(place: usize, count: usize) -> String {
+    format!("{} / {count}", place + 1)
 }
 
 /// Says that this Label names a control, or that none does. So a screen reader knows that

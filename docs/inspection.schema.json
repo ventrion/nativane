@@ -211,6 +211,13 @@
             }
           ]
         },
+        "size_instead": {
+          "description": "For `resize`, if the Window or Dialog has not got the size asked for: the one that\nit has, as `640x420`. The platform decides, such as by what the content needs, or\nas GNOME does after the user has dragged the border. Left out otherwise.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
         "turn_error": {
           "description": "A turn that the request has run has failed, before or after the action,\nor the application did not settle. The action was performed\nnevertheless.",
           "type": [

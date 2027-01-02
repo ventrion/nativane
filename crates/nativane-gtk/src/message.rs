@@ -29,6 +29,11 @@ const MAX_ROW: i32 = 600;
 #[derive(Clone)]
 pub(crate) struct Message {
     window: gtk4::Window,
+    /// The title and the text, above the buttons.
+    said: gtk4::Box,
+    /// What has them instead of `content` while they are high.
+    scrolled: gtk4::ScrolledWindow,
+    content: gtk4::Box,
     title: gtk4::Label,
     text: gtk4::Label,
     /// What has the buttons.
@@ -85,8 +90,13 @@ pub(crate) fn create(shared: &Weak<Shared>, node: NodeId) -> Message {
     // Or the window is as wide as the longest word, or as the buttons.
     scrolled.set_propagate_natural_width(true);
     scrolled.set_max_content_height(MAX_SAID);
+    // Not only not focusable: a view in which nothing takes the focus would say
+    // that it has taken it, and Tab would lead to nowhere.
     scrolled.set_focusable(false);
-    scrolled.set_child(Some(&said));
+    scrolled.set_can_focus(false);
+    // The title and the text are in it only while they are too high without, see
+    // `Message::place_said`.
+    scrolled.set_visible(false);
 
     let row = gtk4::Box::new(gtk4::Orientation::Horizontal, 0);
     row.add_css_class("dialog-action-area");
@@ -124,6 +134,7 @@ pub(crate) fn create(shared: &Weak<Shared>, node: NodeId) -> Message {
             confirm.grab_focus();
         }
         view.set_focusable(is_long);
+        view.set_can_focus(is_long);
     });
 
     let actions = gtk4::Box::new(gtk4::Orientation::Horizontal, 0);
@@ -136,6 +147,7 @@ pub(crate) fn create(shared: &Weak<Shared>, node: NodeId) -> Message {
     // picture of the content has it too.
     content.add_css_class("background");
     content.add_css_class("nativane");
+    content.append(&said);
     content.append(&scrolled);
     content.append(&actions);
     controls::keep_left_to_right(content.upcast_ref());
@@ -143,6 +155,9 @@ pub(crate) fn create(shared: &Weak<Shared>, node: NodeId) -> Message {
 
     let message = Message {
         window,
+        content,
+        said,
+        scrolled,
         title,
         text,
         row,
@@ -176,10 +191,12 @@ impl Message {
                 self.window.set_title(Some(&shown));
                 self.title.set_text(&shown);
                 self.title.set_visible(!shown.is_empty());
+                self.place_said();
             }
             PropertyId::Text => {
                 self.text.set_text(&shown);
                 self.text.set_visible(!shown.is_empty());
+                self.place_said();
             }
             _ => {
                 let mut buttons = self.buttons.iter();
@@ -199,6 +216,32 @@ impl Message {
                 }
             }
         }
+    }
+
+    /// Has the title and the text in the view that scrolls only while they are
+    /// higher than it: Orca does not look into such a view for the text of an
+    /// alert, and takes nothing else for it.
+    fn place_said(&self) {
+        let (_, width, ..) = self.said.measure(gtk4::Orientation::Horizontal, -1);
+        let (_, height, ..) = self.said.measure(gtk4::Orientation::Vertical, width);
+        let is_long = height > MAX_SAID;
+        if is_long == self.scrolled.get_visible() {
+            return;
+        }
+        if is_long {
+            self.content.remove(&self.said);
+            self.scrolled.set_child(Some(&self.said));
+        } else {
+            if self.scrolled.is_focus() {
+                self.button(Answer::Confirm).grab_focus();
+            }
+            // Nothing to go to any more, and its adjustment will not say so.
+            self.scrolled.set_focusable(false);
+            self.scrolled.set_can_focus(false);
+            self.scrolled.set_child(None::<&gtk4::Widget>);
+            self.content.prepend(&self.said);
+        }
+        self.scrolled.set_visible(is_long);
     }
 
     /// Has the buttons side by side, or one below the other if they would be
@@ -237,6 +280,11 @@ impl Message {
     /// Tells assistive technology the name and the description: those of the
     /// application, and without them the title and the text.
     pub fn name(&self, label: &str, description: &str) {
+        // The text itself: of a widget in `described-by`, GTK takes the
+        // description, which a Label has none of.
+        let text = self.text.text();
+        let description = Some(description).filter(|it| !it.is_empty());
+        let description = description.unwrap_or(&text);
         controls::describe_one(self.window.upcast_ref(), label, description);
         if label.is_empty() {
             let title: &gtk4::Accessible = self.title.upcast_ref();
@@ -245,14 +293,6 @@ impl Message {
         } else {
             self.window
                 .reset_relation(gtk4::AccessibleRelation::LabelledBy);
-        }
-        if description.is_empty() {
-            let text: &gtk4::Accessible = self.text.upcast_ref();
-            self.window
-                .update_relation(&[accessible::Relation::DescribedBy(&[text])]);
-        } else {
-            self.window
-                .reset_relation(gtk4::AccessibleRelation::DescribedBy);
         }
     }
 }

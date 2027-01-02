@@ -647,9 +647,11 @@ fn check_person(
                 _ => "",
             };
             if !what.is_empty() {
+                // A desktop without a mouse has no pointer until something moves one.
                 return Err(ActionError::NotPossible(format!(
-                    "the compositor has no {what}. Start the program under X11, such as with \
-                     `xvfb-run` and `GDK_BACKEND=x11`"
+                    "the compositor has no {what} now. On a desktop, connecting a {what} or any \
+                     input of a virtual one is enough. Under a compositor that never has one, \
+                     start the program under X11, such as with `xvfb-run` and `GDK_BACKEND=x11`"
                 )));
             }
             let pointer = display.default_seat().and_then(|seat| seat.pointer());

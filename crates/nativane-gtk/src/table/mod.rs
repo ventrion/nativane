@@ -83,6 +83,12 @@ mod imp {
         pub is_writing: Cell<bool>,
         pub is_allocating: Cell<bool>,
         pub hears: OnceCell<Box<dyn Fn(Heard)>>,
+        /// The rows that GTK has made.
+        pub built: RefCell<Vec<glib::WeakRef<gtk4::ColumnViewRow>>>,
+        /// The number of all rows that those were told.
+        pub said_count: Cell<usize>,
+        /// The description that the application has given.
+        pub description: RefCell<String>,
     }
 
     impl Default for Table {
@@ -98,6 +104,9 @@ mod imp {
                 is_writing: Cell::new(false),
                 is_allocating: Cell::new(false),
                 hears: OnceCell::new(),
+                built: RefCell::default(),
+                said_count: Cell::new(0),
+                description: RefCell::default(),
             }
         }
     }
@@ -107,6 +116,12 @@ mod imp {
         const NAME: &'static str = "NativaneTable";
         type Type = super::Table;
         type ParentType = gtk4::Widget;
+
+        fn class_init(class: &mut Self::Class) {
+            // A screen reader says the name and the description of a group as it comes
+            // into it, and neither of a ColumnView.
+            class.set_accessible_role(gtk4::AccessibleRole::Group);
+        }
     }
 
     impl ObjectImpl for Table {
@@ -154,6 +169,7 @@ impl Table {
         view.set_reorderable(false);
         // Tab leaves the Table instead of going through its rows.
         view.set_tab_behavior(gtk4::ListTabBehavior::Item);
+        view.set_row_factory(Some(&table.row_factory()));
         imp.scrolled.set_child(Some(view));
         imp.scrolled.set_parent(&table);
 
@@ -199,6 +215,61 @@ impl Table {
         table
     }
 
+    /// Has each row that GTK makes say its place, and the number of all.
+    fn row_factory(&self) -> gtk4::SignalListItemFactory {
+        let factory = gtk4::SignalListItemFactory::new();
+        let row = |row: &glib::Object| row.downcast_ref::<gtk4::ColumnViewRow>().cloned();
+        let weak = self.downgrade();
+        factory.connect_setup(move |_, made| {
+            if let Some((table, made)) = weak.upgrade().zip(row(made)) {
+                table.imp().built.borrow_mut().push(made.downgrade());
+            }
+        });
+        let weak = self.downgrade();
+        factory.connect_bind(move |_, bound| {
+            if let Some((table, bound)) = weak.upgrade().zip(row(bound)) {
+                table.say_place(&bound);
+            }
+        });
+        let weak = self.downgrade();
+        factory.connect_teardown(move |_, gone| {
+            if let Some((table, gone)) = weak.upgrade().zip(row(gone)) {
+                let mut built = table.imp().built.borrow_mut();
+                built.retain(|row| row.upgrade().is_some_and(|row| row != gone));
+            }
+        });
+        factory
+    }
+
+    fn say_place(&self, row: &gtk4::ColumnViewRow) {
+        let (place, count) = (row.position(), self.imp().said_count.get());
+        if place != gtk4::INVALID_LIST_POSITION {
+            row.set_accessible_description(&controls::place_of(place as usize, count));
+        }
+    }
+
+    /// Describes the Table with what the application says of it, and then its headers:
+    /// a screen reader gets neither those nor how the rows are sorted otherwise.
+    pub(crate) fn describe(&self, description: &str) {
+        self.imp().description.replace(description.to_owned());
+        self.describe_again();
+    }
+
+    /// The headers may be others now.
+    fn describe_again(&self) {
+        let columns = self.imp().columns.borrow().clone();
+        let headers: Vec<_> = columns.iter().filter_map(Column::heading).collect();
+        let mut said = self.imp().description.borrow().clone();
+        if !said.is_empty() && !headers.is_empty() {
+            said.push('\n');
+        }
+        said.push_str(&headers.join(", "));
+        match said.is_empty() {
+            true => self.reset_property(gtk4::AccessibleProperty::Description),
+            false => self.update_property(&[accessible::Property::Description(&said)]),
+        }
+    }
+
     pub(crate) fn view(&self) -> &gtk4::ColumnView {
         &self.imp().view
     }
@@ -224,8 +295,18 @@ impl Table {
         let imp = self.imp();
         let selected = rows.selected.clone();
         // First, as GTK binds the new rows at once.
+        let count = rows.count;
+        let is_new_count = imp.said_count.replace(count) != count;
         imp.texts.replace(rows);
         self.show_rows(&selected);
+        // GTK binds no row anew that stays at its place.
+        if is_new_count {
+            let built = imp.built.borrow().clone();
+            built
+                .iter()
+                .filter_map(glib::WeakRef::upgrade)
+                .for_each(|row| self.say_place(&row));
+        }
     }
 
     /// The rows may be higher or lower than before.
@@ -426,6 +507,7 @@ impl Table {
         }
         self.put_cells_in_order();
         column.show();
+        self.describe_again();
         self.refresh();
         self.queue_allocate();
     }
@@ -436,6 +518,7 @@ impl Table {
         column.follow(|_| {});
         self.write(|| self.view().remove_column(column.shown()));
         self.count_columns();
+        self.describe_again();
         self.refresh();
         self.queue_allocate();
     }
