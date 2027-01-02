@@ -10,11 +10,12 @@ use std::time::{Duration, Instant};
 
 use nativane_core::{EventKind, PropertyId, WidgetKind};
 use nativane_win32::attach;
-use nativane_win32::windows::Win32::Foundation::{HWND, POINT};
+use nativane_win32::windows::Win32::Foundation::{HWND, POINT, RECT};
 use nativane_win32::windows::Win32::System::Com::IDataObject;
 use nativane_win32::windows::Win32::System::Ole::{
     DROPEFFECT_COPY, DROPEFFECT_NONE, DoDragDrop, IDropSource, OleInitialize, OleUninitialize,
 };
+use nativane_win32::windows::Win32::UI::Controls::TBM_GETTHUMBRECT;
 use nativane_win32::windows::Win32::UI::Input::KeyboardAndMouse::{
     GetCapture, VK_ESCAPE, VK_F6, VK_RETURN, VK_RIGHT,
 };
@@ -27,27 +28,32 @@ use crate::host_input::{Heard, Source};
 use crate::support::{is_dragging, is_in_menu, outer, selection, send, thread};
 use crate::user;
 
-/// Longer than the agent waits for the person.
-const LONGER: Duration = Duration::from_millis(1500);
+/// Where a Slider is. Not in the crate `windows`.
+const TBM_GETPOS: u32 = wm::WM_USER;
+/// Longer than the agent waits for the person, also in a loop in which it looks only now and then.
+const LONGER: Duration = Duration::from_millis(2500);
 
 impl Form {
     /// What the person does as the widget gets the press. That leaves the pointer alone.
     fn meanwhile(&self, act: impl Fn() + 'static) {
         self.logger.take();
-        self.logger.act(move |_, message, _, _| {
-            (message == wm::WM_LBUTTONDOWN).then(|| {
+        self.logger.act(move |_, message, _, _| match message {
+            wm::WM_LBUTTONDOWN => {
                 act();
-                0
-            })
+                Some(0)
+            }
+            wm::WM_LBUTTONUP => Some(0),
+            _ => None,
         });
     }
 
     /// The agent drags over three places, and the widget gets the press and its release, once.
     #[track_caller]
     fn refused(&self, what: &str, reason: &str) {
-        let why = self.refusal(&drag(&[(10.0, 10.0), (50.0, 10.0), (90.0, 10.0)]));
+        let result = self.input(&drag(&[(10.0, 10.0), (50.0, 10.0), (90.0, 10.0)]));
         let log = self.logger.take();
-        println!("{what}: {why} {log:?}");
+        println!("{what}: {result:?} {log:?}");
+        let why = result.unwrap_err().to_string();
         assert!(why.starts_with("after 1 of 3 places"), "{what}: {why}");
         assert!(why.contains(reason), "{what}: {why}");
         let count = |start: &str| log.iter().filter(|line| line.starts_with(start)).count();
@@ -70,10 +76,18 @@ fn handle_for(window: HWND, is_so: impl Fn() -> bool) {
     }
 }
 
+/// Where the middle of the thumb of a Slider is in it.
+fn thumb(control: HWND) -> i32 {
+    let mut area = RECT::default();
+    send(control, TBM_GETTHUMBRECT, 0, &raw mut area as isize);
+    (area.left + area.right) / 2
+}
+
 #[test]
 fn what_the_person_holds_stays_theirs() {
     const HOLDS: &str = "the person at the computer holds";
     let form = Form::new();
+    let _up = user::ButtonUp;
     let slider = form.ui.node(WidgetKind::Slider, &[]);
     let value = [(PropertyId::Value, "Some words".into())];
     let input = form.ui.node(WidgetKind::TextInput, &value);
@@ -90,13 +104,18 @@ fn what_the_person_holds_stays_theirs() {
         let control = form.ui.handle(node);
         let place = outer(control);
         let y = (place.top + place.bottom) / 2;
-        let start = place.left + 8;
+        // The thumb of a Slider is there, and the text begins.
+        let start = place.left + if name == "slider" { thumb(control) } else { 8 };
         form.meanwhile(move || user::press_at(POINT { x: start, y }));
         form.refused(name, HOLDS);
         // SAFETY: takes nothing.
         assert_eq!(unsafe { GetCapture() }, control, "{name}");
         user::move_pointer(place.right - 8, y);
-        form.ui.settle();
+        form.ui.wait_for("the movement", || match name {
+            "slider" => send(control, TBM_GETPOS, 0, 0) > 0,
+            "text" => selection(control) == (0, 10),
+            _ => true,
+        });
         user::press_button(false);
         // SAFETY: as above.
         let is_free = || unsafe { GetCapture() }.is_invalid();
@@ -116,6 +135,7 @@ fn what_the_person_holds_stays_theirs() {
 #[test]
 fn a_list_that_the_person_opens_stays_open() {
     let form = Form::new();
+    let _up = user::ButtonUp;
     let node = select(&form.ui, &["One", "Two"], "One");
     let (window, _) = form.ui.window(&[node]);
     form.ui.settle();
@@ -133,13 +153,15 @@ fn a_list_that_the_person_opens_stays_open() {
 
 /// Loops that take the release of any button, or the key Escape, for the own one, whatever
 /// window it is for: of Windows as a window is moved with the mouse and with the keys, with a
-/// menu and with something that is dragged, and one of a control that wants the mouse alone.
+/// menu, with something that is dragged and with a button of a title, and one of a control that
+/// wants the mouse alone.
 /// The widget gets its release after that.
 #[test]
 fn a_loop_that_the_person_is_in_goes_on() {
     // SAFETY: undone at the end.
     unsafe { OleInitialize(None) }.unwrap();
     let form = Form::new();
+    let _up = user::ButtonUp;
     let host = form.ui.app.create(WidgetKind::NativeHost).unwrap();
     form.ui.length(host, PropertyId::Width, 200.0);
     form.ui.length(host, PropertyId::Height, 60.0);
@@ -149,13 +171,18 @@ fn a_loop_that_the_person_is_in_goes_on() {
     form.ui.settle();
     user::bring_to_front(&form.ui, window);
     let (root, control) = (form.ui.handle(window), theirs.window);
-    let middle = user::middle(control);
-    for what in ["title", "keys", "menu", "drag", "mouse"] {
-        theirs.act(|_, _, _, _| None);
+    for what in ["title", "keys", "menu", "drag", "mouse", "minimize"] {
         // It has the focus.
+        theirs.act(|_, _, _, _| None);
+        theirs.take();
         user::click(control, 1);
+        form.ui.wait_for("the click", || theirs.has("left up"));
         form.ui.settle();
         let before = outer(root);
+        let middle = user::middle(control);
+        // Left of its buttons, and on the one that minimizes it.
+        let y = before.top + 12;
+        let [title, minimize] = [before.left + 50, before.right - 115].map(|x| POINT { x, y });
         let heard = Heard::default();
         let noted = Arc::clone(&heard);
         let note = move |what: &str| noted.lock().unwrap().push(what.into());
@@ -165,7 +192,8 @@ fn a_loop_that_the_person_is_in_goes_on() {
         theirs.act(move |_, message, _, _| {
             let is_wanted = match what {
                 "keys" | "menu" => message == wm::WM_KEYDOWN,
-                _ => message == wm::WM_LBUTTONDOWN,
+                // Windows may take it for the second one of a double click.
+                _ => [wm::WM_LBUTTONDOWN, wm::WM_LBUTTONDBLCLK].contains(&message),
             };
             if !is_wanted || begins.replace(true) {
                 return None;
@@ -200,10 +228,8 @@ fn a_loop_that_the_person_is_in_goes_on() {
             Some(0)
         });
         form.meanwhile(move || match what {
-            "title" => user::press_at(POINT {
-                x: before.left + 80,
-                y: before.top + 12,
-            }),
+            "title" => user::press_at(title),
+            "minimize" => user::press_at(minimize),
             "keys" | "menu" => {
                 user::press(&[], VK_F6);
                 let begun = Rc::clone(&has_begun);
@@ -213,17 +239,7 @@ fn a_loop_that_the_person_is_in_goes_on() {
         });
         let person = std::thread::spawn({
             let (heard, ours) = (Arc::clone(&heard), thread());
-            move || {
-                hold_on(
-                    what,
-                    ours,
-                    &heard,
-                    POINT {
-                        x: before.left + 80,
-                        y: before.top + 12,
-                    },
-                )
-            }
+            move || hold_on(what, ours, &heard, title)
         });
         let reason = match what {
             "keys" => "a window of the application is being moved",
@@ -238,6 +254,9 @@ fn a_loop_that_the_person_is_in_goes_on() {
         if ["title", "keys"].contains(&what) {
             assert!(outer(root).left > before.left, "{what}: it went back");
         }
+        // SAFETY: takes a handle.
+        let is_minimized = unsafe { wm::IsIconic(root) }.as_bool();
+        assert_eq!(is_minimized, what == "minimize", "{what}");
     }
     // SAFETY: as above.
     unsafe { OleUninitialize() };
@@ -249,20 +268,34 @@ fn hold_on(what: &str, ours: u32, heard: &Mutex<Vec<String>>, title: POINT) -> b
     let is_on = || match what {
         "title" | "keys" => is_dragging(ours),
         "menu" => is_in_menu(ours),
+        // Nothing tells of this one. What comes of it shows whether it has gone on.
+        "minimize" => user::is_button_down(),
         _ => {
             let heard = heard.lock().unwrap();
             let has = |what: &str| heard.iter().any(|line| line == what);
             has("on") && !has("cancel") && !has("drop")
         }
     };
-    user::wait_until("the loop has begun", is_on);
+    let mut moves = (0..).map(|step| title.x + 20 + step % 2 * 20);
+    user::wait_until("the loop has begun", || {
+        // Windows waits for a movement after a press on the title.
+        if what == "title" && user::is_button_down() {
+            user::move_pointer(moves.next().unwrap(), title.y);
+        }
+        is_on()
+    });
     match what {
         "title" => user::move_pointer(title.x + 60, title.y + 40),
         "keys" => (0..3).for_each(|_| user::press(&[], VK_RIGHT)),
         _ => {}
     }
+    // With nothing held the agent is refused at once.
+    let time = match what {
+        "keys" | "menu" => LONGER / 5,
+        _ => LONGER,
+    };
     let since = Instant::now();
-    while is_on() && since.elapsed() < LONGER {
+    while is_on() && since.elapsed() < time {
         std::thread::yield_now();
     }
     let is_on_still = is_on();

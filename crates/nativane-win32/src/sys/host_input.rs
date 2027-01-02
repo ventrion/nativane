@@ -321,8 +321,16 @@ fn is_held(key: VIRTUAL_KEY) -> bool {
 /// Whether the person does something in the application with a button that they hold. They may
 /// have let go of it already, which the thread does not know yet.
 pub(crate) fn is_person_pressing() -> bool {
-    // SAFETY: takes nothing.
-    state().is_person_last.get() && (is_button_held() || unsafe { wm::GetInputState() }.as_bool())
+    state().is_person_last.get() && (is_button_held() || is_key_or_button_waiting())
+}
+
+/// Whether the person has pressed or let go of something that the thread has not heard of yet.
+/// What is posted does not count. `GetInputState` tells only of what nobody has asked for.
+fn is_key_or_button_waiting() -> bool {
+    let kinds = wm::QS_KEY | wm::QS_MOUSEBUTTON;
+    // SAFETY: takes a number.
+    let all = unsafe { wm::GetQueueStatus(kinds) };
+    all >> 16 & kinds.0 != 0
 }
 
 /// Whether the pointer is taken for what the person does, such as a list that they have opened,
@@ -371,8 +379,7 @@ fn is_press_of_person(message: &wm::MSG) -> bool {
         _ => return false,
     };
     // After a short one the release is in the queue.
-    // SAFETY: takes nothing.
-    is_held || unsafe { wm::GetInputState() }.as_bool()
+    is_held || is_key_or_button_waiting()
 }
 
 /// Whether what has the focus hides what is typed.
@@ -790,8 +797,8 @@ const TIMER: usize = 2;
 /// that is left behind on purpose, as `nativane-ffi` does it, is never dropped.
 ///
 /// It is one of those that Windows keeps for timers. The backend may be dropped while its thread
-/// ends, by the destructor of a variable of the thread. To wait there for the end of another
-/// thread would take for ever, as Windows lets only one end at a time.
+/// ends, by the destructor of a variable of the thread. Up to Rust 1.97, Windows calls those
+/// while no other thread can end, so to wait for one would take for ever.
 pub(crate) struct Beat {
     timer: PTP_TIMER,
     known: Arc<Known>,

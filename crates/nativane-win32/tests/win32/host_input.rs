@@ -3,8 +3,8 @@
 
 use std::cell::{Cell, RefCell};
 use std::collections::VecDeque;
+use std::ffi::c_void;
 use std::io::{BufRead, BufReader, Read, Write};
-use std::os::windows::io::AsRawHandle;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::process::{Child, Command, Stdio};
 use std::rc::Rc;
@@ -18,8 +18,8 @@ use nativane_core::{
     TurnError, WidgetKind,
 };
 use nativane_win32::windows::Win32::Foundation::{
-    DRAGDROP_S_CANCEL, DRAGDROP_S_DROP, DRAGDROP_S_USEDEFAULTCURSORS, HANDLE, HWND, POINT, POINTL,
-    S_OK, WAIT_OBJECT_0,
+    CloseHandle, DRAGDROP_S_CANCEL, DRAGDROP_S_DROP, DRAGDROP_S_USEDEFAULTCURSORS, HWND, POINT,
+    POINTL, S_OK, WAIT_OBJECT_0,
 };
 use nativane_win32::windows::Win32::Graphics::Gdi::{CreateRectRgn, ScreenToClient, SetWindowRgn};
 use nativane_win32::windows::Win32::System::Com::IDataObject;
@@ -29,7 +29,9 @@ use nativane_win32::windows::Win32::System::Ole::{
     RevokeDragDrop,
 };
 use nativane_win32::windows::Win32::System::SystemServices::{MK_LBUTTON, MODIFIERKEYS_FLAGS};
-use nativane_win32::windows::Win32::System::Threading::{AttachThreadInput, WaitForSingleObject};
+use nativane_win32::windows::Win32::System::Threading::{
+    AttachThreadInput, CreateThread, THREAD_CREATION_FLAGS, WaitForSingleObject,
+};
 use nativane_win32::windows::Win32::UI::Input::KeyboardAndMouse::{
     EnableWindow, GetCapture, GetFocus, SetFocus, VIRTUAL_KEY, VK_CONTROL, VK_END, VK_F, VK_F24,
     VK_MENU, VK_RIGHT, VK_SHIFT,
@@ -1665,24 +1667,29 @@ thread_local! {
     static KEPT: RefCell<Option<Form>> = const { RefCell::new(None) };
 }
 
-/// Windows lets only one thread end at a time, and calls the destructors of these variables then.
-/// So nothing may wait there until another thread has ended.
+unsafe extern "system" fn end_in_a_press(_: *mut c_void) -> u32 {
+    let form = Form::new();
+    let input = drag(&[(10.0, 10.0), (50.0, 10.0), (90.0, 10.0)]);
+    drop(form.begin(&input).unwrap());
+    // One message at a time.
+    outlive(&form.logger, || form.logger.has("left down"));
+    assert!(!form.logger.has("left up"));
+    KEPT.set(Some(form));
+    0
+}
+
+/// Up to Rust 1.97, Windows calls the destructors of these variables while no other thread can
+/// end, so nothing may wait for one there.
 #[test]
 fn an_application_can_end_with_its_thread_in_a_press() {
-    let thread = std::thread::spawn(|| {
-        let form = Form::new();
-        let input = drag(&[(10.0, 10.0), (50.0, 10.0), (90.0, 10.0)]);
-        drop(form.begin(&input).unwrap());
-        form.ui
-            .wait_for("the press", || form.logger.has("left down"));
-        assert!(!form.logger.has("left up"));
-        KEPT.set(Some(form));
-    });
-    let handle = HANDLE(thread.as_raw_handle());
-    // SAFETY: the handle is there until the thread is joined.
-    let ended = unsafe { WaitForSingleObject(handle, 20_000) };
-    assert_eq!(ended, WAIT_OBJECT_0);
-    thread.join().unwrap();
+    // SAFETY: the function needs nothing, and the handle is closed once.
+    unsafe {
+        let how = THREAD_CREATION_FLAGS(0);
+        let thread = CreateThread(None, 0, Some(end_in_a_press), None, how, None).unwrap();
+        let ended = WaitForSingleObject(thread, 20_000);
+        CloseHandle(thread).unwrap();
+        assert_eq!(ended, WAIT_OBJECT_0);
+    }
 }
 
 /// A host that is higher than what it is in, and a place in it that is out of view.

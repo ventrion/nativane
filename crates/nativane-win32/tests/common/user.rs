@@ -11,10 +11,11 @@ use nativane_core::NodeId;
 use nativane_win32::windows::Win32::Foundation::{HWND, POINT};
 use nativane_win32::windows::Win32::System::Threading::GetCurrentProcessId;
 use nativane_win32::windows::Win32::UI::Input::KeyboardAndMouse::{
-    GetCapture, INPUT, INPUT_0, INPUT_KEYBOARD, INPUT_MOUSE, KEYBDINPUT, KEYEVENTF_EXTENDEDKEY,
-    KEYEVENTF_KEYUP, KEYEVENTF_UNICODE, MAPVK_VK_TO_VSC, MOUSE_EVENT_FLAGS, MOUSEEVENTF_LEFTDOWN,
-    MOUSEEVENTF_LEFTUP, MOUSEEVENTF_RIGHTDOWN, MOUSEEVENTF_RIGHTUP, MOUSEEVENTF_WHEEL, MOUSEINPUT,
-    MapVirtualKeyW, SendInput, VIRTUAL_KEY, VK_DELETE, VK_F24, VK_PRIOR, VK_RMENU,
+    GetAsyncKeyState, GetCapture, INPUT, INPUT_0, INPUT_KEYBOARD, INPUT_MOUSE, KEYBDINPUT,
+    KEYEVENTF_EXTENDEDKEY, KEYEVENTF_KEYUP, KEYEVENTF_UNICODE, MAPVK_VK_TO_VSC, MOUSE_EVENT_FLAGS,
+    MOUSEEVENTF_LEFTDOWN, MOUSEEVENTF_LEFTUP, MOUSEEVENTF_RIGHTDOWN, MOUSEEVENTF_RIGHTUP,
+    MOUSEEVENTF_WHEEL, MOUSEINPUT, MapVirtualKeyW, SendInput, VIRTUAL_KEY, VK_DELETE, VK_F24,
+    VK_LBUTTON, VK_PRIOR, VK_RMENU,
 };
 use nativane_win32::windows::Win32::UI::WindowsAndMessaging as wm;
 
@@ -158,6 +159,16 @@ impl HeldButton {
 }
 
 impl Drop for HeldButton {
+    fn drop(&mut self) {
+        press_button(false);
+    }
+}
+
+/// Lets go of the left button in any case as this is dropped. A test that fails would leave it
+/// to the next one.
+pub struct ButtonUp;
+
+impl Drop for ButtonUp {
     fn drop(&mut self) {
         press_button(false);
     }
@@ -385,6 +396,12 @@ pub fn press_button(is_down: bool) {
         MOUSEEVENTF_LEFTUP
     };
     inject(&[mouse(flags, 0)]);
+}
+
+/// Whether the left button is held, whoever has heard of it.
+pub fn is_button_down() -> bool {
+    // SAFETY: takes a number.
+    unsafe { GetAsyncKeyState(VK_LBUTTON.0.into()) < 0 }
 }
 
 /// A button below the pointer looks different.
