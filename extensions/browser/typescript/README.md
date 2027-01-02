@@ -15,7 +15,7 @@ On Linux the system needs GTK 4.14 and WebKitGTK 6.0, version 2.44 or later, as 
 | Debian, Ubuntu | `sudo apt install libgtk-4-1 libwebkitgtk-6.0-4` |
 | Fedora | `sudo dnf install gtk4 webkitgtk6.0` |
 
-**On Ubuntu 24.04** the application also needs an AppArmor profile, without which it ends at its first view: [what it needs](https://nativane.dev/docs/browser/#what-it-needs).
+**On Ubuntu 24.04** the application also needs an AppArmor profile, without which no page is shown and the view has an `onError`: [what it needs](https://nativane.dev/docs/browser/#what-it-needs).
 
 There is no package for Windows yet.
 
