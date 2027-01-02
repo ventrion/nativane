@@ -26,6 +26,7 @@ use objc2_foundation::{
 };
 
 use super::classes::{TabWindow, guard};
+use super::run_loop::Call;
 
 /// An event of Core Graphics.
 #[repr(C)]
@@ -672,28 +673,30 @@ impl Drop for ButtonDown {
 
 /// Has the input go on, whatever loop a control runs until the release. One may ask for events
 /// again and again, and never sleep, or have a mode of its own, in which no observer and no
-/// timer is. So another thread looks whether it goes on, and if it does not, gives the loop a
-/// block for the mode that it is in.
+/// timer is. So another thread looks whether it goes on, and if it does not, has the loop
+/// call it in the mode that it is in.
 pub(crate) struct Pulse {
     is_over: Arc<AtomicBool>,
     thread: Option<std::thread::Thread>,
+    call: Arc<Call>,
 }
 
 impl Pulse {
-    /// `beat` is called on the main thread, which this is, and maybe once more when this is
-    /// gone.
+    /// `beat` is called on the main thread, which this is.
     pub fn new(beat: fn()) -> Pulse {
         const PACE: Duration = Duration::from_millis(10);
         /// In a loop that sleeps it goes on each millisecond.
         const LONG: f64 = 0.03;
         note_going_on();
         let is_over = Arc::new(AtomicBool::new(false));
+        let call = Arc::new(Call::new(beat));
+        let own = Arc::clone(&call);
         let ends = Arc::clone(&is_over);
         let run = move || {
             while !ends.load(Ordering::Relaxed) {
                 std::thread::park_timeout(PACE);
                 if waiting_since() > LONG && !ends.load(Ordering::Relaxed) {
-                    super::run_loop::call_in_any_mode(beat);
+                    own.ask();
                 }
             }
         };
@@ -701,13 +704,19 @@ impl Pulse {
         // Without it only a control with a loop like those above would wait for ever.
         let thread = std::thread::Builder::new().name(name).spawn(run).ok();
         let thread = thread.map(|thread| thread.thread().clone());
-        Pulse { is_over, thread }
+        Pulse {
+            is_over,
+            thread,
+            call,
+        }
     }
 }
 
 impl Drop for Pulse {
     fn drop(&mut self) {
         self.is_over.store(true, Ordering::Relaxed);
+        // The thread may still have it.
+        self.call.end();
         if let Some(thread) = &self.thread {
             thread.unpark();
         }

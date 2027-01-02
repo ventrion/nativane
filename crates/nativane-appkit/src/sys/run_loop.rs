@@ -12,9 +12,12 @@ use objc2_core_foundation::{
     CFAbsoluteTimeGetCurrent, CFIndex, CFRetained, CFRunLoop, CFRunLoopActivity, CFRunLoopObserver,
     CFRunLoopTimer, kCFRunLoopCommonModes, kCFRunLoopDefaultMode,
 };
-#[cfg(feature = "host-input")]
-use objc2_core_foundation::{CFArray, CFString};
 use objc2_foundation::NSPoint;
+#[cfg(feature = "host-input")]
+use {
+    objc2_core_foundation::{CFArray, CFRunLoopSource, CFRunLoopSourceContext, CFString},
+    std::ffi::c_void,
+};
 
 /// The place of the turns among those who are called before the loop sleeps. Core
 /// Animation, which brings to the screen what was drawn, is at 2,000,000.
@@ -155,44 +158,69 @@ pub(crate) fn later(work: impl FnOnce() + 'static) {
     }
 }
 
-/// Has the loop of the main thread call this, from any thread, whichever mode it is in. That may
-/// be one of a control, and a loop that only polls is in none most of the time.
+/// Has the loop of the main thread call something whenever any thread asks for it, whichever mode
+/// it is in. That may be one of a control, and a loop that only polls is in none most of the
+/// time.
+///
+/// A block would not do (`CFRunLoopPerformBlock`): while the loop handles one that runs a loop
+/// itself, all others that waited then wait for its end.
 #[cfg(feature = "host-input")]
-pub(crate) fn call_in_any_mode(call: fn()) {
-    use std::sync::{Mutex, PoisonError};
-    /// The modes in which a block waits. Only the loop takes one away again, when it runs in
-    /// that mode, which may be never. So there is one for each at most.
-    static WAITING: Mutex<Vec<String>> = Mutex::new(Vec::new());
-    fn with<T>(work: impl FnOnce(&mut Vec<String>) -> T) -> T {
-        work(&mut WAITING.lock().unwrap_or_else(PoisonError::into_inner))
-    }
-    let Some(main) = CFRunLoop::main() else {
-        return;
-    };
-    let all = main.all_modes();
-    // SAFETY: it has the names of the modes.
-    let all = all.map(|all| unsafe { CFRetained::cast_unchecked::<CFArray<CFString>>(all) });
-    for mode in all.iter().flat_map(|all| all.iter()) {
-        let name = mode.to_string();
-        let is_new = with(|waiting| {
-            let is_new = !waiting.contains(&name);
-            if is_new {
-                waiting.push(name.clone());
-            }
-            is_new
-        });
-        if !is_new {
-            continue;
+pub(crate) struct Call(Option<CFRetained<CFRunLoopSource>>);
+
+// SAFETY: any thread may use a source and the loop of the main thread. What it calls is a
+// function, and is called on the main thread.
+#[cfg(feature = "host-input")]
+unsafe impl Send for Call {}
+// SAFETY: as above.
+#[cfg(feature = "host-input")]
+unsafe impl Sync for Call {}
+
+#[cfg(feature = "host-input")]
+impl Call {
+    pub fn new(call: fn()) -> Call {
+        unsafe extern "C-unwind" fn perform(call: *mut c_void) {
+            // SAFETY: what was given to the source below.
+            super::classes::guard(unsafe { std::mem::transmute::<*mut c_void, fn()>(call) });
         }
-        let block = RcBlock::new(move || {
-            with(|waiting| waiting.retain(|one| *one != name));
-            super::classes::guard(call);
-        });
-        // SAFETY: the mode is a string, and all that the block has may go to another thread. The
-        // loop holds a copy of it, which it calls on its own.
-        unsafe { main.perform_block(Some(mode.as_ref()), Some(&block)) };
+        let mut context = CFRunLoopSourceContext {
+            version: 0,
+            info: call as *mut c_void,
+            retain: None,
+            release: None,
+            copyDescription: None,
+            equal: None,
+            hash: None,
+            schedule: None,
+            cancel: None,
+            perform: Some(perform),
+        };
+        // SAFETY: the source copies the context, and a function is always there.
+        Call(unsafe { CFRunLoopSource::new(None, 0, &raw mut context) })
     }
-    main.wake_up();
+
+    pub fn ask(&self) {
+        let Some(main) = CFRunLoop::main() else {
+            return;
+        };
+        let all = main.all_modes();
+        // SAFETY: it has the names of the modes.
+        let all = all.map(|all| unsafe { CFRetained::cast_unchecked::<CFArray<CFString>>(all) });
+        for mode in all.iter().flat_map(|all| all.iter()) {
+            // Only once for each, and not any more when it is invalid.
+            main.add_source(self.0.as_deref(), Some(&mode));
+        }
+        if let Some(source) = &self.0 {
+            source.signal();
+        }
+        main.wake_up();
+    }
+
+    /// Nothing is called any more.
+    pub fn end(&self) {
+        if let Some(source) = &self.0 {
+            source.invalidate();
+        }
+    }
 }
 
 /// Wakes the loop of the main thread, from any thread. If it is not asleep, it does
