@@ -201,23 +201,22 @@ define_class!(
             if self.asks(asks) {
                 return;
             }
-            let given = given();
-            let press = match given {
-                Given::No => self.press(event, false),
-                _ => Press::Free,
-            };
             let takes = |shared: &Shared| {
                 root.is_some_and(|root| shared.is_key_taken(root, self, event))
             };
-            if press == Press::Taken || self.asks(takes) {
-                return;
-            }
-            if given != Given::No
+            if given() != Given::No
                 && event.r#type() == NSEventType::KeyDown
                 && let Some(focus) = self.firstResponder()
             {
-                // `NSWindow` itself would ask the bar before.
-                return focus.keyDown(event);
+                // Past the Menus, and past the bar, which `NSWindow` itself would ask before.
+                if !self.asks(takes) {
+                    focus.keyDown(event);
+                }
+                return;
+            }
+            let press = self.press(event, false);
+            if press == Press::Taken || self.asks(takes) {
+                return;
             }
             if press == Press::Kept
                 && let Some(focus) = self.firstResponder()

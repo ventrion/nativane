@@ -2,6 +2,7 @@
 //! goes through macOS: they are posted to the queue of this program, or given to the window.
 
 use std::cell::{Cell, OnceCell, RefCell};
+use std::collections::VecDeque;
 use std::ffi::c_void;
 use std::mem::ManuallyDrop;
 use std::ptr::{NonNull, null, null_mut};
@@ -46,6 +47,7 @@ unsafe extern "C" {
     ) -> *mut CGEvent;
     fn CGEventSetLocation(event: *mut CGEvent, place: NSPoint);
     fn CGEventSetFlags(event: *mut CGEvent, flags: u64);
+    fn CGEventSetIntegerValueField(event: *mut CGEvent, field: u32, value: i64);
     fn CFRelease(object: *const c_void);
 }
 
@@ -79,6 +81,26 @@ pub(crate) fn pointer_event(
         count,
         if is_pressed { 1.0 } else { 0.0 },
     )
+}
+
+/// The same event of a drag, which also says how far the pointer has come since the last one,
+/// to the right and down. Many a widget asks it for that (`deltaX`), and only Core Graphics can
+/// put it in.
+pub(crate) fn with_way(event: &NSEvent, right: f64, down: f64) -> Option<Retained<NSEvent>> {
+    // `kCGMouseEventDeltaX` and `kCGMouseEventDeltaY`, in whole points.
+    const WAY: [u32; 2] = [4, 5];
+    // SAFETY: AppKit makes an event of Core Graphics from its own, which lives as long as the
+    // pool around this, and another event from that one. Neither goes to anybody here.
+    unsafe {
+        let made: *mut CGEvent = msg_send![event, CGEvent];
+        if made.is_null() {
+            return None;
+        }
+        for (field, points) in WAY.into_iter().zip([right, down]) {
+            CGEventSetIntegerValueField(made, field, points as i64);
+        }
+        msg_send![NSEvent::class(), eventWithCGEvent: made.cast_const()]
+    }
 }
 
 /// The pointer comes into an area of a view or leaves it. AppKit hands it to the owner of the
@@ -169,6 +191,26 @@ pub(crate) fn give_wheel(
         event
     };
     event.inspect(|event| window.sendEvent(event)).is_some()
+}
+
+thread_local! {
+    /// The times of the last keys that were made here, by which they are known again.
+    static MADE: RefCell<VecDeque<f64>> = const { RefCell::new(VecDeque::new()) };
+}
+
+/// A key that goes to a window here is known again if it comes back.
+pub(crate) fn note_made(key: &NSEvent) {
+    // A page that is slow has so many before it gives one back.
+    const MOST: usize = 256;
+    MADE.with_borrow_mut(|made| {
+        made.truncate(MOST - 1);
+        made.push_front(key.timestamp());
+    });
+}
+
+/// Whether this is a key that was made here, and not one of the person.
+pub(crate) fn is_made_here(key: &NSEvent) -> bool {
+    MADE.with_borrow(|made| made.contains(&key.timestamp()))
 }
 
 /// An event of a key, or with [`NSEventType::FlagsChanged`] of a modifier.

@@ -156,7 +156,11 @@ impl HostInput {
     pub fn new(shared: Weak<Shared>) -> HostInput {
         let takes = move |event: &NSEvent| {
             if is_key(event) {
-                // Those that are made here do not come this way.
+                // Those that are made here go to the window. A page hands what it does not
+                // take to `NSApplication`, which would give it to whatever window is in front.
+                if events::is_made_here(event) {
+                    return true;
+                }
                 if let Some(shared) = shared.upgrade() {
                     let is_down = event.r#type() == NSEventType::KeyDown;
                     shared.host_input.key.set(is_down.then(Instant::now));
@@ -534,6 +538,11 @@ fn check_process(view: &NSView) -> Result<(), ActionError> {
     }
 }
 
+fn is_in_page(view: &NSView) -> bool {
+    let mut around = std::iter::successors(Some(crate::backend::retain(view)), |v| sys::around(v));
+    around.any(|view| events::is_kind_of(&view, c"WKWebView"))
+}
+
 /// Whether what is typed here is hidden: a field for it, or the editor that it has while it
 /// has the focus.
 fn is_password(focus: &NSView) -> bool {
@@ -705,7 +714,7 @@ async fn give_pointer(target: &Target, request: &InputRequest) -> Result<(), Act
                 }
                 target.check_window()?;
                 let to = target.spot(x, y);
-                spot = Some(to);
+                let from = spot.replace(to).unwrap_or(to).in_window;
                 let held = HELD.with_borrow_mut(|held| {
                     held.as_mut().map(|held| {
                         held.place = to.in_window;
@@ -732,7 +741,13 @@ async fn give_pointer(target: &Target, request: &InputRequest) -> Result<(), Act
                 let number = next_number();
                 let event =
                     events::pointer_event(kind, &target.window, to.in_window, flags, number, count);
-                post(&target.window, &*event.ok_or_else(|| failed(NOT_TAKEN))?);
+                let mut event = event.ok_or_else(|| failed(NOT_TAKEN))?;
+                if held.is_some() {
+                    let right = to.in_window.x.round() - from.x.round();
+                    let down = from.y.round() - to.in_window.y.round();
+                    event = events::with_way(&event, right, down).unwrap_or(event);
+                }
+                post(&target.window, &event);
                 let there = target.clone();
                 let is_allowed = move || match held {
                     Some(_) => there.is_there(),
@@ -1054,8 +1069,12 @@ async fn give_keys(target: &Target, request: &InputRequest) -> Result<(), Action
             return Err(ActionError::Unsupported);
         };
         let found = find_key(*press)?;
-        let is_for_bar = found.flags.contains(Flags::Command) || found.code > 92;
-        if is_for_bar && !events::is_of_backend(&target.window) && named(press.key).is_none() {
+        let has_command = found.flags.contains(Flags::Command);
+        if has_command && target.focus().is_some_and(|focus| is_in_page(&focus)) {
+            let reason = "the menu bar gets a key with Ctrl (Command) that a page does not take";
+            return Err(ActionError::NotPossible(reason.into()));
+        }
+        if has_command && !events::is_of_backend(&target.window) {
             let reason = "the window is one of the program around, whose menu bar would get a key \
                           with Ctrl (Command) that the widget does not take";
             return Err(ActionError::NotPossible(reason.into()));
@@ -1127,6 +1146,7 @@ fn give_key(target: &Target, window: &NSWindow, found: &Found) -> bool {
     let of = |kind| {
         let (own, plain) = (&found.characters, &found.unmodified);
         events::key_event(kind, number, found.flags, own, plain, found.code)
+            .inspect(|event| events::note_made(event))
     };
     if let Some(event) = of(NSEventType::KeyDown) {
         // AppKit asks the views for a key with Command first, here those of the host alone.

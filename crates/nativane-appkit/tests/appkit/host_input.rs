@@ -26,8 +26,8 @@ use objc2::{
     AnyThread, ClassType, DefinedClass, MainThreadOnly, Message as _, define_class, msg_send, sel,
 };
 use objc2_foundation::{
-    NSDate, NSObject, NSPoint, NSProcessInfo, NSRange, NSRect, NSRectEdge, NSRunLoop, NSSize,
-    NSString,
+    NSDate, NSDefaultRunLoopMode, NSObject, NSPoint, NSProcessInfo, NSRange, NSRect, NSRectEdge,
+    NSRunLoop, NSSize, NSString,
 };
 
 use crate::support::{Test, Ui, handled, in_its_own_process, main_thread, platform, wheel};
@@ -57,10 +57,14 @@ crate::tests![
     only_the_view_itself_takes_the_first_click,
     keys_stop_when_the_focus_goes_elsewhere,
     the_keys_of_the_clipboard_are_refused_in_every_layout,
-    a_key_with_command_does_not_reach_the_bar,
+    a_key_does_not_reach_the_bar,
     an_input_method_gets_no_keys,
     nothing_moves_the_window,
     nothing_is_dragged_out_of_the_widget,
+    what_has_changed_on_the_way_is_seen,
+    a_press_that_comes_too_late_reaches_nobody,
+    two_presses_are_no_double_click,
+    in_a_window_of_a_program_keys_with_command_are_refused,
 ];
 
 pub const CHILDREN: &[Test] = &[("use_a_remote_view", use_a_remote_view)];
@@ -76,6 +80,7 @@ struct Log {
     takes_first_click: Cell<bool>,
     moves_window: Cell<bool>,
     passes_keys: Cell<bool>,
+    last_key: RefCell<Option<Retained<NSEvent>>>,
 }
 
 define_class!(
@@ -141,6 +146,7 @@ define_class!(
         }
         #[unsafe(method(keyDown:))]
         fn key(&self, event: &NSEvent) {
+            self.ivars().last_key.replace(Some(event.retain()));
             self.note_key("key", event);
             if self.ivars().passes_keys.get() {
                 // SAFETY: with what this method was called with.
@@ -393,7 +399,17 @@ fn a_widget_hears_what_the_pointer_does() {
         ["right down 20,30 0 x1", "right up 20,30 0 x1"]
     );
     let way = drag(&[(10.0, 10.0), (50.0, 20.0), (300.0, 20.0)]);
+    let moved = Rc::new(RefCell::new(Vec::new()));
+    let own = Rc::clone(&moved);
+    view.on(move |_, line| {
+        if line.starts_with("dragged") {
+            let event = platform().currentEvent().unwrap();
+            own.borrow_mut().push((event.deltaX(), event.deltaY()));
+        }
+    });
     give(&ui, host, &way).unwrap();
+    // Down is above 0, as with a mouse.
+    assert_eq!(moved.take(), [(40.0, 10.0), (250.0, 0.0)]);
     let dragged = [
         "down 10,10 0 x1",
         "dragged 50,20 0",
@@ -431,19 +447,19 @@ fn a_slider_is_dragged() {
     slider.setMaxValue(100.0);
     let (ui, _, host) = form(&slider);
     let middle = ui.observe(host).frame.height / 2.0;
-    // The value at each place, and where the pointer is let go.
+    // The value at each place, and with the answer that of the last one.
     let seen = Rc::new(RefCell::new(Vec::new()));
     let (own, of) = (Rc::clone(&seen), slider.clone());
-    let _noted = crate::support::repeat(move || own.borrow_mut().push(of.doubleValue()));
-    let way = [(20.0, middle), (60.0, middle), (150.0, middle)];
+    let noted = crate::support::repeat(move || own.borrow_mut().push(of.doubleValue()));
+    let way = [20.0, 60.0, 90.0, 120.0, 150.0].map(|x| (x, middle));
     give(&ui, host, &drag(&way)).unwrap();
-    let is_at_the_end = || (60.0..90.0).contains(&slider.doubleValue());
-    ui.wait_for("the last place", is_at_the_end);
-    let seen = seen.take();
-    assert!(
-        seen.iter().any(|value| (15.0..40.0).contains(value)),
-        "{seen:?}"
-    );
+    let value = slider.doubleValue();
+    noted.invalidate();
+    assert!((60.0..90.0).contains(&value), "{value}");
+    let mut seen = seen.take();
+    seen.dedup();
+    assert!(seen.len() >= way.len() - 1, "{seen:?}");
+    assert!(seen.is_sorted(), "{seen:?}");
 }
 
 fn a_text_field_is_typed_into_and_one_for_a_password_is_not() {
@@ -463,6 +479,19 @@ fn a_text_field_is_typed_into_and_one_for_a_password_is_not() {
     let refused = give(&ui, host, &HostInput::Text("a".into())).unwrap_err();
     assert!(refused.to_string().contains("password"), "{refused}");
     assert_eq!(secret.stringValue().to_string(), "");
+    // The view that AppKit has for one while it is edited, in a widget that uses it alone.
+    drop(ui);
+    let class = AnyClass::get(c"NSSecureTextView").expect("the class of AppKit");
+    // SAFETY: a class made from `NSView`, with its initializer.
+    let secret: Retained<NSView> = unsafe {
+        let made: *mut AnyObject = msg_send![class, alloc];
+        let made: *mut NSView = msg_send![made, initWithFrame: rect(100.0, 24.0)];
+        Retained::from_raw(made).unwrap()
+    };
+    let (ui, _, host) = form(&secret);
+    secret.window().unwrap().makeFirstResponder(Some(&secret));
+    let refused = refusal(&ui, host, &HostInput::Text("a".into()));
+    assert!(refused.contains("password"), "{refused}");
 }
 
 fn hover_comes_and_goes_and_is_refused_where_movements_are_wanted() {
@@ -741,6 +770,10 @@ const RUSSIAN: [(u16, &str, &str, &str, &str); 3] = [
     // Not where it is in the USA.
     (34, "\u{448}", "\u{428}", "", "v"),
 ];
+
+/// A key that copies only with Command, or with Shift.
+const MIXED: [(u16, &str, &str, &str, &str); 2] =
+    [(34, "i", "I", "", "c"), (35, "p", "C", "", "p")];
 
 thread_local! {
     static LAYOUT: Cell<&'static Table> = const { Cell::new(&GERMAN) };
@@ -1056,6 +1089,14 @@ fn a_window_that_nobody_knows_covers_it() {
     give(&ui, host, &keys(&["Left"])).unwrap();
     assert_eq!(view.take().len(), 4);
     native.removeChildWindow(&stranger);
+    // One that floats above and takes no keys covers only its own place.
+    stranger.setIgnoresMouseEvents(false);
+    stranger.setLevel(native.level() + 1);
+    stranger.orderBack(None);
+    let why = refusal(&ui, host, &click(20.0, 70.0));
+    assert!(why.contains("another window is on top"), "{why}");
+    give(&ui, host, &click(20.0, 30.0)).unwrap();
+    give(&ui, host, &keys(&["Left"])).unwrap();
     stranger.close();
 }
 
@@ -1289,6 +1330,13 @@ fn nothing_is_given_while_the_person_holds_a_button_or_a_key() {
         assert!(why.contains("holds a key"), "{why}");
     }
     assert!(passes(&up));
+    // One from here that the widget gives to `NSApplication`, as a page does later with what it
+    // has not taken. It is not the person's, and no other window gets it.
+    give(&ui, host, &keys(&["Left"])).unwrap();
+    let own = view.ivars().last_key.take().unwrap();
+    assert!(!passes(&own));
+    give(&ui, host, &keys(&["Left"])).unwrap();
+    view.take();
     assert_eq!(view.take(), [""; 0]);
 
     // In the middle, where the button that is held here does not count.
@@ -1557,10 +1605,10 @@ fn keys_stop_when_the_focus_goes_elsewhere() {
     let view = Recorder::new();
     let (ui, window, host) = form(&view);
     let native = ui.native(window);
-    let field = NSTextField::textFieldWithString(&NSString::from_str(""), main_thread());
-    field.setFrame(rect(100.0, 24.0));
-    native.contentView().unwrap().addSubview(&field);
-    let to = field.clone();
+    let beside = Recorder::new();
+    beside.setFrame(rect(20.0, 20.0));
+    native.contentView().unwrap().addSubview(&beside);
+    let to = beside.clone();
     view.on(move |view, line| {
         if line.starts_with("key \"b\"") {
             view.window().unwrap().makeFirstResponder(Some(&to));
@@ -1574,7 +1622,21 @@ fn keys_stop_when_the_focus_goes_elsewhere() {
     // The release of the last one is nobody's.
     let seen = view.take();
     assert_eq!(seen.len(), 3, "{seen:?}");
-    assert_eq!(field.stringValue().to_string(), "");
+    assert_eq!(beside.take(), [""; 0]);
+
+    // With Tab to the next control of the window.
+    drop(ui);
+    let inside = NSTextField::textFieldWithString(&NSString::from_str(""), main_thread());
+    let (ui, window, host) = form(&inside);
+    let column = ui.app.parent(host).unwrap().unwrap();
+    let after = ui.node(WidgetKind::TextInput, &[]);
+    ui.app.append(column, after).unwrap();
+    ui.settle();
+    ui.native(window).makeFirstResponder(Some(&inside));
+    let why = refusal(&ui, host, &keys(&["a", "Tab", "b"]));
+    assert!(why.starts_with("after 2 of 3 keys: "), "{why}");
+    assert_eq!(inside.stringValue().to_string(), "a");
+    assert_eq!(ui.value(after, PropertyId::Value), "".into());
 
     // Into a field for a password in the same widget.
     drop(ui);
@@ -1619,6 +1681,8 @@ fn the_keys_of_the_clipboard_are_refused_in_every_layout() {
     }
     layout.change(&DVORAK);
     refused(&["Ctrl+c", "Ctrl+x", "Ctrl+v", "Ctrl+j", "Ctrl+q"]);
+    layout.change(&MIXED);
+    refused(&["Ctrl+i", "Ctrl+p"]);
     layout.change(&RUSSIAN);
     refused(&["Ctrl+\u{441}", "Ctrl+\u{448}"]);
     assert_eq!(view.take(), [""; 0]);
@@ -1628,7 +1692,7 @@ fn the_keys_of_the_clipboard_are_refused_in_every_layout() {
 }
 
 /// Neither that of the program nor the Menus of the Window.
-fn a_key_with_command_does_not_reach_the_bar() {
+fn a_key_does_not_reach_the_bar() {
     let _layout = Layout::new(&GERMAN);
     let view = Recorder::new();
     view.ivars().passes_keys.set(true);
@@ -1645,21 +1709,39 @@ fn a_key_with_command_does_not_reach_the_bar() {
     for key in ["b", "d", "\u{1b}"] {
         inside.addItem(&item("An item", key, &chosen));
     }
+    // F5 alone.
+    let alone = item("An item", "\u{f708}", &chosen);
+    alone.setKeyEquivalentModifierMask(NONE);
+    inside.addItem(&alone);
     let top = item("Top", "", &chosen);
     top.setSubmenu(Some(&inside));
     bar.addItem(&top);
     let before = platform().mainMenu();
     platform().setMainMenu(Some(&bar));
     ui.native(window).makeFirstResponder(Some(&view));
+    // Those of a user do.
+    ui.press(window, COMMAND, crate::support::Key("b", 11));
+    ui.press(window, COMMAND, crate::support::Key("d", 2));
+    ui.press(window, NONE, crate::support::Key("\u{f708}", 96));
+    ui.settle();
+    assert_eq!(chosen.ivars().take(), 2);
+    assert_eq!(ui.take_events().len(), 1);
     view.take();
-    give(&ui, host, &keys(&["Ctrl+b", "Ctrl+d", "Escape"])).unwrap();
+    // The widget asks the window itself, too.
+    view.on(|view, line| {
+        if line.starts_with("key \"") {
+            let event = view.ivars().last_key.borrow().clone();
+            view.window().unwrap().performKeyEquivalent(&event.unwrap());
+        }
+    });
+    give(&ui, host, &keys(&["Ctrl+b", "Ctrl+d", "Escape", "F5"])).unwrap();
     platform().setMainMenu(before.as_deref());
     ui.settle();
     assert_eq!(chosen.ivars().get(), 0);
     assert!(!ui.has_event(EventKind::Click));
     let seen = view.take();
     let count = seen.iter().filter(|line| line.starts_with("key \""));
-    assert_eq!(count.count(), 3, "{seen:?}");
+    assert_eq!(count.count(), 4, "{seen:?}");
 }
 
 fn an_input_method_gets_no_keys() {
@@ -1794,4 +1876,141 @@ fn nothing_is_dragged_out_of_the_widget() {
     text.setSelectedRange(NSRange::new(0, 0));
     give(&ui, host, &way).unwrap();
     assert!(text.selectedRange().length > 0);
+}
+
+// -------------------------------------------------------- at other times -----
+
+define_class!(
+    /// Is found at a place so many times, and then lets the pointer through.
+    // SAFETY: `NSView` has no requirements for these methods, and there is no `Drop`.
+    #[unsafe(super = NSView)]
+    #[thread_kind = MainThreadOnly]
+    #[ivars = Vanishes]
+    struct Vanishing;
+
+    impl Vanishing {
+        #[unsafe(method(hitTest:))]
+        fn hit_test(&self, _: NSPoint) -> *const NSView {
+            let left = self.ivars().times.get();
+            self.ivars().times.set(left.saturating_sub(1));
+            if left == 0 { std::ptr::null() } else { &raw const **self }
+        }
+        #[unsafe(method(mouseDown:))]
+        fn down(&self, _: &NSEvent) {
+            self.ivars().has_got.set(true);
+        }
+    }
+);
+
+#[derive(Default)]
+struct Vanishes {
+    times: Cell<usize>,
+    has_got: Cell<bool>,
+}
+
+/// AppKit is asked before a step, and again when the event comes out of the queue.
+fn what_has_changed_on_the_way_is_seen() {
+    let view = Vanishing::alloc(main_thread()).set_ivars(Vanishes::default());
+    // SAFETY: the initializer of `NSView`.
+    let view: Retained<Vanishing> =
+        unsafe { msg_send![super(view), initWithFrame: rect(200.0, 80.0)] };
+    let (ui, _, host) = form(&view);
+    view.ivars().has_got.set(false);
+    // Once for the movement to the place, and once for the press.
+    view.ivars().times.set(2);
+    let why = refusal(&ui, host, &click(20.0, 30.0));
+    assert!(
+        why.contains("something else has come to this place"),
+        "{why}"
+    );
+    assert!(!view.ivars().has_got.get());
+    view.ivars().times.set(100);
+    give(&ui, host, &click(20.0, 30.0)).unwrap();
+    assert!(view.ivars().has_got.get());
+}
+
+/// Something in the application runs the loop and leaves the events where they are.
+fn a_press_that_comes_too_late_reaches_nobody() {
+    let view = Recorder::new();
+    view.ivars().takes_first_click.set(true);
+    let (ui, _, host) = form(&view);
+    view.take();
+    let way = ui.app.input(host, &click(20.0, 30.0)).unwrap();
+    let before = implementations();
+    // Until the press comes, the first click is for that view alone.
+    let other = Recorder::new();
+    while way.result().is_none() {
+        assert!(!other.acceptsFirstMouse(None));
+        let soon = NSDate::dateWithTimeIntervalSinceNow(0.01);
+        // SAFETY: a constant of the system.
+        let mode = unsafe { NSDefaultRunLoopMode };
+        NSRunLoop::mainRunLoop().runMode_beforeDate(mode, &soon);
+    }
+    assert_eq!(implementations(), before);
+    let why = way.result().unwrap().unwrap_err().to_string();
+    assert!(why.contains("AppKit has not handed the event on"), "{why}");
+    ui.wait_for_the_mouse();
+    ui.pass();
+    assert_eq!(view.take(), [""; 0]);
+    give(&ui, host, &click(20.0, 30.0)).unwrap();
+    assert_eq!(view.take().len(), 2);
+}
+
+/// Two actions are two clicks, also for a widget that counts them by their times.
+fn two_presses_are_no_double_click() {
+    let view = Recorder::new();
+    let (ui, _, host) = form(&view);
+    let times = Rc::new(RefCell::new(Vec::new()));
+    let own = Rc::clone(&times);
+    view.on(move |_, line| {
+        if line.starts_with("down") {
+            own.borrow_mut()
+                .push(platform().currentEvent().unwrap().timestamp());
+        }
+    });
+    give(&ui, host, &click(20.0, 30.0)).unwrap();
+    give(&ui, host, &click(20.0, 30.0)).unwrap();
+    let between = |times: &[f64]| times[1] - times[0];
+    assert!(between(&times.take()) >= NSEvent::doubleClickInterval());
+    let twice = press(20.0, 30.0, PointerButton::Primary, "", true);
+    give(&ui, host, &twice).unwrap();
+    assert!(between(&times.take()) < NSEvent::doubleClickInterval());
+}
+
+/// The window is one of a program around the tree, which gives its bar what nobody takes.
+fn in_a_window_of_a_program_keys_with_command_are_refused() {
+    use crate::embedded::{Around, page, wait_for};
+    let _layout = Layout::new(&GERMAN);
+    let page = page();
+    let around = Around::new();
+    let host = page.node(page.column, WidgetKind::NativeHost, "");
+    let px = |pixels| nativane_core::Length::px(pixels).unwrap();
+    page.app.set(host, PropertyId::Width, px(200.0)).unwrap();
+    page.app.set(host, PropertyId::Height, px(80.0)).unwrap();
+    let view = Recorder::new();
+    attach(&page.app, host, &view).unwrap();
+    around.put(&page);
+    around.show();
+    page.settle();
+    around.window.makeFirstResponder(Some(&view));
+    view.take();
+    let result = |input: &HostInput| {
+        let way = page.app.input(host, input).unwrap();
+        wait_for("the input is given", || way.result().is_some());
+        way.result().unwrap()
+    };
+    for key in ["Ctrl+b", "F5"] {
+        let refused = result(&keys(&[key]));
+        if key == "F5" {
+            refused.unwrap();
+        } else {
+            let why = refused.unwrap_err().to_string();
+            assert!(why.contains("menu bar"), "{key}: {why}");
+        }
+    }
+    result(&keys(&["a"])).unwrap();
+    assert_eq!(view.take().len(), 4);
+    wait_for("a press arrives", || {
+        result(&click(20.0, 30.0)).is_ok() && !view.take().is_empty()
+    });
 }

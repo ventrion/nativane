@@ -35,7 +35,21 @@ An agent that writes a control of its own could only test what the application s
 
 So `hover` is refused where an area asks for `mouseMoved:`. To call that method instead would be a handler that is called in place of the widget.
 
-**On macOS two questions of AppKit are answered for the time of a press.** AppKit keeps the first click in a window that is not in front from a view that does not say `acceptsFirstMouse:`, which most have never thought of. And `NSEvent.pressedMouseButtons` tells of the real mouse, by which a slider ends a drag up to macOS 26. Both methods get another implementation in this process (`method_setImplementation`) while the button is held here, and then their own again.
+**On macOS the pointer goes through the queue of the program, and a key to the window.** A control that is dragged takes the next events out of the queue itself, so they have to be there. `NSApplication` gives a key in the queue only to the window in front. A key that is given to the window instead passes by the menu bar, which could otherwise paste or quit. In a window of a program around the tree that is not in our hands, and neither in a page, as WebKit asks the bar for what the page has not taken. There a key with Command is refused. WebKit then hands such a key to `NSApplication`, which would give it to whatever window of the program is in front, maybe that in which the person types. So a key that was made here and comes back goes no further, and does not count as one that the person holds.
+
+**On macOS two questions of AppKit are answered for the time of a press.** AppKit keeps the first click in a window that is not in front from a view that does not say `acceptsFirstMouse:`, which most have never thought of. And `NSEvent.pressedMouseButtons` tells of the real mouse, by which a slider ends a drag up to macOS 26. Both methods get another implementation in this process (`method_setImplementation`), and then their own again: the first until the one view was asked once, the second while the button is held here.
+
+**What would take the real pointer does not begin.** With `beginDraggingSessionWithItems:event:source:` and its older forms macOS drags with the real pointer, and drops what is dragged on whatever lies below it, as no real button is down. Any view may call it, so looking for an `NSDraggingSource` is not enough. While a button is held here, these methods and `performWindowDragWithEvent:` do nothing but note that they were called, and the action fails.
+
+**All of them go back before anything else runs,** also when a handler panics or the application ends in the middle. The tests compare the implementations before and after every input.
+
+**On macOS whatever lies over the host has to be known.** AppKit tells of each popover that opens (`NSPopoverWillShowNotification`), and of each menu. Any other window there is a reason to refuse: the list of a field that completes its text, or a kind of popover that a later macOS brings.
+
+**Each step of a drag waits for two pictures of the screen.** A slider of macOS 27 takes the place of the pointer only with the next picture, which may come after the release. Without the wait, the answer would have the value before, and a place between two others would be passed over.
+
+**On macOS it rests on** what the documentation promises: events that are made with `NSEvent` and posted come back in their order, a monitor of the program (`addLocalMonitorForEventsMatchingMask`) sees them before any view, and `hitTest:` says which view that will be. Not promised are four things: the `trackingNumber` above; that AppKit asks the two methods, and nothing else, whether a press counts; that the release reaches a control which follows the pointer in a loop of its own, past the monitor, so that the second sleep of that loop counts as its arrival; and the name `NSRemoteView` of a view that another process draws.
+
+**How we notice that it breaks:** a press that does not come back within a second fails the action, and is taken out of the queue if it comes later. An area that does not know itself by its number fails `hover`. The tests compare what a widget hears with what it hears from the events that stand for a user in all our tests. They cannot compare with a real mouse: that would need `CGEventPost`, and with it the pointer of the person and a permission.
 
 **The wheel on macOS goes to the window directly.** Only Core Graphics makes such an event, and it loses its window in the queue.
 
@@ -47,4 +61,6 @@ So `hover` is refused where an area asks for `mouseMoved:`. To call that method 
 - A text that gets selected replaces the primary selection, as GTK gives each selection to it.
 - `libc` is a direct dependency of the GTK backend now, for `dlsym`, and only with this feature. `glib` depends on it anyway.
 - Left out are touch, pen, the middle button, popups of the widget, and characters that need an input method.
-- Windows, macOS and the guide follow. Until then their backends answer that they cannot yet, and a page always says what to do instead.
+- A control can tell this from a user on macOS too: the class methods `mouseLocation` and `modifierFlags` of `NSEvent` tell of the real devices, and there are no movements without a button.
+- An application that really is in front has not been tried on macOS: the runners of GitHub did not give it that, and a Mac that somebody works on is not ours to bring one there.
+- Windows and the guide follow. Until then that backend answers that it cannot yet, and a page always says what to do instead.
