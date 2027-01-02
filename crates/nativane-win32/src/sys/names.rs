@@ -310,7 +310,9 @@ impl Names {
         let text = PCWSTR(text.as_ptr());
         // SAFETY: the text ends with a zero and lives until the call returns. Windows
         // refuses a handle that is none.
-        let _ = unsafe { services.SetHwndPropStr(window, object, CHILDID_SELF, property, text) };
+        let result =
+            unsafe { services.SetHwndPropStr(window, object, CHILDID_SELF, property, text) };
+        self.check(window, result);
     }
 
     /// Says that a Label is a heading of this level, or that it is none.
@@ -379,7 +381,9 @@ impl Names {
         let (object, value) = (OBJID_CLIENT.0 as u32, VARIANT::from(true));
         // SAFETY: the value lives until the call returns. Windows refuses a handle
         // that is none.
-        let _ = unsafe { services.SetHwndProp(window, object, CHILDID_SELF, property, &value) };
+        let result =
+            unsafe { services.SetHwndProp(window, object, CHILDID_SELF, property, &value) };
+        self.check(window, result);
     }
 
     /// Takes everything back, which Windows wants before a control goes.
