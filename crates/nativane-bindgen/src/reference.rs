@@ -33,13 +33,13 @@ use thiserror::Error;
 
 use crate::rust::{pascal, snake};
 use crate::{Children, Enum, EnumValue, Kind, KindEvent, Property, Spec, Type};
-use crate::{cpp, go, notes, python, rust_binding};
+use crate::{cpp, csharp, go, notes, python, rust_binding};
 
 /// Where the templates are.
 pub const TEMPLATES: &str = "docs/reference";
 
 /// The template of each generated file, and the file.
-pub const FILES: [(&str, &str); 5] = [
+pub const FILES: [(&str, &str); 6] = [
     ("docs/reference/skill.md.in", "skills/nativane/SKILL.md"),
     (
         "docs/reference/rust.md.in",
@@ -54,6 +54,10 @@ pub const FILES: [(&str, &str); 5] = [
         "skills/nativane/reference/python.md",
     ),
     ("docs/reference/go.md.in", "skills/nativane/reference/go.md"),
+    (
+        "docs/reference/csharp.md.in",
+        "skills/nativane/reference/csharp.md",
+    ),
 ];
 
 /// The line that says that a file is generated.
@@ -105,8 +109,14 @@ pub fn generate(
     spec: &Spec,
     read: &dyn Fn(&str) -> io::Result<String>,
 ) -> Result<Vec<(&'static str, String)>, ReferenceError> {
-    let languages: [Option<&dyn Spelling>; 5] =
-        [None, Some(&Rust), Some(&Cpp), Some(&Python), Some(&Go)];
+    let languages: [Option<&dyn Spelling>; 6] = [
+        None,
+        Some(&Rust),
+        Some(&Cpp),
+        Some(&Python),
+        Some(&Go),
+        Some(&CSharp),
+    ];
     FILES
         .into_iter()
         .zip(languages)
@@ -558,6 +568,9 @@ pub(crate) fn fence(out: &mut String, path: &str, code: &str) {
         "mm" => "objc++",
         "py" => "python",
         "go" => "go",
+        "cs" => "csharp",
+        "fs" => "fsharp",
+        "csproj" => "xml",
         "sh" => "sh",
         "ps1" => "powershell",
         "toml" => "toml",
@@ -775,6 +788,7 @@ struct Rust;
 struct Cpp;
 struct Python;
 struct Go;
+struct CSharp;
 
 impl Spelling for Rust {
     fn id(&self) -> &'static str {
@@ -1058,6 +1072,76 @@ impl Spelling for Go {
     }
 }
 
+impl Spelling for CSharp {
+    fn id(&self) -> &'static str {
+        "csharp"
+    }
+
+    fn event_name(&self, event: &str) -> String {
+        csharp::handler_name(event)
+    }
+
+    fn property_name(&self, property: &str) -> String {
+        csharp::name(property)
+    }
+
+    fn constructor(&self, kind: &Kind) -> String {
+        format!("ui.{}()", kind.name)
+    }
+
+    fn handle(&self, kind: &Kind) -> String {
+        kind.name.clone()
+    }
+
+    fn setters(&self, property: &Property) -> Vec<String> {
+        csharp::setter_signatures(property)
+    }
+
+    fn default(&self, property: &Property) -> String {
+        let value = csharp::default_value(property);
+        // The binding marks what is code, except numbers.
+        match value.parse::<f64>() {
+            Ok(_) => format!("`{value}`"),
+            Err(_) => value,
+        }
+    }
+
+    fn handler(&self, event: &KindEvent) -> (String, String) {
+        (
+            format!("{}(handler)", csharp::handler_name(&event.name)),
+            csharp::handler_type(event),
+        )
+    }
+
+    fn value(&self, of: &Enum, value: &EnumValue) -> String {
+        format!("{}.{}", of.name, csharp::name(&value.name))
+    }
+
+    fn method(&self, name: &str) -> &'static str {
+        match name {
+            "child" => "Child(node)",
+            "children" => "Children(first, second)",
+            "insert" => "Insert(index, node)",
+            "clear" => "Clear()",
+            "focus" => "Focus()",
+            "scroll_into_view" => "ScrollIntoView()",
+            "context_menu" => "ContextMenu(menu)",
+            "remove_context_menu" => "RemoveContextMenu()",
+            "open" => "Open(owner)",
+            "records" => "Records(records, texts)",
+            "rows" => "Records(records, row)",
+            "scroll_to" => "ScrollTo(key)",
+            "close" => "Close()",
+            "detach" => "Detach()",
+            "destroy" => "Destroy()",
+            "content" => "Content(widget)",
+            "follow" => "Follow(signal, show)",
+            "parts" => "Parts(tell)",
+            _ => "RemoveContent()",
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1086,10 +1170,45 @@ mod tests {
     fn a_node_is_shown_without_a_signal_and_without_a_default_to_set() {
         let spec = Spec::parse(include_str!("../../../spec/nativane.toml")).unwrap();
         let names = spec.property("names").unwrap();
-        let languages: [&dyn Spelling; 4] = [&Rust, &Cpp, &Python, &Go];
+        let languages: [&dyn Spelling; 5] = [&Rust, &Cpp, &Python, &Go, &CSharp];
         for language in languages {
             assert_eq!(language.setters(names).len(), 1);
             assert_eq!(language.default(names), "none");
+        }
+    }
+
+    #[test]
+    fn csharp_is_spelled_as_its_binding_declares_it() {
+        let spec = Spec::parse(include_str!("../../../spec/nativane.toml")).unwrap();
+        let binding = csharp::generate(&spec);
+        for kind in &spec.kinds {
+            let ty = &kind.name;
+            assert!(binding.contains(&format!("    public {ty} {ty}(")), "{ty}");
+            for property in spec.properties_of(kind) {
+                for setter in CSharp.setters(property) {
+                    // After it come the place of the call, or nothing.
+                    let setter = setter.trim_end_matches(')');
+                    // A node that is no control has a narrower interface.
+                    let narrow = setter.replace("INode", "IChild");
+                    assert!(
+                        [setter, &narrow]
+                            .iter()
+                            .any(|setter| binding.contains(&format!("    public {ty} {setter}"))),
+                        "{ty} {setter}"
+                    );
+                }
+            }
+            for event in &kind.events {
+                let (_, handler) = CSharp.handler(event);
+                let name = CSharp.event_name(&event.name);
+                let declared = format!("    public {ty} {name}({handler} handler, ");
+                assert!(binding.contains(&declared), "{declared}");
+            }
+        }
+        // These are written by hand, so the generated binding does not declare them.
+        for (method, call) in [("content", "Content"), ("remove_content", "RemoveContent")] {
+            let spelled = spell(&spec, &CSharp, &format!("{{do:{method}}}")).unwrap();
+            assert_eq!(spelled, call);
         }
     }
 

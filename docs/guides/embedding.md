@@ -16,13 +16,13 @@ At the end you have a program of GTK, Win32 or AppKit whose window, sidebar and 
   your program    the page of Nativane
 ```
 
-The program is the example `embedded`, in Rust, C++, Python and Go. The page is the same on every platform; the few lines that put it into the window are those of each platform. C has the same with `nva_app_new_within`, `nva_app_start` and `nva_gtk_window_widget`, `nva_win32_window_widget` or `nva_appkit_window_widget`. If you have not used Nativane yet, read [A form](form.md) first.
+The program is the example `embedded`, in Rust, C++, Python, Go and C#. The page is the same on every platform; the few lines that put it into the window are those of each platform. C has the same with `nva_app_new_within`, `nva_app_start` and `nva_gtk_window_widget`, `nva_win32_window_widget` or `nva_appkit_window_widget`. If you have not used Nativane yet, read [A form](form.md) first.
 
 ## 1. The page
 
 The page is a function that builds a Window, as in any application. It knows nothing of where it is shown.
 
-<!-- code: page of crates/nativane/examples/embedded/page.rs bindings/cpp/examples/embedded/page.hpp bindings/python/examples/appearance.py bindings/go/examples/embedded/page.go -->
+<!-- code: page of crates/nativane/examples/embedded/page.rs bindings/cpp/examples/embedded/page.hpp bindings/python/examples/appearance.py bindings/go/examples/embedded/page.go bindings/csharp/examples/embedded/Page.cs -->
 
 **Rust**
 
@@ -155,13 +155,33 @@ func appearance(ui nativane.UI) nativane.Window {
 }
 ```
 
+**C#**
+
+```csharp
+internal static Window Appearance(Ui ui)
+{
+    var name = ui.State("Default");
+    var saved = ui.State("Not saved yet");
+    return ui.Window().Id("main").Title("Appearance").Child(
+        ui.Column().Padding(16).Gap(12).Align(Align.Stretch).Children(
+            ui.Label().Text("Name of the profile"),
+            ui.TextInput().Id("name").AccessibleLabel("Name of the profile")
+                .Value(name).OnChange(name.Set),
+            ui.Checkbox().Id("compact").Text("Compact lists"),
+            ui.Row().Gap(8).Align(Align.Center).Children(
+                ui.Button().Id("save").Text("Save").Primary(true)
+                    .OnClick(() => saved.Value = $"Saved as {name.Value}"),
+                ui.Label().Id("saved").Text(saved))));
+}
+```
+
 <!-- end code -->
 
 ## 2. Into a program of GTK4
 
 Call `start` where an application of its own calls `run`: it builds the interface and returns, and the loop of your program runs it from then on. Then take the widget of the Window and put it where any widget goes.
 
-<!-- code: embedded of crates/nativane/examples/embedded/program.rs bindings/cpp/examples/embedded/program_gtk.cpp bindings/python/examples/program_gtk.py bindings/go/examples/embedded/program_gtk.go -->
+<!-- code: embedded of crates/nativane/examples/embedded/program.rs bindings/cpp/examples/embedded/program_gtk.cpp bindings/python/examples/program_gtk.py bindings/go/examples/embedded/program_gtk.go bindings/csharp/examples/embedded/GtkProgram.cs -->
 
 **Rust**
 
@@ -217,13 +237,25 @@ func addAppearance(pages *C.GtkStack) (*nativane.Running, error) {
 }
 ```
 
+**C#**
+
+```csharp
+// Adds the page that Nativane shows.
+private static Running AddAppearance(nint pages) =>
+    new App("dev.nativane.Embedded").Start(ui =>
+    {
+        var widget = Page.Appearance(ui).Widget();
+        _ = gtk_stack_add_titled(pages, widget, "appearance", "Appearance");
+    });
+```
+
 <!-- end code -->
 
 ## 3. Into a program of Windows
 
-The widget is an `HWND` for `SetParent`. Windows asks no window for its size, so the program gives it its place and asks Nativane what the content needs. The window around gets a `WM_NOTIFY` with the code `SIZE_CHANGED` when that changes.
+The widget is an `HWND` for `SetParent`. Windows asks no window for its size, so the program gives it its place and asks Nativane what the content needs. The window around gets a `WM_NOTIFY` with the code `SIZE_CHANGED` when that changes. The program in C# is one of Windows Forms, where a control does this: [FormsPage.cs](../../bindings/csharp/examples/embedded/FormsPage.cs).
 
-<!-- code: embedded-win32 of crates/nativane/examples/embedded/program_win32.rs bindings/cpp/examples/embedded/program_win32.cpp bindings/python/examples/program_win32.py bindings/go/examples/embedded/program_win32.go -->
+<!-- code: embedded-win32 of crates/nativane/examples/embedded/program_win32.rs bindings/cpp/examples/embedded/program_win32.cpp bindings/python/examples/program_win32.py bindings/go/examples/embedded/program_win32.go bindings/csharp/examples/embedded/FormsProgram.cs -->
 
 **Rust**
 
@@ -351,6 +383,16 @@ func (p *preferences) arrange() {
 }
 ```
 
+**C#**
+
+```csharp
+// The page that Nativane shows.
+var appearance = new FormsPage(new Nativane.App("dev.nativane.Embedded"), Page.Appearance)
+{
+    Dock = DockStyle.Fill,
+};
+```
+
 <!-- end code -->
 
 Call `start` with the awareness of the scale that the window around was made with, or `SetParent` fails. For Tab to go into the page and out again, the loop of your program calls `IsDialogMessage` for the window around.
@@ -359,7 +401,7 @@ Call `start` with the awareness of the scale that the window around was made wit
 
 The widget is an `NSView`, for constraints or a frame. In Go, `add_page` of the snippet is a function in Objective-C in the preamble of cgo, which [program_appkit.go](../../bindings/go/examples/embedded/program_appkit.go) shows.
 
-<!-- code: embedded-appkit of crates/nativane/examples/embedded/program_appkit.rs bindings/cpp/examples/embedded/program_appkit.mm bindings/python/examples/program_appkit.py bindings/go/examples/embedded/program_appkit.go -->
+<!-- code: embedded-appkit of crates/nativane/examples/embedded/program_appkit.rs bindings/cpp/examples/embedded/program_appkit.mm bindings/python/examples/program_appkit.py bindings/go/examples/embedded/program_appkit.go bindings/csharp/examples/embedded/AppKitProgram.cs -->
 
 **Rust**
 
@@ -442,6 +484,26 @@ func addAppearance() (*nativane.Running, error) {
 }
 ```
 
+**C#**
+
+```csharp
+// Adds the page that Nativane shows, to the right of the list.
+private static void AddAppearance(nint content) =>
+    new App("dev.nativane.Embedded").Start(ui =>
+    {
+        Pages[1] = Page.Appearance(ui).Widget();
+        Place(content, Pages[1]);
+    });
+
+private static void Place(nint content, nint page)
+{
+    Send(page, "setFrame:", new Rectangle(Side, 0, 560 - Side, 320));
+    // It gets wider and higher with the window.
+    _ = Send(page, "setAutoresizingMask:", 2 | 16);
+    _ = Send(content, "addSubview:", page);
+}
+```
+
 <!-- end code -->
 
 In a browser none of this is needed: an application there is always a part of a page.
@@ -471,9 +533,10 @@ The page and your window end together: when the window around is destroyed and n
 - **C++:** the end of the `nativane::running` that `start` returns ends the page, so keep it as long as the page is to be there, or call `detach`.
 - **Python:** a variable that still holds the widget, or a window that it is in, keeps the page open.
 - **Go:** nothing ends the page when the `Running` is forgotten; `defer running.Quit()` where the program ends its loop itself. Call `Start` on the thread of the loop.
+- **C#:** nothing ends the page when the `Running` is forgotten. In WPF, call `Dispose` of the `HwndHost` in `Closed` of the window. After the end, what follows an `await` in a handler runs on a thread of the pool, unless the program has a `SynchronizationContext`, as Windows Forms and WPF have.
 
 ## What an agent sees
 
 The page is inspected and operated like any application of Nativane, with `NATIVANE_INSPECT=1`: [Check an application](check.md). The rest of your window is not in the tree.
 
-The reference of each language says more about `start`: [Rust](../../skills/nativane/reference/rust.md#in-an-application-that-you-have), [C++](../../skills/nativane/reference/cpp.md#in-an-application-that-you-have), [Python](../../skills/nativane/reference/python.md#in-an-application-that-you-have), [Go](../../skills/nativane/reference/go.md#in-an-application-that-you-have).
+The reference of each language says more about `start`: [Rust](../../skills/nativane/reference/rust.md#in-an-application-that-you-have), [C++](../../skills/nativane/reference/cpp.md#in-an-application-that-you-have), [Python](../../skills/nativane/reference/python.md#in-an-application-that-you-have), [Go](../../skills/nativane/reference/go.md#in-an-application-that-you-have), [C#](../../skills/nativane/reference/csharp.md#in-an-application-that-you-have).

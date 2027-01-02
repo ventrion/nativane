@@ -6,17 +6,17 @@ At the end you have a window that sends off 100 parcels. A bar shows the progres
 
 <!-- picture: guide_thread main -->
 
-The program is `guide_thread`. It is in [docs/guides/thread](thread) in Rust, C++, Python and Go. All four do the same and use the same ids. If you have not used Nativane yet, read [A form](form.md) first.
+The program is `guide_thread`. It is in [docs/guides/thread](thread) in Rust, C++, Python, Go and C#. All five do the same and use the same ids. If you have not used Nativane yet, read [A form](form.md) first.
 
 ## 1. The rule
 
 All handlers run on one thread, the thread of the application. While a handler works, the window does not react and is not drawn. So a handler must not wait and must not compute for long. It starts a thread and returns.
 
-The second rule: only the thread of the application uses nodes and states. A thread that works sends what it has found, and the application puts it into states. In Rust, `ui.sender` makes a sender for this. In the other languages, `ui.post` takes a function that runs on the thread of the application.
+The second rule: only the thread of the application uses nodes and states. A thread that works sends what it has found, and the application puts it into states. In Rust, `ui.sender` makes a sender for this. In the other languages, `ui.post` takes a function that runs on the thread of the application. In C#, what follows an `await` in a handler is on that thread too.
 
 ## 2. What travels
 
-First decide what the thread tells the application: how far it is, and how it ended. Here the thread ends in one of three ways: all sent, cancelled, or failed.
+First decide what the thread tells the application: how far it is, and how it ended. Here the thread ends in one of three ways: all sent, cancelled, or failed. In C# the end is that of the task, so only the progress is left.
 
 <!-- code: report -->
 
@@ -84,6 +84,13 @@ type progress struct {
 	status    *nativane.State[string]
 	isRunning *nativane.State[bool]
 }
+```
+
+**C#**
+
+```csharp
+// Made here, it calls the function on the thread of the application.
+var progress = new Progress<int>(parcel => sent.Value = parcel);
 ```
 
 <!-- end code -->
@@ -207,6 +214,27 @@ loop:
 }
 ```
 
+**C#**
+
+```csharp
+// Runs on another thread. It touches no node and no state itself: it reports, and its end is
+// that of the task.
+static void SendParcels(bool losesAddress, IProgress<int> progress, CancellationToken stop)
+{
+    for (var parcel = 1; parcel <= parcels; parcel++)
+    {
+        // Stands for the real work. Cancelling ends the wait at once.
+        stop.WaitHandle.WaitOne(50);
+        stop.ThrowIfCancellationRequested();
+        if (losesAddress && parcel == 30)
+        {
+            throw new InvalidDataException("parcel 30 has no address");
+        }
+        progress.Report(parcel);
+    }
+}
+```
+
 <!-- end code -->
 
 ## 4. Start
@@ -249,6 +277,15 @@ sent := nativane.NewState(ui, 0.0)
 status := nativane.NewState(ui, "Ready")
 isRunning := nativane.NewState(ui, false)
 isBroken := nativane.NewState(ui, false)
+```
+
+**C#**
+
+```csharp
+var sent = ui.State(0.0);
+var status = ui.State("Ready");
+var isRunning = ui.State(false);
+var isBroken = ui.State(false);
 ```
 
 <!-- end code -->
@@ -354,6 +391,43 @@ start := ui.Button().ID("start").Text("Send parcels").Primary(true).
 	})
 ```
 
+**C#**
+
+```csharp
+// Stops the work that was started last.
+CancellationTokenSource? job = null;
+var start = ui.Button().Id("start").Text("Send parcels").Primary(true)
+    .Enabled(isRunning.Map(running => !running)).OnClick(Send);
+
+async Task Send()
+{
+    sent.Value = 0;
+    status.Value = "Sending";
+    isRunning.Value = true;
+    using var stop = CancellationTokenSource.CreateLinkedTokenSource(closed.Token);
+    job = stop;
+    // Made here, it calls the function on the thread of the application.
+    var progress = new Progress<int>(parcel => sent.Value = parcel);
+    // The thread reads no state, so it gets what is in this one.
+    var losesAddress = isBroken.Value;
+    work = Task.Run(() => SendParcels(losesAddress, progress, stop.Token));
+    try
+    {
+        await work;
+        status.Value = "All parcels are sent";
+    }
+    catch (OperationCanceledException)
+    {
+        status.Value = "Cancelled";
+    }
+    catch (InvalidDataException e)
+    {
+        status.Value = $"Failed: {e.Message}";
+    }
+    isRunning.Value = false;
+}
+```
+
 <!-- end code -->
 
 ## 5. Cancel
@@ -410,6 +484,14 @@ cancel = (
 // Only asks: the goroutine reports when it has stopped.
 cancel := ui.Button().ID("cancel").Text("Cancel").BindEnabled(isRunning).
 	OnClick(func() { cancelJob() })
+```
+
+**C#**
+
+```csharp
+// Only asks: `Send` goes on when the work has stopped.
+var cancel = ui.Button().Id("cancel").Text("Cancel").Enabled(isRunning)
+    .OnClick(() => job?.Cancel());
 ```
 
 <!-- end code -->
@@ -474,6 +556,18 @@ working.Wait()
 if err != nil {
 	log.Fatal(err)
 }
+```
+
+**C#**
+
+```csharp
+// Cancelled when the window is closed, and with it the work that still runs.
+using var closed = new CancellationTokenSource();
+var work = Task.CompletedTask;
+new App("dev.nativane.GuideThread").Run(Build);
+closed.Cancel();
+// Its end is no error here, whatever it is.
+await work.ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
 ```
 
 <!-- end code -->
@@ -579,6 +673,19 @@ ui.Window().ID("main").Title("Parcels").Width(360).Child(
 		ui.Row().Gap(8).Children(start, cancel),
 	),
 )
+```
+
+**C#**
+
+```csharp
+ui.Window().Id("main").Title("Parcels").Width(360).Child(
+    ui.Column().Padding(16).Gap(12).Align(Align.Stretch).Children(
+        ui.Checkbox().Id("broken").Text("Lose an address")
+            .Checked(isBroken).OnChange(isBroken.Set),
+        ui.ProgressBar().Id("progress").AccessibleLabel("Parcels sent")
+            .Maximum(parcels).Value(sent),
+        ui.Label().Id("status").Text(status),
+        ui.Row().Gap(8).Children(start, cancel)));
 ```
 
 <!-- end code -->
@@ -1079,9 +1186,101 @@ func build(all context.Context, ui nativane.UI, working *sync.WaitGroup) {
 }
 ```
 
+**C#**
+
+```csharp
+// The program of the guide "Work that takes long": it sends off 100 parcels.
+using System;
+using System.IO;
+using System.Threading;
+using System.Threading.Tasks;
+using Nativane;
+
+const int parcels = 100;
+
+// Cancelled when the window is closed, and with it the work that still runs.
+using var closed = new CancellationTokenSource();
+var work = Task.CompletedTask;
+new App("dev.nativane.GuideThread").Run(Build);
+closed.Cancel();
+// Its end is no error here, whatever it is.
+await work.ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
+
+void Build(Ui ui)
+{
+    var sent = ui.State(0.0);
+    var status = ui.State("Ready");
+    var isRunning = ui.State(false);
+    var isBroken = ui.State(false);
+
+    // Stops the work that was started last.
+    CancellationTokenSource? job = null;
+    var start = ui.Button().Id("start").Text("Send parcels").Primary(true)
+        .Enabled(isRunning.Map(running => !running)).OnClick(Send);
+
+    async Task Send()
+    {
+        sent.Value = 0;
+        status.Value = "Sending";
+        isRunning.Value = true;
+        using var stop = CancellationTokenSource.CreateLinkedTokenSource(closed.Token);
+        job = stop;
+        // Made here, it calls the function on the thread of the application.
+        var progress = new Progress<int>(parcel => sent.Value = parcel);
+        // The thread reads no state, so it gets what is in this one.
+        var losesAddress = isBroken.Value;
+        work = Task.Run(() => SendParcels(losesAddress, progress, stop.Token));
+        try
+        {
+            await work;
+            status.Value = "All parcels are sent";
+        }
+        catch (OperationCanceledException)
+        {
+            status.Value = "Cancelled";
+        }
+        catch (InvalidDataException e)
+        {
+            status.Value = $"Failed: {e.Message}";
+        }
+        isRunning.Value = false;
+    }
+
+    // Only asks: `Send` goes on when the work has stopped.
+    var cancel = ui.Button().Id("cancel").Text("Cancel").Enabled(isRunning)
+        .OnClick(() => job?.Cancel());
+
+    ui.Window().Id("main").Title("Parcels").Width(360).Child(
+        ui.Column().Padding(16).Gap(12).Align(Align.Stretch).Children(
+            ui.Checkbox().Id("broken").Text("Lose an address")
+                .Checked(isBroken).OnChange(isBroken.Set),
+            ui.ProgressBar().Id("progress").AccessibleLabel("Parcels sent")
+                .Maximum(parcels).Value(sent),
+            ui.Label().Id("status").Text(status),
+            ui.Row().Gap(8).Children(start, cancel)));
+}
+
+// Runs on another thread. It touches no node and no state itself: it reports, and its end is
+// that of the task.
+static void SendParcels(bool losesAddress, IProgress<int> progress, CancellationToken stop)
+{
+    for (var parcel = 1; parcel <= parcels; parcel++)
+    {
+        // Stands for the real work. Cancelling ends the wait at once.
+        stop.WaitHandle.WaitOne(50);
+        stop.ThrowIfCancellationRequested();
+        if (losesAddress && parcel == 30)
+        {
+            throw new InvalidDataException("parcel 30 has no address");
+        }
+        progress.Report(parcel);
+    }
+}
+```
+
 <!-- end code -->
 
-In the Nativane repository, `cargo run -p nativane --example guide_thread` starts the Rust program. The other languages are built as their bindings describe: [C++](../../bindings/cpp/README.md), [Python](../../bindings/python/README.md), [Go](../../bindings/go/README.md).
+In the Nativane repository, `cargo run -p nativane --example guide_thread` starts the Rust program. The other languages are built as their bindings describe: [C++](../../bindings/cpp/README.md), [Python](../../bindings/python/README.md), [Go](../../bindings/go/README.md), [C#](../../bindings/csharp/README.md).
 
 ## What to look out for
 
@@ -1091,9 +1290,10 @@ In the Nativane repository, `cargo run -p nativane --example guide_thread` start
 - C++: `std::jthread` needs a recent compiler. Older versions of Apple's Clang need `-fexperimental-library` for it.
 - Python: without `join`, the program waits for the thread anyway when it ends, but it does not ask it to stop.
 - Go: run your tests with `-race`. A state that is used on the wrong goroutine is found that way.
+- C#: do not call `Wait()` on a task in a handler, also not in `OnClosed`. If the task needs the thread of the application, it waits for ever. The program waits after `Run`, where nothing needs that thread any more. What `OnClosed` itself has to save, it saves without `await`, as a process that ends does not wait for it.
 - In a browser there are no threads. There, a Rust future sends in the same way.
 
 ## Where to read on
 
 - The next guide: [A control of your own](own-control.md).
-- Other threads in the reference for [Rust](../../skills/nativane/reference/rust.md#other-threads), [C++](../../skills/nativane/reference/cpp.md#other-threads), [Python](../../skills/nativane/reference/python.md#other-threads) and [Go](../../skills/nativane/reference/go.md#other-goroutines).
+- Other threads in the reference for [Rust](../../skills/nativane/reference/rust.md#other-threads), [C++](../../skills/nativane/reference/cpp.md#other-threads), [Python](../../skills/nativane/reference/python.md#other-threads), [Go](../../skills/nativane/reference/go.md#other-goroutines) and [C#](../../skills/nativane/reference/csharp.md#async-and-other-threads).

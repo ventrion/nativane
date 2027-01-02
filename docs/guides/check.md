@@ -6,7 +6,7 @@ At the end you have checked a small program that splits a bill, found two faults
 
 <!-- picture: guide_check main -->
 
-The first try is `guide_check_first`, the repaired program is `guide_check`. Both are in [docs/guides/check](check) in Rust, C++, Python and Go. If you have not used Nativane yet, read [A form](form.md) first.
+The first try is `guide_check_first`, the repaired program is `guide_check`. Both are in [docs/guides/check](check) in Rust, C++, Python, Go and C#. If you have not used Nativane yet, read [A form](form.md) first.
 
 ## 1. The first try
 
@@ -18,7 +18,7 @@ The command `nativane` looks at a running application and operates it as a user 
 
 An application can only be looked at if you ask for it:
 
-- Build it with the inspection. In Rust, turn on the feature `inspect`. In the Nativane repository, `cargo run -p nativane --features inspect --example guide_check_first` does it. For the other languages, the library must have it: see [C++](../../skills/nativane/reference/cpp.md#build-with-it), [Python](../../skills/nativane/reference/python.md#install-it) and [Go](../../skills/nativane/reference/go.md#depend-on-it).
+- Build it with the inspection. In Rust, turn on the feature `inspect`. In the Nativane repository, `cargo run -p nativane --features inspect --example guide_check_first` does it. For the other languages, the library must have it: see [C++](../../skills/nativane/reference/cpp.md#build-with-it), [Python](../../skills/nativane/reference/python.md#install-it), [Go](../../skills/nativane/reference/go.md#depend-on-it) and [C#](../../skills/nativane/reference/csharp.md#install-it).
 - Start it with the variable `NATIVANE_INSPECT=1`.
 
 It needs a display. On a machine without one, run it under `xvfb-run`.
@@ -122,6 +122,20 @@ split := func() {
 split()
 ```
 
+**C#**
+
+```csharp
+// A fault: every handler has to call this, and that of the tip does not.
+var share = ui.State("");
+Split();
+
+void Split()
+{
+    var each = Number(amount.Value) * (hasTip.Value ? 1.1 : 1) / Number(people.Value);
+    share.Value = FormattableString.Invariant($"Each pays {each:F2}");
+}
+```
+
 <!-- end code -->
 
 <!-- code: amount from first -->
@@ -180,6 +194,17 @@ amountField := ui.TextInput().
 		amount.Set(text)
 		split()
 	})
+```
+
+**C#**
+
+```csharp
+// A fault: the label beside the field does not name it.
+var amountField = ui.TextInput().Id("amount").Grow(1).Value(amount).OnChange(text =>
+{
+    amount.Value = text;
+    Split();
+});
 ```
 
 <!-- end code -->
@@ -246,6 +271,16 @@ share := nativane.Combine(each, hasTip, func(share float64, hasTip bool) string 
 })
 ```
 
+**C#**
+
+```csharp
+// The line follows all three, so no handler has to think of it.
+var share = amount
+    .Combine(people, (amount, people) => Number(amount) / Number(people))
+    .Combine(hasTip, (share, hasTip) =>
+        FormattableString.Invariant($"Each pays {share * (hasTip ? 1.1 : 1):F2}"));
+```
+
 <!-- end code -->
 
 <!-- code: amount -->
@@ -297,6 +332,13 @@ amountField := ui.TextInput().
 	OnChange(amount.Set)
 ```
 
+**C#**
+
+```csharp
+var amountField = ui.TextInput().Id("amount").AccessibleLabel("Amount").Grow(1)
+    .Value(amount).OnChange(amount.Set);
+```
+
 <!-- end code -->
 
 Start the program again and run the same commands.
@@ -320,7 +362,7 @@ No issues, and the sum is right. Also try a narrow and a wide window, because mo
 
 ## 5. The same in a test of your project
 
-A test does what you did by hand: it starts the program, operates it and looks at the answer. This script does it with the command, so it works with all four languages. Give it the program to start, for example `sh test.sh ./guide_check`.
+A test does what you did by hand: it starts the program, operates it and looks at the answer. This script does it with the command, so it works with all five languages. Give it the program to start, for example `sh test.sh ./guide_check`.
 
 <!-- file: test.sh -->
 
@@ -348,7 +390,7 @@ wait "$app"
 
 <!-- end file -->
 
-The script fails when `issues` finds something, because the command then ends with 1, and when the line is not as expected. It runs on Linux and macOS. A test server has no screen. Build the program there with the headless backend, which lays out and reacts like a platform but draws nothing: in Rust with the features `headless inspect`, and for C++, Python and Go with a headless library. What only a platform does, such as a picture or the exact size of a text, is then not checked.
+The script fails when `issues` finds something, because the command then ends with 1, and when the line is not as expected. It runs on Linux and macOS. A test server has no screen. Build the program there with the headless backend, which lays out and reacts like a platform but draws nothing: in Rust with the features `headless inspect`, and for C++, Python, Go and C# with a headless library. What only a platform does, such as a picture or the exact size of a text, is then not checked.
 
 ## 6. With a coding agent
 
@@ -692,9 +734,49 @@ func build(ui nativane.UI) error {
 }
 ```
 
+**C#**
+
+```csharp
+// The program of the guide "Check an application": it splits a bill. This is how it is after
+// the guide has repaired `guide_check_first`.
+using System;
+using System.Globalization;
+using Nativane;
+
+new App("dev.nativane.GuideCheck").Run(ui =>
+{
+    var amount = ui.State("40");
+    var people = ui.State("2");
+    var hasTip = ui.State(false);
+
+    // The line follows all three, so no handler has to think of it.
+    var share = amount
+        .Combine(people, (amount, people) => Number(amount) / Number(people))
+        .Combine(hasTip, (share, hasTip) =>
+            FormattableString.Invariant($"Each pays {share * (hasTip ? 1.1 : 1):F2}"));
+
+    var amountField = ui.TextInput().Id("amount").AccessibleLabel("Amount").Grow(1)
+        .Value(amount).OnChange(amount.Set);
+    var peopleField = ui.Select().Id("people").AccessibleLabel("People").Options("1", "2", "3", "4")
+        .Value(people).OnChange(people.Set);
+    var tip = ui.Checkbox().Id("tip").Text("Add 10% tip").Checked(hasTip).OnChange(hasTip.Set);
+
+    ui.Window().Id("main").Title("Split the bill").Width(360).Child(
+        ui.Column().Padding(16).Gap(12).Align(Align.Stretch).Children(
+            ui.Row().Gap(8).Align(Align.Center).Children(ui.Label().Text("Amount"), amountField),
+            ui.Row().Gap(8).Align(Align.Center).Children(ui.Label().Text("People"), peopleField),
+            tip,
+            ui.Label().Id("share").Text(share)));
+});
+
+static double Number(string text) =>
+    double.TryParse(text, NumberStyles.Float, CultureInfo.InvariantCulture, out var number)
+        ? number : 0;
+```
+
 <!-- end code -->
 
 ## Where to read on
 
 - The skill has all commands, their exit codes and what to do for each issue: [skills/nativane](../../skills/nativane/SKILL.md).
-- The reference for [Rust](../../skills/nativane/reference/rust.md), [C++](../../skills/nativane/reference/cpp.md), [Python](../../skills/nativane/reference/python.md) and [Go](../../skills/nativane/reference/go.md).
+- The reference for [Rust](../../skills/nativane/reference/rust.md), [C++](../../skills/nativane/reference/cpp.md), [Python](../../skills/nativane/reference/python.md), [Go](../../skills/nativane/reference/go.md) and [C#](../../skills/nativane/reference/csharp.md).

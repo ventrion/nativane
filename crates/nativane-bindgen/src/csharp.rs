@@ -195,7 +195,7 @@ const MEMBERS: &[&str] = &[
 ];
 
 /// Members of `Ui` besides the methods of the kinds, also those that only the binding
-/// calls, and the methods that are still to come.
+/// calls.
 const UI_METHODS: &[&str] = &[
     "BuildRow",
     "Built",
@@ -665,7 +665,7 @@ fn class(out: &mut String, spec: &Spec, of: &Kind) {
 }
 
 /// The default of a property, as C# writes it, between backticks where it is code.
-fn default_value(property: &Property) -> String {
+pub(crate) fn default_value(property: &Property) -> String {
     match &property.default {
         Default::Bool(value) => format!("`{value}`"),
         Default::F64(value) => value.to_string(),
@@ -681,6 +681,34 @@ fn default_value(property: &Property) -> String {
             Type::Enum(of) => format!("`{of}.{}`", name(value)),
             _ => value.clone(),
         },
+    }
+}
+
+/// The methods of a property as a reference shows them: for a value, and for a signal of it.
+pub(crate) fn setter_signatures(property: &Property) -> Vec<String> {
+    let method = name(&property.name);
+    let ty = match &property.ty {
+        // What an INode is, the reference says in words.
+        Type::Node => return vec![format!("{method}(INode value)")],
+        Type::Strings => {
+            return vec![
+                format!("{method}(params string[] value)"),
+                format!("{method}<TList>(Signal<TList> signal)"),
+            ];
+        }
+        ty => value_type(ty),
+    };
+    vec![
+        format!("{method}({ty} value)"),
+        format!("{method}(Signal<{ty}> signal)"),
+    ]
+}
+
+/// The type of a handler of an event that returns at once.
+pub(crate) fn handler_type(event: &KindEvent) -> String {
+    match &event.payload {
+        None => "Action".to_owned(),
+        Some(payload) => format!("Action<{}>", value_type(&payload.ty)),
     }
 }
 
@@ -806,9 +834,9 @@ fn handlers(out: &mut String, of: &Kind, event: &KindEvent, doc: &str) {
     let method = handler_name(&event.name);
     let payload = event.payload.as_ref();
     let value = payload.map(|payload| value_type(&payload.ty));
-    let (action, function) = match &value {
-        None => ("Action".to_owned(), "Func<Task>".to_owned()),
-        Some(value) => (format!("Action<{value}>"), format!("Func<{value}, Task>")),
+    let function = match &value {
+        None => "Func<Task>".to_owned(),
+        Some(value) => format!("Func<{value}, Task>"),
     };
     let gets = payload.map(|payload| {
         format!(
@@ -828,7 +856,7 @@ fn handlers(out: &mut String, of: &Kind, event: &KindEvent, doc: &str) {
         "{}It replaces the handler set before.{saves}",
         gets.unwrap_or_default()
     );
-    for handler in [action, function] {
+    for handler in [handler_type(event), function] {
         Method {
             summary: &xml(doc),
             remarks: &remarks,

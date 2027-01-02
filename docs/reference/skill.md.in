@@ -1,6 +1,6 @@
 ---
 name: nativane
-description: Writing and debugging applications with Nativane, a UI toolkit for native applications written as code in Rust, C++, Python or Go (GTK4 controls on Linux, those of Win32 on Windows and of AppKit on macOS, and for Rust HTML controls in a browser). Use when creating or changing a window, form or list with Nativane, when code imports or depends on nativane, or when looking at and operating a running Nativane application with the `nativane` command or its MCP tools.
+description: Writing and debugging applications with Nativane, a UI toolkit for native applications written as code in Rust, C++, Python, Go or C# (GTK4 controls on Linux, those of Win32 on Windows and of AppKit on macOS, and for Rust HTML controls in a browser). Use when creating or changing a window, form or list with Nativane, when code imports or depends on nativane, or when looking at and operating a running Nativane application with the `nativane` command or its MCP tools.
 metadata:
   version: "{{version}}"
 ---
@@ -15,8 +15,9 @@ Read the reference of your language before you write code: how to depend on Nati
 - [C++20](reference/cpp.md): Linux with GTK4, Windows, and macOS
 - [Python 3.11+](reference/python.md): Linux with GTK4, Windows, and macOS
 - [Go 1.24+](reference/go.md): Linux with GTK4, Windows, and macOS
+- [C# on .NET 10+](reference/csharp.md), experimental: Linux with GTK4, Windows, and macOS
 
-`nativane skill install` puts this skill into the project of an application, `nativane skill` says whether that one is older than the command, and `--language rust|cpp|python|go` adds the reference of a language that is missing here.
+`nativane skill install` puts this skill into the project of an application, `nativane skill` says whether that one is older than the command, and `--language rust|cpp|python|go|csharp` adds the reference of a language that is missing here.
 
 ## What there is
 

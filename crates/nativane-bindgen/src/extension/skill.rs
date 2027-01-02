@@ -7,6 +7,7 @@ use std::fmt::Write as _;
 use super::shapes::note;
 use super::{DRAW, Extension, ExtensionKind, NEW, ShapeType, go_package, text};
 use crate::cpp;
+use crate::csharp::{handler_name, name as cs_name};
 use crate::go::{constant, name as go_name};
 use crate::reference::{row, with_note};
 use crate::rust::snake;
@@ -17,10 +18,11 @@ pub(super) fn generate(extension: &Extension) -> String {
     let (name, prefix) = (&extension.name, extension.prefix());
     let doc = text::plain(&extension.doc);
     let kinds: Vec<_> = extension.kinds.iter().map(|k| k.name.as_str()).collect();
-    let languages = match extension.go {
-        Some(_) => "Rust, C++, Python and Go",
-        None => "Rust, C++ and Python",
-    };
+    let mut languages = vec!["Rust", "C++", "Python"];
+    languages.extend(extension.go.iter().map(|_| "Go"));
+    languages.extend(extension.csharp.iter().map(|_| "C#"));
+    let last = languages.pop().unwrap_or_default();
+    let languages = format!("{} and {last}", languages.join(", "));
     let description = format!(
         "{doc} An extension of the UI toolkit Nativane for {languages}. Use when an application \
          has, or needs, one of its kinds of node: {}.",
@@ -62,6 +64,10 @@ pub(super) fn generate(extension: &Extension) -> String {
         let import = format!("`import {} \"{module}\"`", go_package(module));
         row(&mut out, &["Go", &import]);
     }
+    if let Some(namespace) = &extension.csharp {
+        let package = format!("the namespace `{namespace}`; `using {namespace};`");
+        row(&mut out, &["C#", &package]);
+    }
     out.push_str(
         "\nThe tables have the spelling of Rust, C++ and Python. A property takes a value or a \
          signal, and each method returns the node. An `f64` is a `double` in C++ and a `float` in \
@@ -71,6 +77,12 @@ pub(super) fn generate(extension: &Extension) -> String {
         out.push_str(
             " In Go it is a `float64`, names are written `LikeThis`, and a signal goes to a method \
              of its own, whose name begins with `Bind`.",
+        );
+    }
+    if extension.csharp.is_some() {
+        out.push_str(
+            " In C# it is a `double`, and names are written `LikeThis`; what a call gives back is a \
+             tuple if it is more than one value.",
         );
     }
     out.push('\n');
@@ -154,6 +166,9 @@ fn chains(out: &mut String, extension: &Extension, kind: &ExtensionKind) {
         cpp.join("\n    ."),
         python.join("\n    ."),
     );
+    if let Some(namespace) = &extension.csharp {
+        csharp_chain(out, extension, kind, namespace);
+    }
     let Some(module) = &extension.go else {
         return;
     };
@@ -181,6 +196,31 @@ fn chains(out: &mut String, extension: &Extension, kind: &ExtensionKind) {
         go.push(format!("On{}(func({gets}) {{}})", go_name(&event.name)));
     }
     let _ = write!(out, "\n```go\n{package}.{}\n```\n", go.join(".\n    "));
+}
+
+/// The same chain in C#.
+fn csharp_chain(out: &mut String, extension: &Extension, kind: &ExtensionKind, namespace: &str) {
+    let mut chain = vec![
+        format!("Id(\"{}\")", make(kind)),
+        format!("AccessibleLabel(\"{}\")", kind.name),
+    ];
+    if let Some(property) = extension.kind_properties(kind).next() {
+        let value = literal(property, |of, value| format!("{of}.{}", cs_name(value)));
+        chain.push(format!("{}({value})", cs_name(&property.name)));
+    }
+    if let Some(event) = kind.events.iter().find(|e| !kind.is_internal(&e.name)) {
+        let handler = match event.payload {
+            Some(_) => "_ => { }",
+            None => "() => { }",
+        };
+        chain.push(format!("{}({handler})", handler_name(&event.name)));
+    }
+    let _ = write!(
+        out,
+        "\n```csharp\nusing {namespace};\n\nnew {}(ui)\n    .{};\n```\n",
+        kind.name,
+        chain.join("\n    .")
+    );
 }
 
 /// A value of the property: its default, but for a string.
@@ -224,6 +264,9 @@ fn section(out: &mut String, extension: &Extension, kind: &ExtensionKind) {
     if let Some(module) = extension.go.as_ref().filter(|_| !is_internal) {
         let (package, ty) = (go_package(module), go_name(&kind.name));
         let _ = write!(out, ", in Go `{package}.{}(ui)`", go_new(package, &ty));
+    }
+    if extension.csharp.is_some() && !is_internal {
+        let _ = write!(out, ", in C# `new {}(ui)`", kind.name);
     }
     out.push_str(
         ". It has the properties that a NativeHost shares with other kinds, such as `id`, `width` \
@@ -376,10 +419,16 @@ fn values(out: &mut String, extension: &Extension, one: &Enum) {
         text::plain(&one.doc)
     );
     let go = extension.go.as_deref().map(go_package);
-    out.push_str(match go {
-        Some(_) => " Go | What it means |\n|---|---|---|---|---|---|\n",
-        None => " What it means |\n|---|---|---|---|---|\n",
-    });
+    let mut columns = 5;
+    if go.is_some() {
+        out.push_str(" Go |");
+        columns += 1;
+    }
+    if extension.csharp.is_some() {
+        out.push_str(" C# |");
+        columns += 1;
+    }
+    let _ = writeln!(out, " What it means |\n|{}", "---|".repeat(columns));
     for value in &one.values {
         let mut cells = vec![
             value.name.clone(),
@@ -393,6 +442,8 @@ fn values(out: &mut String, extension: &Extension, one: &Enum) {
             format!("`{}`", python::enum_value(&one.name, &value.name)),
         ];
         cells.extend(go.map(|package| format!("`{package}.{}`", constant(&one.name, &value.name))));
+        let csharp = extension.csharp.as_ref();
+        cells.extend(csharp.map(|_| format!("`{}.{}`", one.name, cs_name(&value.name))));
         cells.push(text::plain(&value.doc));
         let cells: Vec<_> = cells.iter().map(String::as_str).collect();
         row(out, &cells);

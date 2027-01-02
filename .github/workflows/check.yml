@@ -468,3 +468,12 @@ jobs:
       - name: Test with the controls of the platform
         if: "!cancelled()"
         run: scripts/binding-tests.sh csharp ${{ runner.os == 'Windows' && 'win32' || 'appkit' }}
+      - name: Follow the steps of the skill
+        if: "!cancelled()"
+        run: |
+          cargo build --locked -p nativane-cli
+          if [[ $RUNNER_OS == Windows ]]; then
+            pwsh scripts/windows/reference-setup.ps1 csharp
+          else
+            scripts/reference-setup.sh csharp
+          fi

@@ -39,8 +39,10 @@ void Build(Ui ui)
         isRunning.Value = true;
         using var stop = CancellationTokenSource.CreateLinkedTokenSource(closed.Token);
         job = stop;
+        // snippet: report
         // Made here, it calls the function on the thread of the application.
         var progress = new Progress<int>(parcel => sent.Value = parcel);
+        // end: report
         // The thread reads no state, so it gets what is in this one.
         var losesAddress = isBroken.Value;
         work = Task.Run(() => SendParcels(losesAddress, progress, stop.Token));

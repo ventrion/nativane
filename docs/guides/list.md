@@ -6,7 +6,7 @@ At the end you have a shopping list. Each row has a check box for "bought", a fi
 
 <!-- picture: guide_list main -->
 
-The program is `guide_list`. It is in [docs/guides/list](list) in Rust, C++, Python and Go. All four do the same and use the same ids. If you have not used Nativane yet, read [A form](form.md) first. The idea of records and keys is explained in [Many records](records.md).
+The program is `guide_list`. It is in [docs/guides/list](list) in Rust, C++, Python, Go and C#. All five do the same and use the same ids. If you have not used Nativane yet, read [A form](form.md) first. The idea of records and keys is explained in [Many records](records.md).
 
 ## 1. The records
 
@@ -75,6 +75,12 @@ func item(number int, name string) Item {
 }
 ```
 
+**C#**
+
+```csharp
+internal sealed record Item(string Key, string Name, bool IsBought = false);
+```
+
 <!-- end code -->
 
 <!-- code: records -->
@@ -122,6 +128,14 @@ left := nativane.MapRecords(items, func(all []Item) string {
 	}
 	return fmt.Sprint(count, " to buy")
 })
+```
+
+**C#**
+
+```csharp
+Item[] first = [new("1", "Bread"), new("2", "Milk"), new("3", "Apples")];
+var items = ui.Records(first, item => item.Key);
+var left = items.Map(all => $"{all.Count(item => !item.IsBought)} to buy");
 ```
 
 <!-- end code -->
@@ -176,6 +190,14 @@ list := ui.List().ID("items").AccessibleLabel("Shopping list").Grow(1)
 nativane.ListRecords(list, items, func(record nativane.Signal[Item]) nativane.Child {
 	return row(ui, items, record, &wanted)
 })
+```
+
+**C#**
+
+```csharp
+// The key of the row whose name field gets the focus when it is built.
+string? wanted = null;
+var list = ui.List().Id("items").AccessibleLabel("Shopping list").Grow(1).Records(items, Row);
 ```
 
 <!-- end code -->
@@ -355,6 +377,31 @@ func row(
 }
 ```
 
+**C#**
+
+```csharp
+// Builds the row of one record. It runs when the row comes into view.
+Row Row(Signal<Item> record)
+{
+    // The key of a record never changes, so it can be read once.
+    var key = record.Value.Key;
+    var bought = ui.Checkbox().Id($"bought-{key}").AccessibleLabel("Bought")
+        .Checked(record.Map(item => item.IsBought))
+        .OnChange(isBought => items.Update(key, item => item with { IsBought = isBought }));
+    var name = ui.TextInput().Id($"name-{key}").AccessibleLabel("Name").Grow(1)
+        .Value(record.Map(item => item.Name))
+        .OnChange(text => items.Update(key, item => item with { Name = text }));
+    if (wanted == key)
+    {
+        wanted = null;
+        name.Focus();
+    }
+    var remove = ui.Button().Id($"remove-{key}").Text("Remove")
+        .OnClick(() => items.Remove(key));
+    return ui.Row().Gap(8).Align(Align.Center).Children(bought, name, remove);
+}
+```
+
 <!-- end code -->
 
 A check box and a field have no text of their own that names them here. So both get an accessible label. It is what a screen reader says.
@@ -434,6 +481,19 @@ add := ui.Button().ID("add").Text("Add item").OnClick(func() {
 })
 ```
 
+**C#**
+
+```csharp
+var made = first.Length;
+var add = ui.Button().Id("add").Text("Add item").OnClick(() =>
+{
+    // First say who gets the focus, then add the record and show its row.
+    wanted = $"{++made}";
+    items.Put(new Item(wanted, ""));
+    list.ScrollTo(wanted);
+});
+```
+
 <!-- end code -->
 
 <!-- code: focus -->
@@ -470,6 +530,16 @@ if wanted == [key]:
 if *wanted == key {
 	*wanted = ""
 	name.Focus()
+}
+```
+
+**C#**
+
+```csharp
+if (wanted == key)
+{
+    wanted = null;
+    name.Focus();
 }
 ```
 
@@ -556,6 +626,17 @@ ui.Window().ID("main").Title("Shopping").Width(360).Height(320).Child(
 		),
 	),
 )
+```
+
+**C#**
+
+```csharp
+ui.Window().Id("main").Title("Shopping").Width(360).Height(320).Child(
+    ui.Column().Padding(12).Gap(8).Align(Align.Stretch).Children(
+        list,
+        ui.Row().Gap(8).Align(Align.Center).Children(
+            ui.Label().Id("left").Text(left).Grow(1),
+            add)));
 ```
 
 <!-- end code -->
@@ -1009,9 +1090,67 @@ func row(
 }
 ```
 
+**C#**
+
+```csharp
+// The program of the guide "A list with controls in its rows": a shopping list.
+using System.Linq;
+using Nativane;
+
+new App("dev.nativane.GuideList").Run(ui =>
+{
+    Item[] first = [new("1", "Bread"), new("2", "Milk"), new("3", "Apples")];
+    var items = ui.Records(first, item => item.Key);
+    var left = items.Map(all => $"{all.Count(item => !item.IsBought)} to buy");
+
+    // The key of the row whose name field gets the focus when it is built.
+    string? wanted = null;
+    var list = ui.List().Id("items").AccessibleLabel("Shopping list").Grow(1).Records(items, Row);
+
+    var made = first.Length;
+    var add = ui.Button().Id("add").Text("Add item").OnClick(() =>
+    {
+        // First say who gets the focus, then add the record and show its row.
+        wanted = $"{++made}";
+        items.Put(new Item(wanted, ""));
+        list.ScrollTo(wanted);
+    });
+
+    ui.Window().Id("main").Title("Shopping").Width(360).Height(320).Child(
+        ui.Column().Padding(12).Gap(8).Align(Align.Stretch).Children(
+            list,
+            ui.Row().Gap(8).Align(Align.Center).Children(
+                ui.Label().Id("left").Text(left).Grow(1),
+                add)));
+
+    // Builds the row of one record. It runs when the row comes into view.
+    Row Row(Signal<Item> record)
+    {
+        // The key of a record never changes, so it can be read once.
+        var key = record.Value.Key;
+        var bought = ui.Checkbox().Id($"bought-{key}").AccessibleLabel("Bought")
+            .Checked(record.Map(item => item.IsBought))
+            .OnChange(isBought => items.Update(key, item => item with { IsBought = isBought }));
+        var name = ui.TextInput().Id($"name-{key}").AccessibleLabel("Name").Grow(1)
+            .Value(record.Map(item => item.Name))
+            .OnChange(text => items.Update(key, item => item with { Name = text }));
+        if (wanted == key)
+        {
+            wanted = null;
+            name.Focus();
+        }
+        var remove = ui.Button().Id($"remove-{key}").Text("Remove")
+            .OnClick(() => items.Remove(key));
+        return ui.Row().Gap(8).Align(Align.Center).Children(bought, name, remove);
+    }
+});
+
+internal sealed record Item(string Key, string Name, bool IsBought = false);
+```
+
 <!-- end code -->
 
-In the Nativane repository, `cargo run -p nativane --example guide_list` starts the Rust program. The other languages are built as their bindings describe: [C++](../../bindings/cpp/README.md), [Python](../../bindings/python/README.md), [Go](../../bindings/go/README.md).
+In the Nativane repository, `cargo run -p nativane --example guide_list` starts the Rust program. The other languages are built as their bindings describe: [C++](../../bindings/cpp/README.md), [Python](../../bindings/python/README.md), [Go](../../bindings/go/README.md), [C#](../../bindings/csharp/README.md).
 
 ## What to look out for
 
@@ -1024,4 +1163,4 @@ In the Nativane repository, `cargo run -p nativane --example guide_list` starts 
 ## Where to read on
 
 - The next guide: [A document](document.md).
-- Rows of records in the reference for [Rust](../../skills/nativane/reference/rust.md#many-records), [C++](../../skills/nativane/reference/cpp.md#many-records), [Python](../../skills/nativane/reference/python.md#many-records) and [Go](../../skills/nativane/reference/go.md#many-records).
+- Rows of records in the reference for [Rust](../../skills/nativane/reference/rust.md#many-records), [C++](../../skills/nativane/reference/cpp.md#many-records), [Python](../../skills/nativane/reference/python.md#many-records), [Go](../../skills/nativane/reference/go.md#many-records) and [C#](../../skills/nativane/reference/csharp.md#many-records).

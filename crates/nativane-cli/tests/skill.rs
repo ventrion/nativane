@@ -16,7 +16,7 @@ use support::{Place, code, err, finish, out};
 
 const VERSION: &str = env!("CARGO_PKG_VERSION");
 const SKILL: &str = ".agents/skills/nativane";
-const ALL: [&str; 4] = ["cpp", "go", "python", "rust"];
+const ALL: [&str; 5] = ["cpp", "csharp", "go", "python", "rust"];
 
 /// A project with a `.git`, and a folder outside of it.
 struct Project {
@@ -183,7 +183,7 @@ fn the_whole_skill_goes_to_the_root_of_the_project() {
     assert_eq!(code(&output), 0, "{}", err(&output));
     let said = out(&output);
     assert!(said.contains(VERSION), "{said}");
-    assert!(said.contains("cpp, go, python, rust"), "{said}");
+    assert!(said.contains("cpp, csharp, go, python, rust"), "{said}");
     // How to keep only one, as an empty project shows none.
     assert!(said.contains("skill install --language"), "{said}");
     assert!(said.contains("project"), "{said}");
@@ -199,7 +199,7 @@ fn the_whole_skill_goes_to_the_root_of_the_project() {
     }
     let skill = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../skills/nativane");
     assert_eq!(fs::read_dir(&skill).unwrap().count(), 2);
-    assert_eq!(fs::read_dir(skill.join("reference")).unwrap().count(), 8);
+    assert_eq!(fs::read_dir(skill.join("reference")).unwrap().count(), 10);
     assert!(source("SKILL.md").contains(&format!("version: \"{VERSION}\"")));
     // No agent has left a sign.
     assert!(!project.path(".claude").exists());
@@ -221,11 +221,17 @@ fn what_the_project_uses_chooses_the_references() {
         ("CMakeLists.txt", "cpp"),
         ("pyproject.toml", "python"),
         ("go.mod", "go"),
+        ("Notes.csproj", "csharp"),
     ] {
         let project = Project::new();
         project.write(file, "");
         let said = project.install(&[]);
-        assert!(said.contains(&format!("{language} ({file})")), "{said}");
+        // A project of C# has a name of its own.
+        let sign = match language {
+            "csharp" => "*.csproj",
+            _ => file,
+        };
+        assert!(said.contains(&format!("{language} ({sign})")), "{said}");
         assert_eq!(project.references(SKILL), [language]);
         project.assert_links_hold(SKILL);
     }

@@ -470,7 +470,7 @@ fn one_page_has_what_an_agent_needs_in_every_language() {
     has("| `on_limit(handler)` | The number cannot go on in this direction. |");
     has(
         "| strong | `Tone::Strong` | `nativane_extension_test::tone::strong` | `Tone.STRONG` \
-         | `extensiontest.ToneStrong` | In bold. |",
+         | `extensiontest.ToneStrong` | `Tone.Strong` | In bold. |",
     );
     assert!(text.contains("| `step(by: f64, times: f64)` | "), "{text}");
 
@@ -487,6 +487,11 @@ fn one_page_has_what_an_agent_needs_in_every_language() {
         "    AccessibleLabel(\"Stepper\").\n    Amount(0.0).\n    OnChange(func(float64) {})\n```",
     );
 
+    has_chain(
+        "```csharp\nusing Nativane.ExtensionTest;\n\nnew Stepper(ui)\n    .Id(\"stepper\")\n    \
+         .AccessibleLabel(\"Stepper\")\n    .Amount(0.0)\n    .OnChange(_ => { });\n```",
+    );
+
     let without_go: String = TRIAL
         .lines()
         .filter(|line| !line.starts_with("go = "))
@@ -497,6 +502,9 @@ fn one_page_has_what_an_agent_needs_in_every_language() {
         !text.contains("| Go |") && !text.contains("n Go "),
         "{text}"
     );
+
+    let (_, text) = page(&with(TRIAL, "csharp = \"Nativane.ExtensionTest\"\n", ""));
+    assert!(!text.contains("C#"), "{text}");
 }
 
 /// The description in which the event `limit` may be internal.

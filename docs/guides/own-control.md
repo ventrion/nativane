@@ -6,7 +6,7 @@ At the end you have a window that rates a film with stars. No kind of node has s
 
 <!-- picture: guide_own_control main -->
 
-The program is `guide_own_control`. It is in [docs/guides/own-control](own-control) in Rust, C++, Python and Go. All four do the same and use the same ids. <!-- guide only -->
+The program is `guide_own_control`. It is in [docs/guides/own-control](own-control) in Rust, C++, Python, Go and C#. All five do the same and use the same ids. <!-- guide only -->
 
 If you have not used Nativane yet, read [A form](form.md) first. <!-- guide only -->
 
@@ -22,10 +22,11 @@ Which language can write the control? <!-- guide only -->
 - **C++** takes the widget from a file in C, or in Objective-C on macOS. GTK and Windows are C, so C++ gains nothing by a file of its own. <!-- for: cpp -->
 - **Python** can on Linux with PyGObject, on macOS with PyObjC (`pip install pyobjc-framework-Cocoa`), and on Windows with `ctypes`. <!-- for: python -->
 - **Go** is no reasonable choice for writing a widget: all that the platform calls would have to go through C. It uses the same files in C as C++. Go compiles them itself, as they are in the directory of the program. <!-- for: go -->
+- **C#** uses the same files in C, built as a library beside the program. To write the control in C# itself, each function that the platform calls has to be a static method with `UnmanagedCallersOnly`. <!-- for: csharp -->
 
-Below, open the platform that you need. Where it says "C++ and Go", the code is in C or Objective-C. <!-- guide only -->
+Below, open the platform that you need. Where it says "C++ and Go", the code is in C or Objective-C, and C# uses it too. <!-- guide only -->
 
-Below, each part has the code of each platform. That of the control is in C, on macOS in Objective-C. <!-- for: cpp go -->
+Below, each part has the code of each platform. That of the control is in C, on macOS in Objective-C. <!-- for: cpp go csharp -->
 
 ## 2. The value
 
@@ -63,6 +64,14 @@ stars = Stars("Rating", rating.set)
 rating := nativane.NewState(ui, 3)
 // The control has changed by itself when it calls this.
 stars := NewStars("Rating", rating.Set)
+```
+
+**C#**
+
+```csharp
+var rating = ui.State(3);
+// The control has changed by itself when it calls this.
+var stars = new Stars("Rating", rating.Set);
 ```
 
 <!-- end code -->
@@ -125,6 +134,17 @@ content(host, stars)
 // Every change gets to the control through these, wherever it comes from.
 nativane.Follow(host, rating, stars.Show)
 nativane.Follow(host, isLocked, func(isLocked bool) { stars.Enable(!isLocked) })
+```
+
+**C#**
+
+```csharp
+var isLocked = ui.State(false);
+var host = ui.NativeHost().Id("stars").Enabled(isLocked.Map(isLocked => !isLocked));
+stars.PutInto(host)
+    // Every change gets to the control through these, wherever it comes from.
+    .Follow(rating, stars.Show)
+    .Follow(isLocked, isLocked => stars.Enable(!isLocked));
 ```
 
 <!-- end code -->
@@ -1105,6 +1125,8 @@ export function makeStars(name, onChange) {
 <!-- end platforms -->
 
 C++ and Go need a few lines around the functions in C, so that a function of the language can be the handler: `make_stars` in the C++ program, and the file [stars.go](own-control/stars.go). The handler lives as long as the control, which says at its end that it is gone. <!-- for: cpp go -->
+
+C# needs a class around the functions in C: the file [Stars.cs](own-control/Stars.cs). Its first lines have the commands that build the library. C gets a handle for the handler, which keeps it alive until the control says that it is gone. <!-- for: csharp -->
 
 ## 4. Mouse, keys and focus
 
@@ -2910,6 +2932,26 @@ host.KindName("Rating").
 	OnClickPart(choose)
 ```
 
+**C#**
+
+```csharp
+// What the user can do with the mouse and the keys, an agent does with these.
+host.KindName("Rating")
+    .Value(rating.Map(value => $"{value}"))
+    .OnSetValue(Choose)
+    .Parts(() => Enumerable.Range(1, 5).Select(value =>
+        new Part($"{value}", InWords(value), new Rect((value - 1) * 28, 0, 24, 24))))
+    .OnClickPart(Choose);
+
+void Choose(string text)
+{
+    if (int.TryParse(text, out var value) && value is >= 0 and <= 5)
+    {
+        rating.Value = value;
+    }
+}
+```
+
 <!-- end code -->
 
 <!-- file: session.txt -->
@@ -3327,9 +3369,67 @@ func build(ui nativane.UI) error {
 }
 ```
 
+**C#**
+
+```csharp
+// The program of the guide "A control of your own": a rating with stars that the application
+// draws itself. The control is in C, in a file for each platform.
+using System;
+using System.Linq;
+using Nativane;
+
+new App("dev.nativane.GuideOwnControl").Run(ui =>
+{
+    var rating = ui.State(3);
+    // The control has changed by itself when it calls this.
+    var stars = new Stars("Rating", rating.Set);
+
+    var isLocked = ui.State(false);
+    var host = ui.NativeHost().Id("stars").Enabled(isLocked.Map(isLocked => !isLocked));
+    stars.PutInto(host)
+        // Every change gets to the control through these, wherever it comes from.
+        .Follow(rating, stars.Show)
+        .Follow(isLocked, isLocked => stars.Enable(!isLocked));
+
+    // What the user can do with the mouse and the keys, an agent does with these.
+    host.KindName("Rating")
+        .Value(rating.Map(value => $"{value}"))
+        .OnSetValue(Choose)
+        .Parts(() => Enumerable.Range(1, 5).Select(value =>
+            new Part($"{value}", InWords(value), new Rect((value - 1) * 28, 0, 24, 24))))
+        .OnClickPart(Choose);
+
+    void Choose(string text)
+    {
+        if (int.TryParse(text, out var value) && value is >= 0 and <= 5)
+        {
+            rating.Value = value;
+        }
+    }
+
+    ui.Window().Id("main").Title("Rate a film").Width(320).Child(
+        ui.Column().Padding(16).Gap(12).Children(
+            ui.Label().Text("Metropolis (1927)"),
+            ui.Row().Gap(12).Align(Align.Center).Children(
+                host,
+                ui.Label().Id("rating").Text(rating.Map(InWords))),
+            ui.Checkbox().Id("locked").Text("Keep this rating")
+                .Checked(isLocked).OnChange(isLocked.Set),
+            ui.Button().Id("clear").Text("Clear").OnClick(() => rating.Value = 0)));
+});
+
+// What a number of stars is called.
+static string InWords(int stars) => stars switch
+{
+    0 => "No stars",
+    1 => "1 star",
+    _ => $"{stars} stars",
+};
+```
+
 <!-- end code -->
 
-In the Nativane repository, `cargo run -p nativane --example guide_own_control` starts the Rust program. The other languages are built as their bindings describe: [C++](../../bindings/cpp/README.md), [Python](../../bindings/python/README.md), [Go](../../bindings/go/README.md). <!-- guide only -->
+In the Nativane repository, `cargo run -p nativane --example guide_own_control` starts the Rust program. The other languages are built as their bindings describe: [C++](../../bindings/cpp/README.md), [Python](../../bindings/python/README.md), [Go](../../bindings/go/README.md), [C#](../../bindings/csharp/README.md). <!-- guide only -->
 
 ## What to look out for
 
@@ -3338,12 +3438,12 @@ In the Nativane repository, `cargo run -p nativane --example guide_own_control` 
 - **In a ScrollView** the control moves along and is cut off at the edge. Nothing is needed for that.
 - **Threads.** The control belongs to the thread of the application, like the nodes. See [Work that takes long](thread.md).
 - **What `follow` runs** may come at any time until the node is destroyed, also while the host is hidden. So the function must not need the control to be seen.
-- **Errors in C.** Neither an exception of C++ nor a panic of Go may leave a function that C has called.
+- **Errors in C.** No exception of C++ or C# and no panic of Go may leave a function that C has called.
 - **Windows and Python:** `ctypes` keeps no function that you give to Windows. Keep it yourself, or the program crashes later.
 - **Tests.** Let the test press the keys and click, and compare the picture of the control before and after. `nativane screenshot stars` takes one.
 
 ## Where to read on
 
 - The next guide: [Show 3D](3d.md), which has the graphics card draw what is in the host.
-- Widgets of the platform in the reference for [Rust](../../skills/nativane/reference/rust.md#widgets-of-the-platform), [C++](../../skills/nativane/reference/cpp.md#widgets-of-the-platform), [Python](../../skills/nativane/reference/python.md#widgets-of-the-platform) and [Go](../../skills/nativane/reference/go.md#widgets-of-the-platform).
+- Widgets of the platform in the reference for [Rust](../../skills/nativane/reference/rust.md#widgets-of-the-platform), [C++](../../skills/nativane/reference/cpp.md#widgets-of-the-platform), [Python](../../skills/nativane/reference/python.md#widgets-of-the-platform), [Go](../../skills/nativane/reference/go.md#widgets-of-the-platform) and [C#](../../skills/nativane/reference/csharp.md#widgets-of-the-platform).
 - What holds for a `NativeHost` on each platform: [section 6 of the architecture document](../architecture.md#6-native-hosting).

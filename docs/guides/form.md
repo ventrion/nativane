@@ -6,7 +6,7 @@ At the end you have a window in which a person signs up for a course: a name, an
 
 <!-- picture: guide_form main -->
 
-The program is `guide_form`. It is in [docs/guides/form](form) in Rust, C++, Python and Go. All four do the same and use the same ids. You need a language that you know. You do not need to know Nativane. To add Nativane to a project of your own, read the first section of the reference for [Rust](../../skills/nativane/reference/rust.md#depend-on-it), [C++](../../skills/nativane/reference/cpp.md#build-with-it), [Python](../../skills/nativane/reference/python.md#install-it) or [Go](../../skills/nativane/reference/go.md#depend-on-it).
+The program is `guide_form`. It is in [docs/guides/form](form) in Rust, C++, Python, Go and C#. All five do the same and use the same ids. You need a language that you know. You do not need to know Nativane. To add Nativane to a project of your own, read the first section of the reference for [Rust](../../skills/nativane/reference/rust.md#depend-on-it), [C++](../../skills/nativane/reference/cpp.md#build-with-it), [Python](../../skills/nativane/reference/python.md#install-it), [Go](../../skills/nativane/reference/go.md#depend-on-it) or [C#](../../skills/nativane/reference/csharp.md#install-it).
 
 ## 1. A window with a grid
 
@@ -52,6 +52,14 @@ window := ui.Window().ID("main").Title("Sign up").Width(360)
 window.Child(column.Child(form))
 ```
 
+**C#**
+
+```csharp
+var form = ui.Grid().Columns(2).Gap(8).Align(Align.Center);
+var column = ui.Column().Padding(16).Gap(12).Align(Align.Stretch);
+ui.Window().Id("main").Title("Sign up").Width(360).Child(column.Child(form));
+```
+
 <!-- end code -->
 
 The program starts the application and names the function that builds the window. The id of an application has at least two parts, such as `org.example.Signup`.
@@ -90,6 +98,12 @@ func main() {
 		log.Fatal(err)
 	}
 }
+```
+
+**C#**
+
+```csharp
+new App("dev.nativane.GuideForm").Run(Build);
 ```
 
 <!-- end code -->
@@ -144,6 +158,17 @@ isSent := nativane.NewState(ui, false)
 result := nativane.NewState(ui, "")
 ```
 
+**C#**
+
+```csharp
+var name = ui.State("");
+var email = ui.State("");
+var course = ui.State("");
+// Whether the button was pressed. Before that, nothing is missing yet.
+var isSent = ui.State(false);
+var result = ui.State("");
+```
+
 <!-- end code -->
 
 ## 3. The fields
@@ -196,6 +221,13 @@ func textField(ui nativane.UI, id string, value *nativane.State[string]) nativan
 		BindValue(value).
 		OnChange(value.Set)
 }
+```
+
+**C#**
+
+```csharp
+static TextInput TextField(Ui ui, string id, State<string> value) =>
+    ui.TextInput().Id(id).Grow(1).Value(value).OnChange(value.Set);
 ```
 
 <!-- end code -->
@@ -259,6 +291,15 @@ courseField := ui.Select().
 	Grow(1).
 	BindValue(course).
 	OnChange(course.Set)
+```
+
+**C#**
+
+```csharp
+var nameField = TextField(ui, "name", name).Focus();
+var emailField = TextField(ui, "email", email);
+var courseField = ui.Select().Id("course").Options("Cooking", "Drawing", "Gardening").Grow(1)
+    .Value(course).OnChange(course.Set);
 ```
 
 <!-- end code -->
@@ -365,6 +406,23 @@ courseField.BindAccessibleDescription(
 	addHint(ui, form, "course-hint", "Choose a course.", noCourse))
 ```
 
+**C#**
+
+```csharp
+var noName = isSent.Combine(name, (sent, name) => sent && name.Trim() == "");
+var noEmail = isSent.Combine(email, (sent, email) => sent && !email.Contains('@'));
+var noCourse = isSent.Combine(course, (sent, course) => sent && course == "");
+
+AddRow(ui, form, "Name", nameField);
+nameField.AccessibleDescription(AddHint(ui, form, "name-hint", "Enter your name.", noName));
+AddRow(ui, form, "Email", emailField);
+emailField.AccessibleDescription(
+    AddHint(ui, form, "email-hint", "Enter an email address.", noEmail));
+AddRow(ui, form, "Course", courseField);
+courseField.AccessibleDescription(
+    AddHint(ui, form, "course-hint", "Choose a course.", noCourse));
+```
+
 <!-- end code -->
 
 A row of the grid is a label and a field. With `names` the text of the label is the name of the field, also for a screen reader, so it is written once. The line with the problem comes below them and takes both columns. On the screen this puts it under its field. A screen reader does not see that, so the field gets the same line as its `accessible_description`, for as long as the line is shown.
@@ -457,6 +515,22 @@ func addHint(ui nativane.UI, form nativane.Grid, id, text string,
 		}
 		return ""
 	})
+}
+```
+
+**C#**
+
+```csharp
+// A label and the field that it names: one row of the grid.
+static void AddRow(Ui ui, Grid form, string label, IChild field) =>
+    form.Children(ui.Label().Text(label).Names(field), field);
+
+// A row below a field that says what is missing there. It returns what a screen reader is to
+// read with the field: the same line, while it is shown.
+static Signal<string> AddHint(Ui ui, Grid form, string id, string text, Signal<bool> isMissing)
+{
+    form.Child(ui.Label().Id(id).Text(text).ColumnSpan(2).Visible(isMissing));
+    return isMissing.Map(missing => missing ? text : "");
 }
 ```
 
@@ -580,6 +654,36 @@ button := ui.Button().
 	AlignSelf(nativane.AlignSelfEnd).
 	OnClick(send)
 column.Child(button).Child(ui.Label().ID("result").BindText(result))
+```
+
+**C#**
+
+```csharp
+var button = ui.Button().Id("send").Text("Sign up").Primary(true).AlignSelf(AlignSelf.End)
+    .OnClick(Send);
+column.Children(button, ui.Label().Id("result").Text(result));
+
+void Send()
+{
+    isSent.Value = true;
+    result.Value = "";
+    if (name.Value.Trim() == "")
+    {
+        nameField.Focus();
+    }
+    else if (!email.Value.Contains('@'))
+    {
+        emailField.Focus();
+    }
+    else if (course.Value == "")
+    {
+        courseField.Focus();
+    }
+    else
+    {
+        result.Value = $"Thank you, {name.Value.Trim()}. Your course: {course.Value}.";
+    }
+}
 ```
 
 <!-- end code -->
@@ -1041,9 +1145,91 @@ func textField(ui nativane.UI, id string, value *nativane.State[string]) nativan
 }
 ```
 
+**C#**
+
+```csharp
+// The program of the guide "A form": signing up for a course.
+using Nativane;
+
+new App("dev.nativane.GuideForm").Run(Build);
+
+static void Build(Ui ui)
+{
+    var name = ui.State("");
+    var email = ui.State("");
+    var course = ui.State("");
+    // Whether the button was pressed. Before that, nothing is missing yet.
+    var isSent = ui.State(false);
+    var result = ui.State("");
+
+    var form = ui.Grid().Columns(2).Gap(8).Align(Align.Center);
+    var column = ui.Column().Padding(16).Gap(12).Align(Align.Stretch);
+    ui.Window().Id("main").Title("Sign up").Width(360).Child(column.Child(form));
+
+    var nameField = TextField(ui, "name", name).Focus();
+    var emailField = TextField(ui, "email", email);
+    var courseField = ui.Select().Id("course").Options("Cooking", "Drawing", "Gardening").Grow(1)
+        .Value(course).OnChange(course.Set);
+
+    var noName = isSent.Combine(name, (sent, name) => sent && name.Trim() == "");
+    var noEmail = isSent.Combine(email, (sent, email) => sent && !email.Contains('@'));
+    var noCourse = isSent.Combine(course, (sent, course) => sent && course == "");
+
+    AddRow(ui, form, "Name", nameField);
+    nameField.AccessibleDescription(AddHint(ui, form, "name-hint", "Enter your name.", noName));
+    AddRow(ui, form, "Email", emailField);
+    emailField.AccessibleDescription(
+        AddHint(ui, form, "email-hint", "Enter an email address.", noEmail));
+    AddRow(ui, form, "Course", courseField);
+    courseField.AccessibleDescription(
+        AddHint(ui, form, "course-hint", "Choose a course.", noCourse));
+
+    var button = ui.Button().Id("send").Text("Sign up").Primary(true).AlignSelf(AlignSelf.End)
+        .OnClick(Send);
+    column.Children(button, ui.Label().Id("result").Text(result));
+
+    void Send()
+    {
+        isSent.Value = true;
+        result.Value = "";
+        if (name.Value.Trim() == "")
+        {
+            nameField.Focus();
+        }
+        else if (!email.Value.Contains('@'))
+        {
+            emailField.Focus();
+        }
+        else if (course.Value == "")
+        {
+            courseField.Focus();
+        }
+        else
+        {
+            result.Value = $"Thank you, {name.Value.Trim()}. Your course: {course.Value}.";
+        }
+    }
+}
+
+// A label and the field that it names: one row of the grid.
+static void AddRow(Ui ui, Grid form, string label, IChild field) =>
+    form.Children(ui.Label().Text(label).Names(field), field);
+
+// A row below a field that says what is missing there. It returns what a screen reader is to
+// read with the field: the same line, while it is shown.
+static Signal<string> AddHint(Ui ui, Grid form, string id, string text, Signal<bool> isMissing)
+{
+    form.Child(ui.Label().Id(id).Text(text).ColumnSpan(2).Visible(isMissing));
+    return isMissing.Map(missing => missing ? text : "");
+}
+
+static TextInput TextField(Ui ui, string id, State<string> value) =>
+    ui.TextInput().Id(id).Grow(1).Value(value).OnChange(value.Set);
+```
+
 <!-- end code -->
 
-In the Nativane repository, `cargo run -p nativane --example guide_form` starts the Rust program. The other languages are built as their bindings describe: [C++](../../bindings/cpp/README.md), [Python](../../bindings/python/README.md), [Go](../../bindings/go/README.md).
+In the Nativane repository, `cargo run -p nativane --example guide_form` starts the Rust program. The other languages are built as their bindings describe: [C++](../../bindings/cpp/README.md), [Python](../../bindings/python/README.md), [Go](../../bindings/go/README.md), [C#](../../bindings/csharp/README.md).
 
 ## What to look out for
 
@@ -1055,5 +1241,5 @@ In the Nativane repository, `cargo run -p nativane --example guide_form` starts 
 ## Where to read on
 
 - The next guide: [Many records](records.md).
-- The `Grid` in the reference for [Rust](../../skills/nativane/reference/rust.md#grid), [C++](../../skills/nativane/reference/cpp.md#grid), [Python](../../skills/nativane/reference/python.md#grid) and [Go](../../skills/nativane/reference/go.md#grid).
-- States and signals, for [Rust](../../skills/nativane/reference/rust.md#states-and-signals), [C++](../../skills/nativane/reference/cpp.md#states-and-signals), [Python](../../skills/nativane/reference/python.md#states-and-signals) and [Go](../../skills/nativane/reference/go.md#states-and-signals).
+- The `Grid` in the reference for [Rust](../../skills/nativane/reference/rust.md#grid), [C++](../../skills/nativane/reference/cpp.md#grid), [Python](../../skills/nativane/reference/python.md#grid), [Go](../../skills/nativane/reference/go.md#grid) and [C#](../../skills/nativane/reference/csharp.md#grid).
+- States and signals, for [Rust](../../skills/nativane/reference/rust.md#states-and-signals), [C++](../../skills/nativane/reference/cpp.md#states-and-signals), [Python](../../skills/nativane/reference/python.md#states-and-signals), [Go](../../skills/nativane/reference/go.md#states-and-signals) and [C#](../../skills/nativane/reference/csharp.md#states-and-signals).

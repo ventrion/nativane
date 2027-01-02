@@ -1,6 +1,6 @@
 # Guides
 
-Each guide shows how to get one task done. Each has the same program in Rust, C++, Python and Go, and the checks build and operate each of them. Start with the first one: it explains states and ids.
+Each guide shows how to get one task done. Each has the same program in Rust, C++, Python, Go and C#, and the checks build and operate each of them. Start with the first one: it explains states and ids.
 
 <!-- contents -->
 

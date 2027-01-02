@@ -32,7 +32,7 @@ struct Language {
     files: &'static [&'static str],
 }
 
-const LANGUAGES: [Language; 4] = [
+const LANGUAGES: [Language; 5] = [
     Language {
         path: "skills/nativane/reference/own-control-rust.md",
         name: "Rust",
@@ -73,6 +73,19 @@ const LANGUAGES: [Language; 4] = [
             "stars_win32.go",
             "stars_win32.c",
             "stars_appkit.go",
+            "stars_appkit.m",
+        ],
+    },
+    Language {
+        path: "skills/nativane/reference/own-control-csharp.md",
+        name: "C#",
+        mark: "csharp",
+        labels: &["C#", "C++ and Go"],
+        files: &[
+            "stars.h",
+            "Stars.cs",
+            "stars_gtk.c",
+            "stars_win32.c",
             "stars_appkit.m",
         ],
     },
@@ -281,8 +294,8 @@ mod tests {
     #[test]
     fn each_language_gets_the_text_and_its_own_code() {
         let made = generate(FILLED, &files).unwrap();
-        let [(_, rust), _, (path, python), _] = &made[..] else {
-            panic!("four files");
+        let [(_, rust), _, (path, python), _, _] = &made[..] else {
+            panic!("five files");
         };
         assert!(path.ends_with("own-control-python.md"));
         assert!(
