@@ -1,0 +1,27 @@
+# KWin without a screen, on top of the image of the GTK checks, for a trial by hand:
+# scripts/desktops.sh. Not a part of the checks.
+ARG BASE
+FROM ${BASE}
+
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends \
+        breeze \
+        breeze-icon-theme \
+        dbus-user-session \
+        gsettings-desktop-schemas \
+        kwin-wayland \
+        python3-dbus \
+        wl-clipboard \
+        xdg-desktop-portal \
+        xdg-desktop-portal-kde \
+        xwayland \
+ && rm -rf /var/lib/apt/lists/* /etc/gtk-4.0/settings.ini
+
+
+# The Wayland plugin of Qt, for the portal of KDE.
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends qt6-wayland \
+ && rm -rf /var/lib/apt/lists/*
+
+# KWin asks for a capability that a container without root does not give; a copy has none.
+RUN cp /usr/bin/kwin_wayland /tmp/kwin && mv /tmp/kwin /usr/bin/kwin_wayland

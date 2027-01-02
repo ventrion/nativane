@@ -1,0 +1,3 @@
+#!/bin/sh
+# GNOME: the windows with their frame, what is drawn with the shadows, and the state.
+exec seat eval 'global.get_window_actors().map(a => { const w = a.meta_window, r = w.get_frame_rect(), b = w.get_buffer_rect(); return `\n${w.title} [${w.get_wm_class()}] frame ${r.x},${r.y} ${r.width}x${r.height} buffer ${b.x},${b.y} ${b.width}x${b.height}` + (w.has_focus() ? " focus" : "") + (w.get_maximized() ? ` maximized=${w.get_maximized()}` : "") + (w.fullscreen ? " fullscreen" : "") + (w.get_transient_for() ? ` over "${w.get_transient_for().title}"` : "") + (w.is_attached_dialog() ? " attached" : "") + ` type=${w.window_type}`; }).join("")'
