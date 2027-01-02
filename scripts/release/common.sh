@@ -47,6 +47,12 @@ operate() {
     ((status == 0)) && grep -q '^test result: ok. 1 passed' "$work/operate.log"
 }
 
+# check_licences <package>...: fails unless each that has a library in it names the standard
+# library of Rust among the licences.
+check_licences() {
+    uv run --no-project --python '>=3.11' python "$root/scripts/release/licences.py" --check "$@"
+}
+
 # The compiler of TypeScript, in the version of the lock file.
 install_typescript() {
     (cd "$root/bindings/typescript" && npm ci --no-audit --no-fund --ignore-scripts)

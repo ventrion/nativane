@@ -442,6 +442,16 @@ test_packages() {
         echo "there are no packages: run \`extension.sh build\` first" >&2
         exit 1
     }
+    # The checks make the packages without the licences.
+    if [[ ! $quick ]]; then
+        shopt -s nullglob
+        if [[ $action == test ]]; then
+            check_licences "$packages"/*.{tar.gz,zip,whl,tgz} "$packages"/nuget/*.nupkg
+        elif [[ $csharp ]]; then
+            ! with_csharp "the test of the package for C#" || check_licences "$packages"/nuget/*.nupkg
+        fi
+        shopt -u nullglob
+    fi
     cargo build --locked --manifest-path "$root/Cargo.toml" -p nativane-cli
     test_directory=$(mktemp -d)
     [[ ! $is_windows ]] || test_directory=$(cygpath -m "$test_directory")

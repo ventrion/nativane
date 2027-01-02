@@ -52,7 +52,7 @@ compile() {
     done
     merge_library "$work/lib/$library" "${built[@]}"
     without_build_paths "$work/lib/$library"
-    uv run --no-project python scripts/release/licences.py "$work/THIRD-PARTY.txt" "${targets[@]}"
+    uv run --no-project --python '>=3.11' python scripts/release/licences.py "$work/THIRD-PARTY.txt" "${targets[@]}"
 }
 
 archive() {
@@ -90,7 +90,7 @@ nuget() {
     # Those of every platform that is in it.
     targets_there=$(targets_in "$dist")
     # shellcheck disable=SC2086 # Each is a word.
-    uv run --no-project python scripts/release/licences.py "$files/THIRD-PARTY.txt" $targets_there
+    uv run --no-project --python '>=3.11' python scripts/release/licences.py "$files/THIRD-PARTY.txt" $targets_there
     pack_nuget "$root/bindings/csharp/src/Nativane/Nativane.csproj" "$files" "$dist/nuget" \
         "$work/dotnet"
 }
@@ -231,6 +231,9 @@ case ${1:-} in
     test)
         # Before the first `operate`, whose limit is for the program alone.
         cargo test --locked -p nativane --features inspect --test examples --no-run
+        shopt -s nullglob
+        check_licences "$dist"/*.{tar.gz,zip,whl,tgz} "$dist"/nuget/*.nupkg
+        shopt -u nullglob
         test_archive
         test_wheel
         install_typescript
@@ -242,6 +245,7 @@ case ${1:-} in
     test-nuget)
         cargo test --locked -p nativane --features inspect --test examples --no-run
         mkdir -p "$work"
+        ! with_csharp "the test of the package for C#" || check_licences "$dist"/nuget/*.nupkg
         ! with_csharp "the test of the package for C#" || test_nuget
         ;;
     *)

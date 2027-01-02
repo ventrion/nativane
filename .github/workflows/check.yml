@@ -401,7 +401,7 @@ jobs:
           persist-credentials: false
       - name: Install Rust
         run: |
-          rustup toolchain install 1.98 --profile minimal --component rustfmt
+          rustup toolchain install 1.98 --profile minimal --component rustfmt,rust-src
           rustup default 1.98
       - if: runner.os == 'macOS'
         run: rustup target add x86_64-apple-darwin aarch64-apple-darwin
