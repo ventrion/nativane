@@ -201,6 +201,8 @@ fn a_message_is_a_modal_window_of_our_own_like_that_of_gtk() {
         assert!(buttons(&window).iter().all(|b| !b.uses_underline()));
         // Not those in the buttons.
         let said = window.child().unwrap().first_child().unwrap();
+        // No view that scrolls around them: Orca would not find the text there.
+        assert!(said.is::<gtk4::Box>() && said.is_visible());
         let labels = all::<gtk4::Label>(&said);
         let [title, told] = &labels[..] else {
             panic!("a title and a text, not {}", labels.len());
