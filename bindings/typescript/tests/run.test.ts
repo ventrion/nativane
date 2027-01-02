@@ -8,6 +8,8 @@ import { afterEach, test } from "node:test";
 import { setTimeout as after } from "node:timers/promises";
 import { Worker } from "node:worker_threads";
 
+import koffi from "koffi";
+
 import { InterfaceError, NativaneError } from "../src/errors.ts";
 import type { Button, Ui, Window } from "../src/generated.ts";
 import { native } from "../src/native.ts";
@@ -187,6 +189,84 @@ test("applications run one after the other and at the same time", { timeout: 20_
   third[1].close();
   await third[0];
   assert.deepEqual(closed, ["One", "Two", "Three"]);
+  assert.equal(native.callbacks(), 0);
+});
+
+// koffi runs C on a stack of its own, where the library can call no JavaScript. So what a turn
+// calls is lost if C runs a loop of the platform there, as a modal dialog does.
+
+/** A turn of such a loop, with little waiting or none. */
+function turnOfKoffi(): () => void {
+  if (process.platform === "win32") {
+    const user32 = koffi.load("user32.dll");
+    const peek = user32.func("PeekMessageW", "int", ["void *", "void *", "uint", "uint", "uint"]);
+    const dispatch = user32.func("DispatchMessageW", "intptr_t", ["void *"]);
+    const message = Buffer.alloc(48);
+    return () => {
+      if (peek(message, null, 0, 0, 1)) dispatch(message);
+    };
+  }
+  if (process.platform === "darwin") {
+    const core = koffi.load("/System/Library/Frameworks/CoreFoundation.framework/CoreFoundation");
+    const text = core.func("CFStringCreateWithCString", "void *", ["void *", "str", "uint32_t"]);
+    const turn = core.func("CFRunLoopRunInMode", "int32_t", ["void *", "double", "int"]);
+    // As while a menu is open.
+    const mode = text(null, "NSEventTrackingRunLoopMode", 0x08000100);
+    return () => void turn(mode, 0.005, 0);
+  }
+  const iterate = koffi.load("libglib-2.0.so.0")
+    .func("g_main_context_iteration", "int", ["void *", "int"]);
+  return () => void iterate(null, 0);
+}
+
+const koffiLoop = {
+  skip: !hasPlatform && "there is no loop of a platform",
+  timeout: 20_000,
+};
+
+test("a loop of koffi within a handler loses nothing", koffiLoop, async () => {
+  const turn = turnOfKoffi();
+  const errors: NativaneError[] = [];
+  const ran: string[] = [];
+  let window!: Window;
+  const running = run(ID, (ui) => {
+    window = ui.window();
+    ui.post(() => {
+      ui.post(() => {
+        ran.push("posted");
+        window.close();
+      });
+      // The handler is in a turn, and the next one waits for its end.
+      for (let count = 0; count < 200; count++) turn();
+      ran.push("handler");
+    });
+  }, { onError: (error) => void errors.push(error) });
+  await running;
+  assert.deepEqual(ran, ["handler", "posted"]);
+  assert.deepEqual(errors, []);
+  assert.equal(native.callbacks(), 0);
+});
+
+// Node runs a timer between two steps, or within one that lasts long. The latter is in a turn.
+test("what a loop of koffi within a timer loses is told, also if the last window goes", koffiLoop, async () => {
+  const turn = turnOfKoffi();
+  const errors: NativaneError[] = [];
+  let window!: Window;
+  const running = run(ID, (ui) => void (window = ui.window()), {
+    onError: (error) => void errors.push(error),
+  });
+  await stepped();
+  while (acts.testLoop().isStepping) await after(1);
+  native.appPost(appOf(window), () => assert.fail("no JavaScript runs there"));
+  window.close();
+  // One that is gone refuses a title.
+  for (const since = Date.now(); native.windowSetTitle(window.handle_, "") === 0;) {
+    assert.ok(Date.now() - since < 5_000, "the window does not go");
+    turn();
+  }
+  await running;
+  assert.deepEqual(errors.map(({ method }) => method), ["run"]);
+  assert.match(errors[0]!.reason, /koffi has run a loop of the platform/);
   assert.equal(native.callbacks(), 0);
 });
 
