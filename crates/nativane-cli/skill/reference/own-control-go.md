@@ -478,6 +478,8 @@ A screen reader sees no stars. Tell it four things: what the control is (a slide
 
 On Windows the trackbar says its value in per cent: three stars are 60 %. On the other platforms the control gives a text, such as "3 of 5".
 
+With GTK4 the class of the widget also has to implement `GtkAccessibleRange`, as the one of section 3 does. Without that interface a screen reader gets no value, and nothing says so.
+
 Name the control and not the host. The focus is in the control, and its name is what is read out. Give the host no `accessible_label`: a screen reader would then meet the name twice.
 
 ### Linux, GTK4

@@ -202,7 +202,7 @@ What you draw or put into a `NativeHost` has to be tried with a pointer and keys
 | `key <host> Right Shift+End` | keys, one after the other |
 | `type <host> "12.5"` | a text |
 
-A place is `x,y` from the top left corner of the host, in the pixels of `tree`, or the name of a part (its middle). `key` and `type` need the focus in the host: `focus` or `press` first. Nothing stays pressed.
+A place is `x,y` from the top left corner of the host, in the pixels of `tree`, or the name of a part (its middle). `key` and `type` need the focus in the host: `focus` or `press` first. They are refused for a node of Nativane, so they cannot try that Tab comes from there into your control; `key <host> Tab` tries that it leaves. A place outside the host is refused too: try what happens at an end with a `press` at the very edge. Nothing stays pressed.
 
 1. `tree`: find the host and its parts.
 2. `screenshot <host> --output before.png`: look where things are.
