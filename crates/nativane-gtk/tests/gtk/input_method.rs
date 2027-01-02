@@ -9,6 +9,7 @@ use std::process::{Child, Command, Stdio};
 use std::rc::Rc;
 use std::time::{Duration, Instant};
 
+use gtk4::gio;
 use gtk4::glib;
 use gtk4::prelude::*;
 use nativane_core::{Action, EventKind, NodeId, PropertyId, WidgetKind};
@@ -24,6 +25,24 @@ fn fcitx5_remote(words: &[&str]) -> bool {
         .stdout(Stdio::null())
         .stderr(Stdio::null());
     remote.status().is_ok_and(|status| status.success())
+}
+
+/// Whether the daemon is on the bus of the session. `fcitx5-remote` cannot be asked before: the
+/// bus starts a daemon for it, one without the engines, which then has the name.
+fn is_on_the_bus() -> bool {
+    let bus = gio::bus_get_sync(gio::BusType::Session, gio::Cancellable::NONE).unwrap();
+    let answer = bus.call_sync(
+        Some("org.freedesktop.DBus"),
+        "/org/freedesktop/DBus",
+        "org.freedesktop.DBus",
+        "NameHasOwner",
+        Some(&("org.fcitx.Fcitx5",).to_variant()),
+        None,
+        gio::DBusCallFlags::NONE,
+        -1,
+        gio::Cancellable::NONE,
+    );
+    answer.unwrap().get::<(bool,)>().unwrap().0
 }
 
 /// Fcitx 5 with both engines, which every text control that gets the focus types with.
@@ -61,6 +80,7 @@ impl InputMethod {
             module,
         };
         // A field that gets the focus before the daemon is there is connected late.
+        wait_until("Fcitx on the bus", is_on_the_bus);
         wait_until("Fcitx to answer", || fcitx5_remote(&[]));
         method
     }
