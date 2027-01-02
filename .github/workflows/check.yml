@@ -207,7 +207,8 @@ jobs:
       # A window that never closes ends here, long before the limit of the job.
       - name: Test nativane-win32
         if: "!cancelled()"
-        timeout-minutes: 5
+        # A minute of it is for building, and the tests take nearly five.
+        timeout-minutes: 8
         run: cargo test --locked --no-fail-fast -p nativane-win32 --features host-input
       - name: Test the conformance of nativane-win32
         if: "!cancelled()"
