@@ -2564,6 +2564,16 @@ fn while_the_person_presses(in_the_same_window: bool) {
         )
         .unwrap()
     };
+    // AppKit drops a click in a window that has just been shown.
+    ui.wait_for("a click arrives", || {
+        for kind in [NSEventType::LeftMouseDown, NSEventType::LeftMouseUp] {
+            platform().postEvent_atStart(&of_person(kind), false);
+        }
+        !beside.ivars().lines.borrow().is_empty()
+    });
+    ui.wait_for_the_mouse();
+    ui.pass();
+    beside.take();
     let down = of_person(NSEventType::LeftMouseDown);
     view.on(move |_, line| {
         if line.starts_with("down") {
