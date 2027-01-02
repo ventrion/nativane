@@ -310,8 +310,6 @@ impl Shared {
             }
             // Not from within the change of the active window.
             Message::Activated => {
-                #[cfg(feature = "host-input")]
-                self.keep_focus_of_input(node, handle);
                 if !self.opened.borrow().is_empty() {
                     sys::post(self.hub, COVER);
                 }

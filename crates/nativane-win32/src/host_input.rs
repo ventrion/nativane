@@ -173,15 +173,6 @@ impl Shared {
             input.running.replace(Some(running));
         }
     }
-
-    /// The user comes back to a window behind another program, in which a press of an agent may
-    /// have given the focus already. Windows gives it to the window itself now.
-    pub fn keep_focus_of_input(&self, node: NodeId, window: HWND) {
-        let focus = sys::focus();
-        if focus != window && sys::contains(window, focus) {
-            self.save_focus(node, Some(focus));
-        }
-    }
 }
 
 /// Gives the input that waits, and ends when there is none.
