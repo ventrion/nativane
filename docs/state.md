@@ -43,5 +43,5 @@ A session of Plasma, X11 desktops and screen readers other than Orca 48 on GNOME
 
 ## Next
 
-- Keys and the pointer of an agent for a control that you have written, which GTK4 has already, on Windows and macOS.
+- Keys and the pointer of an agent for a control that you have written, which GTK4 and macOS have already, on Windows.
 - The texts of menu entries such as Copy and Quit in the language of the user, as GTK4 has them, on Windows and macOS.

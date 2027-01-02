@@ -148,4 +148,8 @@ fn two_pixels_for_a_point() {
     check(2.0, 10.5, 100.5);
     // And back again.
     check(1.0, 11.0, 100.0);
+    drop(ui);
+    // A widget in a NativeHost has the pointer and keys there as anywhere.
+    #[cfg(feature = "host-input")]
+    crate::host_input::hears_the_same(|ui, window| move_to(ui, window, 2.0));
 }

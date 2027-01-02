@@ -127,6 +127,8 @@ mod event_loop;
 mod files;
 mod groups;
 mod host;
+#[cfg(feature = "host-input")]
+mod host_input;
 mod image;
 mod keys;
 mod list;

@@ -82,6 +82,8 @@ impl Shared {
             self.run_requested_turn();
             self.follow_embedded();
             self.tell_drawn();
+            #[cfg(feature = "host-input")]
+            self.go_on_with_input();
         });
         if self.after_turn.borrow().is_some() {
             // The end of the application is that of what has called this.
@@ -368,6 +370,9 @@ pub(crate) fn ask_to_quit() {
 
 /// Ends the loop because of a panic.
 pub(crate) fn stop() {
+    // A control that follows the pointer would wait for the end of that.
+    #[cfg(feature = "host-input")]
+    crate::host_input::let_go();
     if let Some(main) = MainThreadMarker::new() {
         end_loop(&NSApplication::sharedApplication(main));
     }

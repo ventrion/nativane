@@ -1,6 +1,6 @@
 # Keys and the pointer for what is in a NativeHost
 
-A proposal, written on 2027-01-01 for ticket 09n357, and accepted with its three recommendations. It is built for GTK4, with what is [different](#8-what-became-different). Before that, two probes, on GTK4 and on Windows, had tested the way that the input takes. Terms are those of [CONTEXT.md](../../CONTEXT.md).
+A proposal, written on 2027-01-01 for ticket 09n357, and accepted with its three recommendations. It is built for GTK4 and macOS, with what is [different](#8-what-became-different). Before that, two probes, on GTK4 and on Windows, had tested the way that the input takes. Terms are those of [CONTEXT.md](../../CONTEXT.md).
 
 ## In short
 
@@ -129,6 +129,8 @@ What holds is in [section 7 of the architecture document](../architecture.md#7-i
 - **A `GtkWindowHandle`** gets no press and no drag, and Ctrl with a letter of another script is refused.
 - **An error on the way says how much has arrived,** in the message and as `done`.
 - **The size** is more than the estimate. On Linux with ARM, built for release and stripped, the library for C has 130 kB more with the inspection and 10 kB without it, the example `counter` 99 kB and 22 kB. Without the inspection it is the part of the core, which reads places and keys. A program in a page has 12 kB more, compressed.
+- **On macOS `hover` is refused** where a widget also follows the movements of the pointer, as AppKit tells those only of the real one. That the pointer comes and goes can be made.
+- **On macOS a drag out of a widget** is refused before it begins, by whatever view it is.
 - **`libc`** is a direct dependency of the GTK backend, only with this feature.
 
 Three things can surprise the person at the computer: move the mouse before you click after an agent has used the window; selecting a text replaces the primary selection; and on X11 a layout ends `hover` if the real pointer is over the window.

@@ -130,7 +130,7 @@ fn an_agent_goes_from_page_to_page() {
 
 /// Section 7 of the architecture document: the pointer and keys for what is in a NativeHost. A
 /// page takes them as those of a user. The engine would drag the link out of the window, for
-/// which GTK takes the real pointer.
+/// which GTK and macOS take the real pointer.
 #[test]
 fn a_page_gets_the_pointer_and_keys_but_no_drag() {
     let server = server::Server::start();
@@ -152,11 +152,6 @@ fn a_page_gets_the_pointer_and_keys_but_no_drag() {
         let data = error.data.unwrap();
         assert_eq!((data.reason, data.done), (Some(Refusal::Unsupported), None));
     };
-    if cfg!(target_os = "macos") {
-        // The backend there has no pointer and no keys for it yet.
-        let press = Some(Argument::String("50,25".into()));
-        return is_unsupported(program.ask("page", ActionKind::Press, press));
-    }
     // Until the page is painted, the view takes nothing, from a user either.
     soon(|| {
         program.act("page", ActionKind::Press, Some("50,25"));
@@ -167,4 +162,12 @@ fn a_page_gets_the_pointer_and_keys_but_no_drag() {
     let places = ["20,110", "60,200", "90,300"].map(String::from).to_vec();
     let drag = Some(Argument::Strings(places));
     is_unsupported(program.ask("page", ActionKind::Drag, drag));
+    if cfg!(target_os = "macos") {
+        // The engine asks the bar of the program for what the page does not take.
+        let bold = Some(Argument::String("Ctrl+b".into()));
+        is_unsupported(program.ask("page", ActionKind::Key, bold));
+        // It follows the movements of the pointer, which are only told of the real one.
+        let hover = Some(Argument::String("50,25".into()));
+        is_unsupported(program.ask("page", ActionKind::Hover, hover));
+    }
 }
