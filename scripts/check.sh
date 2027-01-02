@@ -62,7 +62,7 @@ step() {
         [[ -n $goes_on ]] || exit "$status"
         # A file, as some steps run in processes of their own.
         echo "$name" >> "$logs/$part/failed"
-        tail -n 100 "$log"
+        failure_lines "$log" || true
     fi
 }
 

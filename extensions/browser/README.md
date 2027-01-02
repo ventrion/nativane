@@ -97,6 +97,8 @@ Links that the user follows, and where a page goes by itself, stay in the same v
 
 While it is hidden, the view gets no click, key or drag, and a screen reader does not find it. Nothing stays hidden without an end: after 60 seconds without an answer of the server, or 30 from the first answer until a page is shown, nothing is shown, with an `on_error`. A page that goes on meanwhile gains no time. Only while the view is not drawn, as in a window that is covered or with a width or a height of 0, a page that is ready waits without an end. The same happens to a page that comes without a permission or cannot say where it is.
 
+**A page can put this off, but not without an end.** On macOS its answer waits behind all that it has asked for before, and a page that clicks refused links without a pause is asked for seconds. It stays hidden meanwhile, and the 30 seconds go on. WebKit itself ends a page once 50,000 of its messages wait, which is an `on_error` too. Another address in the same document, as with `history.pushState`, waits in the same way while the page is shown: until then the application knows the one before, which is of the same origin.
+
 ## Messages
 
 A script in the HTML of the application has `nativane.send(text)`, which `on_message` gets, and `nativane.onmessage = (text) => {}`, which gets what `send` is given. What comes too early waits: for the page, and then for `onmessage`. Everything is a text without a NUL of at most 10,000,000 characters, as JavaScript counts them; use JSON for more. When the application gives something else, messages of the HTML that it has not heard yet are lost.
@@ -136,7 +138,7 @@ The user may choose a file for a page, or drop something into it, which a page g
 
 **What is left on macOS:** a PDF that a page embeds with `<embed>` or `<object>` is shown, as WebKit asks nobody about it. If the user presses "Open with Preview" there, WebKit writes the file and starts Preview. No setting in the headers refuses that alone, and a rule for content cannot go by the type of a file.
 
-The process of a page that was taken away ends when WebKit likes to, as its headers have nothing for that. So a busy script may go on unseen for more than 30 seconds. And a link that an installed program claims may open there.
+The process of a page that was taken away ends when WebKit likes to, as its headers have nothing for that. So a busy script may go on unseen for more than 30 seconds. And a link that an installed program claims may open there. Before that its view has to be gone, which the loop of AppKit does with the autorelease pool of each turn. Whoever turns that loop by hand needs a pool around each turn; without one the page goes on for as long as the program runs, and takes time from all others.
 
 A menu that is open there, of the page or of a `<select>`, may stay until the user closes it, also when its page has been taken away. What is chosen in it then reaches nobody.
 

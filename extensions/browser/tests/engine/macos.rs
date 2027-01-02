@@ -6,7 +6,7 @@ use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::{Arc, Mutex};
 
 use objc2::ffi::method_setImplementation;
-use objc2::rc::Retained;
+use objc2::rc::{Retained, Weak};
 use objc2::runtime::{AnyObject, Imp, Sel};
 use objc2::{class, msg_send, sel};
 use objc2_foundation::{NSBundle, NSInteger, ns_string};
@@ -31,6 +31,7 @@ pub const CASES: &[(&str, fn())] = &[
         "nothing_is_dropped_into_a_page_that_nobody_sees",
         nothing_is_dropped_into_a_page_that_nobody_sees,
     ),
+    ("a_flood_ends_with_its_page", a_flood_ends_with_its_page),
 ];
 
 /// Whether this may ask macOS for what it protects. Should one of these tests fail elsewhere,
@@ -439,4 +440,22 @@ fn nothing_is_dropped_into_a_page_that_nobody_sees() {
     // It takes it once it is shown, or this would say nothing.
     assert!(all.desk.drop_into(&all.widget, &page));
     all.hears("title Dropped");
+}
+
+/// What the application gives next takes the view of a page away, and nobody holds it any more.
+/// WebKit ends the process then, so the page floods no thread and nothing that comes after it.
+fn a_flood_ends_with_its_page() {
+    for flood in ["document.title = n++", LINKS] {
+        let server = Server::start();
+        server.html("/evil", &flooding(flood));
+        server.html("/home", "<title>Home</title>");
+        let all = shown();
+        all.browser.set_address(&server.at("/evil")).unwrap();
+        wait_until("the flood", || server.asked("/alive").len() > 3);
+        let view = Weak::from_retained(&all.widget.subviews().firstObject().unwrap());
+        all.browser.set_address(&server.at("/home")).unwrap();
+        wait_until("the end of its view", || view.load().is_none());
+        has_ended(&server, flood);
+        all.hears("title Home");
+    }
 }
