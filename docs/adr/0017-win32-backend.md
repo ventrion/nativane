@@ -68,6 +68,8 @@ With our own window all rules of the Dialog hold without another line, and dark 
 
 **Names for screen readers** go through Dynamic Annotation (`IAccPropServices`), which UI Automation reads. It is a COM interface, for which the crate is `windows` and not `windows-sys`.
 
+Windows keeps the annotations of a window with that window, but those of all menus of a process with a hidden window of its own, `MSAA_DA_Class`, which belongs to the thread that has set the first one. Runs on Windows Server 2025 have shown what becomes of them when that thread ends: the names of every menu in the process are gone, and new ones are taken with `S_OK` and lost until none is set any more. So a thread that does nothing else, `nativane-menu-names`, sets the first one, and stays until the process ends. It starts when a menu first needs a name. Nothing helps if other code in the process has annotated a menu before that, on a thread that ends. Where Windows refuses an annotation, the backend says so once on stderr: the application works without it, and an error of a turn would end it.
+
 **Dark mode** as far as Windows has it for such programs: `DWMWA_USE_IMMERSIVE_DARK_MODE` for the title bar, the theme `DarkMode_Explorer` for a Button, and the colours of the window and of a Label from the backend. The name of the theme is not documented; Explorer and many programs use it, and Windows ignores a name that it does not know. The functions of `uxtheme.dll` that have only a number are not needed. With a contrast theme, all colours are those of Windows.
 
 ## Text fields
