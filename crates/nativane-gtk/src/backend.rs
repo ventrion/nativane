@@ -10,9 +10,11 @@ use std::io::Write as _;
 use std::mem::ManuallyDrop;
 use std::ops::Range;
 use std::rc::{Rc, Weak};
-use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::{Arc, Mutex, PoisonError};
+use std::time::Duration;
 
+use gtk4::glib::thread_guard::ThreadGuard;
 use gtk4::prelude::*;
 use gtk4::{gdk, glib, graphene};
 use nativane_core::{
@@ -377,8 +379,56 @@ pub(crate) fn leave_to_loop(work: impl FnOnce() + 'static) {
         work();
     } else {
         LEFT.with(|left| left.borrow_mut().push(Box::new(work)));
-        glib::idle_add_local_once(take_left_apart);
+        when_idle_here(take_left_apart);
     }
+}
+
+/// How long what waits for the main loop to be idle waits at most. GTK can lay out over
+/// and over, as with a menu that it opens with no size, and is not idle then until the
+/// user does something.
+pub(crate) const PATIENCE_FOR_IDLE: Duration = Duration::from_millis(50);
+
+/// Does something in the default main context, which the UI thread runs, from whatever
+/// thread this is called on: when the loop is idle, and after [`PATIENCE_FOR_IDLE`] at
+/// the latest. An idle source comes after GDK's for input and for drawing
+/// (`GDK_PRIORITY_EVENTS` and `GDK_PRIORITY_REDRAW`), so these get theirs first, also if
+/// there is always more to do. The other one comes before them, but not so often that
+/// they would not get theirs.
+pub(crate) fn when_idle<W: FnOnce() + Send + 'static>(work: W) {
+    type Waiting<W> = Mutex<Option<(W, glib::SourceId, glib::SourceId)>>;
+    /// Taken by the source that comes first, which removes the other one.
+    fn take<W>(waiting: &Waiting<W>) -> Option<(W, glib::SourceId, glib::SourceId)> {
+        waiting
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .take()
+    }
+    let waiting: Arc<Waiting<W>> = Arc::default();
+    // Held until both sources are known to them.
+    let mut slot = waiting.lock().unwrap_or_else(PoisonError::into_inner);
+    let first = Arc::clone(&waiting);
+    let idle = glib::idle_add_once(move || {
+        let taken = take(&first);
+        if let Some((work, _, timer)) = taken {
+            timer.remove();
+            work();
+        }
+    });
+    let second = Arc::clone(&waiting);
+    let timer = glib::timeout_add_once(PATIENCE_FOR_IDLE, move || {
+        let taken = take(&second);
+        if let Some((work, idle, _)) = taken {
+            idle.remove();
+            work();
+        }
+    });
+    *slot = Some((work, idle, timer));
+}
+
+/// [`when_idle`] on the UI thread, for what has to stay on it.
+pub(crate) fn when_idle_here(work: impl FnOnce() + 'static) {
+    let work = ThreadGuard::new(work);
+    when_idle(move || work.into_inner()());
 }
 
 /// Takes the controls apart that an application has left to the main loop.
@@ -739,7 +789,7 @@ impl Shared {
     /// Does something from the main loop, if the backend still exists then.
     pub fn later(&self, work: impl FnOnce(&Shared) + 'static) {
         let id = self.id;
-        glib::idle_add_local_once(move || {
+        when_idle_here(move || {
             if let Some(shared) = find(id) {
                 work(&shared);
             }
@@ -2505,13 +2555,9 @@ impl Backend for GtkBackend {
     fn turn_requester(&self) -> Box<dyn Fn() + Send + Sync> {
         let id = self.0.id;
         let is_asked = Arc::clone(&self.0.is_turn_asked);
-        // A source of the default main context, which the UI thread runs. An idle
-        // source comes after GDK's for input and for drawing (`GDK_PRIORITY_EVENTS`
-        // and `GDK_PRIORITY_REDRAW`), so these get theirs between two turns, also
-        // if there is always another turn to run.
         Box::new(move || {
             is_asked.store(true, Ordering::SeqCst);
-            glib::idle_add_once(move || run_turn(id));
+            when_idle(move || run_turn(id));
         })
     }
 

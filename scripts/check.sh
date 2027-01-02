@@ -464,6 +464,9 @@ gtk_lane_rust() {
     # A program that ends by the input of an agent, as the command tells it.
     step input-test timeout --kill-after=10 120 \
         cargo test --locked -p nativane --features inspect --test input_that_ends
+    # What the inspection and other threads ask for in a loop that is never idle.
+    step never-idle-test timeout --kill-after=10 60 \
+        cargo test --locked -p nativane --features inspect --test never_idle
     # The handle of an extension, around a widget of a library in Rust.
     step extension-test timeout --kill-after=10 120 \
         cargo test --locked -p nativane-extension-test --features gtk --test extension_gtk

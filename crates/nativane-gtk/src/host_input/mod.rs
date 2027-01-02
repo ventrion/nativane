@@ -11,6 +11,7 @@ mod calls;
 use std::cell::{Cell, RefCell};
 use std::collections::VecDeque;
 use std::rc::Rc;
+use std::task::Poll;
 use std::time::{Duration, Instant};
 
 use gtk4::prelude::*;
@@ -20,7 +21,7 @@ use nativane_core::{
     Rect, clipboard_refused,
 };
 
-use crate::backend::{self, Shared};
+use crate::backend::{self, PATIENCE_FOR_IDLE, Shared};
 use crate::dialog::is_behind_modal;
 use calls::{Button, Holding, KeyMove, Way, keys_for, modifier};
 
@@ -81,9 +82,16 @@ async fn until(mut is_so: impl FnMut() -> bool) -> bool {
             return false;
         }
         // The loop handles events, turns and pictures meanwhile. With the priority of a turn, as
-        // one above it would keep the turns waiting in a program whose loop is slow.
+        // one above it would keep the turns waiting in a program whose loop is slow, and not
+        // longer than a turn waits for a loop that is never idle.
         let after = Duration::from_millis(1);
-        glib::timeout_future_with_priority(glib::Priority::DEFAULT_IDLE, after).await;
+        let mut idle = glib::timeout_future_with_priority(glib::Priority::DEFAULT_IDLE, after);
+        let mut anyway = glib::timeout_future(PATIENCE_FOR_IDLE);
+        std::future::poll_fn(|context| match idle.as_mut().poll(context) {
+            Poll::Ready(()) => Poll::Ready(()),
+            Poll::Pending => anyway.as_mut().poll(context),
+        })
+        .await;
     }
 }
 
