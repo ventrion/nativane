@@ -47,6 +47,12 @@ if [[ $KIND == OnChange || $taken == *" $KIND "* ]]; then
     csharp=()
     echo "the kind $KIND cannot be in C#, so the extension is without"
 fi
+# Nor does one of an author without .NET. Where others make its package, it has the files.
+# shellcheck source=scripts/csharp.sh
+source "$root/scripts/csharp.sh"
+if ((${#csharp[@]})) && [[ ${NATIVANE_CSHARP:-} != elsewhere ]]; then
+    with_csharp "the package for C#" || csharp=()
+fi
 export UPPER FUNCTION NEW NAMESPACE
 
 written=(extension.toml CMakeLists.txt src/{lib,platform,view,gtk,win32,appkit}.rs

@@ -7,11 +7,12 @@
 #                                                     libraries in `runtimes` there
 #   scripts/release/extension.sh test [directory]     uses those and those of Nativane, and
 #                                                     nothing else of either but the programs
+#   scripts/release/extension.sh test-nuget [directory]  of these the package for C# alone
 #
 # `build` makes the archive for C and C++ with a CMake package, which has the shared library
 # that Go links too, the wheel, the module of Go as a proxy of Go serves it, the crate, and the
 # package for C#, which has the library of this platform alone: put `runtimes` of all platforms
-# together and run `nuget`.
+# together and run `nuget`. Without an SDK of .NET 10 that is left out (scripts/csharp.sh).
 # It publishes nothing. It needs what scripts/release/library.sh needs, and packs Nativane's
 # version of the checkout into what the packages want.
 #
@@ -27,11 +28,14 @@
 set -euo pipefail
 
 usage() {
-    echo "usage: scripts/release/extension.sh build|nuget|test [directory]" >&2
+    echo "usage: scripts/release/extension.sh build|nuget|test|test-nuget [directory]" >&2
     exit 2
 }
 [[ $# == 1 || $# == 2 ]] || usage
-[[ $1 == build || $1 == nuget || $1 == test ]] || usage
+case $1 in
+    build | nuget | test | test-nuget) ;;
+    *) usage ;;
+esac
 action=$1
 directory=$(cd "${2:-.}" && pwd -P)
 
@@ -158,7 +162,6 @@ build_python() {
 # The package for C#, of the libraries in `runtimes` of the packages.
 build_csharp() {
     local files=$work/nuget/files feed=$work/nuget/nativane nativane versions targets_there root_there=()
-    need_dotnet
     rm -rf "${work:?}/nuget"
     targets_there=$(targets_in "$packages")
     # shellcheck disable=SC2086 # Each is a word.
@@ -183,11 +186,6 @@ build_csharp() {
 }
 
 build() {
-    # Before all that takes its time.
-    if [[ $csharp && ! $quick ]] && ! has_dotnet; then
-        echo "the package for C# needs the SDK of .NET 10. Without \`csharp\` in extension.toml there is none" >&2
-        exit 1
-    fi
     rm -rf "$packages" "$work"
     mkdir -p "$packages" "$work/lib"
     build_library
@@ -198,12 +196,10 @@ build() {
     [[ ! $module ]] ||
         python "$root/scripts/release/extension.py" module "$directory/go" "$version" \
             "$packages/go-proxy"
-    if [[ $csharp && $quick ]] && ! has_dotnet; then
-        echo "the package for C# is left out, as there is no SDK of .NET 10"
-    elif [[ $csharp ]]; then
+    if [[ $csharp ]]; then
         mkdir -p "$packages/runtimes/$runtime/native"
         cp "$work/lib/$library" "$packages/runtimes/$runtime/native"
-        build_csharp
+        ! with_csharp "the package for C#" || build_csharp
     fi
     echo "the packages of $name $version are in $packages:"
     (cd "$packages" && find . -type f -exec ls -l {} + | awk '{ print $5, $NF }')
@@ -372,7 +368,6 @@ test_python() {
 
 test_csharp() {
     local program one way first='' id place=$test_directory/csharp nativane
-    need_dotnet
     mkdir "$place"
     id=$(basename "$csharp" .csproj)
     nativane=$(csharp_version)
@@ -407,19 +402,25 @@ test_packages() {
     # With a space, as the name of a user can give a directory one.
     place="$test_directory/a place"
     mkdir "$place"
-    unpack "$target/dist" "$ours" "$place"
-    unpack "$packages" "$archive" "$place"
+    if [[ $action == test ]]; then
+        unpack "$target/dist" "$ours" "$place"
+        unpack "$packages" "$archive" "$place"
+    fi
     unset NATIVANE_LIBRARY LD_LIBRARY_PATH DYLD_LIBRARY_PATH
     # What the libraries are built for. A program says that for itself.
     unset MACOSX_DEPLOYMENT_TARGET
     unset "$(printf %s "$prefixed" | tr '[:lower:]' '[:upper:]')_LIBRARY"
     cd "$test_directory"
-    test_rust
-    ! compgen -G "$directory/examples/*.cpp" > /dev/null ||
-        test_cpp "$place/$archive" "$place/$ours"
-    [[ ! $module ]] || test_go "$place/$archive" "$place/$ours"
-    [[ ! $python ]] || test_python
-    ! compgen -G "$directory/csharp/examples/*/Program.cs" > /dev/null || test_csharp
+    if [[ $action == test ]]; then
+        test_rust
+        ! compgen -G "$directory/examples/*.cpp" > /dev/null ||
+            test_cpp "$place/$archive" "$place/$ours"
+        [[ ! $module ]] || test_go "$place/$archive" "$place/$ours"
+        [[ ! $python ]] || test_python
+    fi
+    if compgen -G "$directory/csharp/examples/*/Program.cs" > /dev/null; then
+        ! with_csharp "the test of the package for C#" || test_csharp
+    fi
     cd "$root"
     rm -rf "$test_directory"
 }
@@ -434,7 +435,7 @@ case $action in
         mkdir -p "$work"
         # One of Nativane is for all platforms, and others may leave some out.
         [[ $directory != "$root"/extensions/* ]] || need_all_runtimes "$packages"
-        build_csharp
+        ! with_csharp "the package for C#" || build_csharp
         ;;
-    test) test_packages ;;
+    test | test-nuget) test_packages ;;
 esac

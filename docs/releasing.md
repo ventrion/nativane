@@ -15,9 +15,9 @@ All packages have one version, and are published together by [release.yml](../.g
 ## Steps
 
 1. `cargo xtask version 0.2.0`, then `cargo xtask gen`, and write `docs/releases/0.2.0.md`. With the change of the version comes that of `Cargo.lock`.
-2. Put the label `run-release` on the pull request. It does all but the publishing: each crate is built from its package alone, and applications in C++, Go, Python and C# are started and operated with the archives and the wheels, on machines that did not build them.
+2. Put the label `run-release` on the pull request. It does all but the publishing: each crate is built from its package alone, and applications in C++, Go and Python are started and operated with the archives and the wheels, on machines that did not build them.
 3. After the merge, tag the commit on `main`: `git tag v0.2.0 && git push origin v0.2.0`.
-4. The owner approves the environment `release` in the run. Nothing is published before that. The job `try-arm-mac` holds nothing up, as GitHub often has no such Mac. Without it, put the files of the artifact `library-macos` into `target/dist` on one, and those of `nuget` into `target`, and run `scripts/release/library.sh test`.
+4. The owner approves the environment `release` in the run. Nothing is published before that. The job `try-arm-mac` holds nothing up, as GitHub often has no such Mac. Without it, put the files of the artifact `library-macos` into `target/dist` on one and run `scripts/release/library.sh test`.
 5. Put the new version into the formula of the tap, with the SHA-256 of the crate `nativane-cli`.
 6. Bring the recipes in `packaging/` and the commands of [docs/install-cpp.md](install-cpp.md) to the release: `python3 scripts/release/recipes.py 0.2.0`, then `cargo xtask gen`, and commit. It downloads the archives, looks at them against `SHA256SUMS` and writes the version and the checksums. Not `cargo xtask version`, which is ahead of the release: the recipes name what can be downloaded. `gh workflow run check.yml --ref <branch> -f part=cpp-install` then tries each way on Linux, Windows and macOS.
 
@@ -25,10 +25,10 @@ A run can be repeated after a failure (`gh run rerun --failed`): what is publish
 
 ## C#
 
-The binding is experimental. Its packages are built and tried with the others, and published by no tag until the owner says so.
+The binding is experimental. Its packages have jobs of their own, `nuget` and `try-nuget`, for which nothing else waits: if one fails, the run shows it and the other languages are released. No tag publishes them until the owner says so.
 
 - **The version** is that of the workspace, which `cargo xtask version` writes, with the suffix `alpha`, which is in one place: `VersionSuffix` in `bindings/csharp/src/Nativane/Nativane.csproj`. The packages of extensions take it from there.
-- **One package for all platforms.** `library.sh build` puts the library of its platform into `runtimes/`, the job `nuget` makes one package of the four with `library.sh nuget`, and for an extension with `extension.sh nuget`, and the jobs `try` use that.
+- **One package for all platforms.** `library.sh build` puts the library of its platform into `runtimes/`, the job `nuget` makes one package of the four with `library.sh nuget`, and for an extension with `extension.sh nuget`, and `try-nuget` uses that, with `test-nuget` of both scripts. On a Mac with an ARM processor put the files of the artifact `nuget` into `target` for it.
 - **The first release, the owner:**
   1. nuget.org, Trusted Publishing: a policy that belongs to the organization `Nativane`, for the repository `ventrion/nativane`, the workflow `release.yml` and the environment `release`, and for the packages `Nativane` and `Nativane.*`, also new ones. `gh secret set NUGET_USER --repo ventrion/nativane --env release` with the name of the account that made the policy, not that of the organization and no e-mail address.
   2. Look at the artifact `nuget` of a run with the label `run-release`.

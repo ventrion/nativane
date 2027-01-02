@@ -14,20 +14,11 @@ runtime=linux-x64
 # All that Nativane has a library for.
 runtimes=(linux-x64 linux-arm64 osx win-x64)
 
-has_dotnet() {
-    dotnet --list-sdks 2> /dev/null | grep -q '^10\.'
-}
-
-# Fails without the SDK that the packages for C# need.
-need_dotnet() {
-    export DOTNET_CLI_TELEMETRY_OPTOUT=1 DOTNET_NOLOGO=1
-    # Nothing stays behind that holds the files of a directory which is removed.
-    export MSBUILDDISABLENODEREUSE=1 UseSharedCompilation=false
-    has_dotnet || {
-        echo "the packages for C# need the SDK of .NET 10" >&2
-        exit 1
-    }
-}
+# shellcheck source=scripts/csharp.sh
+source "$root/scripts/csharp.sh"
+export DOTNET_CLI_TELEMETRY_OPTOUT=1 DOTNET_NOLOGO=1
+# Nothing stays behind that holds the files of a directory which is removed.
+export MSBUILDDISABLENODEREUSE=1 UseSharedCompilation=false
 
 nuget_py() {
     uv run --no-project --python '>=3.11' python "$root/scripts/release/nuget.py" "$@" | tr -d '\r'

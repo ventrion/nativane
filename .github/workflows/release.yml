@@ -25,6 +25,8 @@ env:
   CARGO_TERM_COLOR: always
   CARGO_INCREMENTAL: "0"
   RUST: "1.98"
+  # The jobs for C# make its packages, so that no other fails because of them.
+  NATIVANE_CSHARP: elsewhere
   # The directories below `extensions` that are released, and so not the sample.
   EXTENSIONS: canvas
 
@@ -100,18 +102,12 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends libgtk-4-dev patchelf
-      - uses: actions/setup-dotnet@26b0ec14cb23fa6904739307f278c14f94c95bf1 # v5.4.0
-        with:
-          dotnet-version: "10.0.x"
       - run: pipx install uv==0.12.9
       - run: scripts/release/library.sh build
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: library-${{ matrix.name }}
-          # Without the package for C#, which has the library of this platform alone.
-          path: |
-            target/dist
-            !target/dist/nuget
+          path: target/dist
           if-no-files-found: error
       # Every extension, the sample too, which is tried and never published.
       - run: for one in extensions/*/; do scripts/release/extension.sh build "$one"; done
@@ -124,16 +120,100 @@ jobs:
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: extensions-${{ matrix.name }}
-          path: |
-            target/packages
-            !target/packages/*/nuget
+          path: target/packages
           if-no-files-found: error
 
-  # The packages for C#, each with the library of every platform.
+  # An application in C++, Go and Python with these files, started and operated.
+  try:
+    needs: library
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: ubuntu-24.04, name: linux-x86_64 }
+          - { os: ubuntu-26.04, name: linux-x86_64 }
+          - { os: ubuntu-24.04-arm, name: linux-aarch64 }
+          - { os: macos-15-intel, name: macos }
+          - { os: macos-26-intel, name: macos }
+          - { os: windows-2025, name: windows }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    env:
+      NATIVANE_BACKGROUND: "1"
+    steps: &try
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: rustup toolchain install "$RUST" --profile minimal --component rustfmt && rustup default "$RUST"
+      # With the development files only for the test, which is a program of Nativane too.
+      - if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libgtk-4-dev xvfb dbus
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: "1.26"
+          cache: false
+      - run: pipx install uv==0.12.9
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: library-${{ matrix.name }}
+          path: target/dist
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: extensions-${{ matrix.name }}
+          path: target/packages
+      - if: runner.os == 'Linux'
+        run: >-
+          dbus-run-session -- xvfb-run --auto-servernum
+          --server-args="-screen 0 1280x1024x24 -noreset" scripts/release/library.sh test
+      - if: runner.os != 'Linux'
+        run: scripts/release/library.sh test
+      - if: runner.os == 'Linux'
+        run: |
+          for one in extensions/*/; do
+              dbus-run-session -- xvfb-run --auto-servernum \
+                  --server-args="-screen 0 1280x1024x24 -noreset" scripts/release/extension.sh test "$one"
+          done
+      - if: runner.os != 'Linux'
+        run: for one in extensions/*/; do scripts/release/extension.sh test "$one"; done
+      # The one from outside, begun again, with the packages that were made of it there.
+      - run: |
+          scripts/extension-outside.sh ../acme-gauge
+          mkdir -p ../acme-gauge/target/packages
+          cp -R target/packages/acme-gauge ../acme-gauge/target/packages
+      - if: runner.os == 'Linux'
+        run: |
+          cd ../acme-gauge
+          dbus-run-session -- xvfb-run --auto-servernum \
+              --server-args="-screen 0 1280x1024x24 -noreset" ../nativane/scripts/release/extension.sh test
+      - if: runner.os != 'Linux'
+        run: cd ../acme-gauge && ../nativane/scripts/release/extension.sh test
+
+  # The same on a Mac with an ARM processor. GitHub has few of them and gives up after a
+  # while, so nothing waits for this: whoever approves the publication looks at it, or
+  # tries the files on a Mac of their own (docs/releasing.md).
+  try-arm-mac:
+    needs: library
+    strategy:
+      matrix:
+        include:
+          - { os: macos-15, name: macos }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    env:
+      NATIVANE_BACKGROUND: "1"
+    steps: *try
+
+  # The packages for C#, each with the library of every platform. The binding is experimental, so
+  # only what is for C# waits for this job and the next: if one fails, the run says so, and
+  # all else is published.
   nuget:
     needs: library
     runs-on: ubuntu-24.04
     timeout-minutes: 20
+    env:
+      NATIVANE_CSHARP: need
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -170,96 +250,70 @@ jobs:
             target/packages/*/nuget
           if-no-files-found: error
 
-  # An application in C++, Go, Python and C# with these files, started and operated.
-  try:
-    needs: [library, nuget]
+  # An application in C# with them, as `try` does it for the other languages.
+  try-nuget:
+    needs: nuget
     strategy:
       fail-fast: false
       matrix:
         include:
-          - { os: ubuntu-24.04, name: linux-x86_64 }
-          - { os: ubuntu-26.04, name: linux-x86_64 }
-          - { os: ubuntu-24.04-arm, name: linux-aarch64 }
-          - { os: macos-15-intel, name: macos }
-          - { os: macos-26-intel, name: macos }
-          - { os: windows-2025, name: windows }
+          - { os: ubuntu-24.04 }
+          - { os: ubuntu-26.04 }
+          - { os: ubuntu-24.04-arm }
+          - { os: macos-15-intel }
+          - { os: macos-26-intel }
+          - { os: windows-2025 }
     runs-on: ${{ matrix.os }}
     timeout-minutes: 60
     env:
       NATIVANE_BACKGROUND: "1"
-    steps: &try
+      NATIVANE_CSHARP: need
+    steps: &try-nuget
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - run: rustup toolchain install "$RUST" --profile minimal --component rustfmt && rustup default "$RUST"
-      # With the development files only for the test, which is a program of Nativane too.
+      # With Clang and zlib C# is compiled ahead of time.
       - if: runner.os == 'Linux'
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends libgtk-4-dev xvfb dbus
-          # With these C# is compiled ahead of time.
-          sudo apt-get install -y --no-install-recommends clang zlib1g-dev
-      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
-        with:
-          go-version: "1.26"
-          cache: false
+          sudo apt-get install -y --no-install-recommends libgtk-4-dev xvfb dbus clang zlib1g-dev
       - uses: actions/setup-dotnet@26b0ec14cb23fa6904739307f278c14f94c95bf1 # v5.4.0
         with:
           dotnet-version: "10.0.x"
       - run: pipx install uv==0.12.9
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: library-${{ matrix.name }}
-          path: target/dist
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          name: extensions-${{ matrix.name }}
-          path: target/packages
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
           name: nuget
           path: target
-      - if: runner.os == 'Linux'
-        run: >-
-          dbus-run-session -- xvfb-run --auto-servernum
-          --server-args="-screen 0 1280x1024x24 -noreset" scripts/release/library.sh test
-      - if: runner.os != 'Linux'
-        run: scripts/release/library.sh test
-      - if: runner.os == 'Linux'
-        run: |
-          for one in extensions/*/; do
-              dbus-run-session -- xvfb-run --auto-servernum \
-                  --server-args="-screen 0 1280x1024x24 -noreset" scripts/release/extension.sh test "$one"
-          done
-      - if: runner.os != 'Linux'
-        run: for one in extensions/*/; do scripts/release/extension.sh test "$one"; done
-      # The one from outside, begun again, with the packages that were made of it there.
       - run: |
+          screen=()
+          [[ $RUNNER_OS != Linux ]] || screen=(dbus-run-session -- xvfb-run --auto-servernum
+              --server-args="-screen 0 1280x1024x24 -noreset")
+          ${screen[@]+"${screen[@]}"} scripts/release/library.sh test-nuget
+          for one in extensions/*/; do
+              ${screen[@]+"${screen[@]}"} scripts/release/extension.sh test-nuget "$one"
+          done
+          # The one from outside, begun again, with the package that was made of it there.
           scripts/extension-outside.sh ../acme-gauge
           mkdir -p ../acme-gauge/target/packages
           cp -R target/packages/acme-gauge ../acme-gauge/target/packages
-      - if: runner.os == 'Linux'
-        run: |
           cd ../acme-gauge
-          dbus-run-session -- xvfb-run --auto-servernum \
-              --server-args="-screen 0 1280x1024x24 -noreset" ../nativane/scripts/release/extension.sh test
-      - if: runner.os != 'Linux'
-        run: cd ../acme-gauge && ../nativane/scripts/release/extension.sh test
+          ${screen[@]+"${screen[@]}"} ../nativane/scripts/release/extension.sh test-nuget
 
-  # The same on a Mac with an ARM processor. GitHub has few of them and gives up after a
-  # while, so nothing waits for this: whoever approves the publication looks at it, or
-  # tries the files on a Mac of their own (docs/releasing.md).
-  try-arm-mac:
-    needs: [library, nuget]
+  # As with `try-arm-mac`, nothing waits for it.
+  try-nuget-arm-mac:
+    needs: nuget
     strategy:
       matrix:
         include:
-          - { os: macos-15, name: macos }
+          - { os: macos-15 }
     runs-on: ${{ matrix.os }}
     timeout-minutes: 60
     env:
       NATIVANE_BACKGROUND: "1"
-    steps: *try
+      NATIVANE_CSHARP: need
+    steps: *try-nuget
 
   publish-crates:
     needs: [crates, try]
@@ -321,7 +375,7 @@ jobs:
   # variable PUBLISH_NUGET of the repository, which is not there until then
   # (docs/releasing.md). Without it this job is skipped, and nothing else depends on it.
   publish-nuget:
-    needs: [crates, try]
+    needs: [crates, try, nuget, try-nuget]
     if: github.event_name == 'push' && vars.PUBLISH_NUGET == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 15

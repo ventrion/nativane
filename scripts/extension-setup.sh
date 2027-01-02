@@ -169,8 +169,9 @@ operate run_cpp
 operate run_python
 operate run_go
 # The container of scripts/check.sh has no .NET.
-if command -v dotnet > /dev/null; then
+# Then extension-new.sh has left it out.
+if [[ -d csharp ]]; then
     operate run_csharp
 else
-    echo "run_csharp: left out, as there is no dotnet"
+    echo "run_csharp: left out"
 fi

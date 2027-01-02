@@ -8,11 +8,13 @@
 #                                       platforms, which are in target/dist/runtimes
 #   scripts/release/library.sh test     uses these files, and nothing else of the
 #                                       checkout but the examples and what operates them
+#   scripts/release/library.sh test-nuget  of these the package for C# alone
 #
 # On Linux it needs GTK 4.14 or later, and `test` a display. The files work on every
 # system that has the C library and the GTK of this one or newer. On macOS they are for
-# both processors, on Windows for x86_64. It needs CMake, uv, the SDK of .NET 10, and for
-# `test` Go, and for C# compiled ahead of time Clang, or on Windows that of Visual Studio.
+# both processors, on Windows for x86_64. It needs CMake, uv, and for `test` Go.
+# For C#, which scripts/csharp.sh leaves out without it, it needs the SDK of .NET 10, and to try
+# that compiled ahead of time Clang, or on Windows the compiler of Visual Studio.
 #
 # The package for C# that `build` makes has the library of this platform alone. To look how one
 # for all is laid out without the other computers, put any file in the place of their libraries,
@@ -181,19 +183,17 @@ END
 
 case ${1:-} in
     build)
-        need_dotnet
         compile
         archive
         wheel
         mkdir -p "$dist/runtimes/$runtime/native"
         cp "$work/lib/$library" "$dist/runtimes/$runtime/native"
-        nuget
+        ! with_csharp "the package for C#" || nuget
         ls -l "$dist"
         ;;
     nuget)
-        need_dotnet
         need_all_runtimes "$dist"
-        nuget
+        ! with_csharp "the package for C#" || nuget
         ;;
     archive)
         compile
@@ -201,15 +201,19 @@ case ${1:-} in
         ls -l "$dist"
         ;;
     test)
-        need_dotnet
         # Before the first `operate`, whose limit is for the program alone.
         cargo test --locked -p nativane --features inspect --test examples --no-run
         test_archive
         test_wheel
-        test_nuget
+        ! with_csharp "the test of the package for C#" || test_nuget
+        ;;
+    test-nuget)
+        cargo test --locked -p nativane --features inspect --test examples --no-run
+        mkdir -p "$work"
+        ! with_csharp "the test of the package for C#" || test_nuget
         ;;
     *)
-        echo "usage: scripts/release/library.sh build|archive|nuget|test" >&2
+        echo "usage: scripts/release/library.sh build|archive|nuget|test|test-nuget" >&2
         exit 2
         ;;
 esac
