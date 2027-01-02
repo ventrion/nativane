@@ -47,6 +47,15 @@ operate() {
     ((status == 0)) && grep -q '^test result: ok. 1 passed' "$work/operate.log"
 }
 
+# write_licences <argument>...: licences.py with the toolchain of this shell. `uv run` puts the
+# directory of its Python in front of PATH, where another Rust can be, as that of Homebrew.
+write_licences() {
+    local sysroot
+    sysroot=$(rustc --print sysroot | tr -d '\r')
+    NATIVANE_SYSROOT=$sysroot uv run --no-project --python '>=3.11' python \
+        "$root/scripts/release/licences.py" "$@"
+}
+
 # check_licences <package>...: fails unless each that has a library in it names the standard
 # library of Rust among the licences.
 check_licences() {

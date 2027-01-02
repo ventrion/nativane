@@ -123,7 +123,7 @@ licences() {
     fi
     [[ -n $(ls "$into") ]] ||
         echo "warning: there is no file LICENSE in $directory, so the packages have none" >&2
-    [[ $quick ]] || python "$root/scripts/release/licences.py" --of "$name" \
+    [[ $quick ]] || write_licences --of "$name" \
         --manifest-path "$directory/Cargo.toml" --package "$name" --features "c-abi widget" \
         "$into/THIRD-PARTY.txt" "$@"
 }

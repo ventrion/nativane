@@ -52,7 +52,7 @@ compile() {
     done
     merge_library "$work/lib/$library" "${built[@]}"
     without_build_paths "$work/lib/$library"
-    uv run --no-project --python '>=3.11' python scripts/release/licences.py "$work/THIRD-PARTY.txt" "${targets[@]}"
+    write_licences "$work/THIRD-PARTY.txt" "${targets[@]}"
 }
 
 archive() {
@@ -90,7 +90,7 @@ nuget() {
     # Those of every platform that is in it.
     targets_there=$(targets_in "$dist")
     # shellcheck disable=SC2086 # Each is a word.
-    uv run --no-project --python '>=3.11' python scripts/release/licences.py "$files/THIRD-PARTY.txt" $targets_there
+    write_licences "$files/THIRD-PARTY.txt" $targets_there
     pack_nuget "$root/bindings/csharp/src/Nativane/Nativane.csproj" "$files" "$dist/nuget" \
         "$work/dotnet"
 }

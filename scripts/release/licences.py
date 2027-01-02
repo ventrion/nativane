@@ -58,12 +58,34 @@ TEXTS = re.compile(r"(licen[cs]e|copying|notice|unlicense)", re.IGNORECASE)
 OF_THE_STANDARD_LIBRARY = {"Apache-2.0", "MIT", "Unicode-3.0", "BSD-2-Clause"}
 
 
-def run(*command: str, **environment: str) -> str:
+def sysroot() -> Path:
+    """The toolchain that builds the library. The shell scripts name theirs: `uv run` puts the
+    directory of its Python in front of PATH, where another Rust can be, as that of Homebrew."""
+    named = os.environ.get("NATIVANE_SYSROOT")
+    if named:
+        return Path(named)
+    found = subprocess.run(
+        ["rustc", "--print", "sysroot"], check=True, stdout=subprocess.PIPE, encoding="utf-8"
+    )
+    return Path(found.stdout.strip())
+
+
+def run(program: str, *arguments: str, **environment: str) -> str:
+    """Runs `cargo` or `rustc` of that toolchain."""
+    root = sysroot()
+    suffix = ".exe" if os.name == "nt" else ""
+    path = root / "bin" / f"{program}{suffix}"
+    compiler = root / "bin" / f"rustc{suffix}"
+    if compiler.is_file():
+        environment["RUSTC"] = str(compiler)
     # The names of the authors are in UTF-8, whatever Windows would take them for.
     return subprocess.run(
-        command, check=True, stdout=subprocess.PIPE, encoding="utf-8",
+        [str(path) if path.is_file() else program, *arguments],
+        check=True,
+        stdout=subprocess.PIPE,
+        encoding="utf-8",
         env={**os.environ, **environment},
-    ).stdout  # fmt: skip
+    ).stdout
 
 
 def linked_into(targets: list[str], *where: str, **environment: str) -> set[tuple[str, str]]:
@@ -162,9 +184,9 @@ def own_files(documentation: Path, release: str) -> str:
 
 def standard_library(targets: list[str]) -> dict[tuple[str, str], str]:
     """The parts of the standard library, by name and version."""
-    sysroot = Path(run("rustc", "--print", "sysroot").strip())
-    source = sysroot / "lib" / "rustlib" / "src" / "rust" / "library"
-    documentation = sysroot / "share" / "doc" / "rust"
+    toolchain = sysroot()
+    source = toolchain / "lib" / "rustlib" / "src" / "rust" / "library"
+    documentation = toolchain / "share" / "doc" / "rust"
     for needed in (source / "Cargo.lock", documentation / "COPYRIGHT-library.html"):
         if not needed.is_file():
             sys.exit(
