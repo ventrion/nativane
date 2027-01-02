@@ -201,7 +201,13 @@ impl Shared {
         let view = self.content(node);
         let content = self.contents.borrow_mut().remove(&node);
         if let (Some(view), Some(content)) = (view, content) {
+            // AppKit takes the focus from it before anything hears that it goes.
+            let window = Self::top(&self.nodes.borrow(), node);
+            let focused = window.and_then(|window| self.focused_in(window));
             self.take_out(view, content.order);
+            if focused == Some(node) {
+                self.sink.focus_lost(node);
+            }
         }
     }
 
