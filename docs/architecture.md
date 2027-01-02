@@ -872,7 +872,7 @@ Every action but `scroll_to` on a node in a window behind a Dialog or a Message 
   - On X11, a widget that opens a popover has GTK take the real pointer until it is closed.
   - On X11, `hover` ends with the next layout if the real pointer is over the window, as GTK then asks where it is. Keep it outside of the window for pictures.
 - **On Windows** the input is messages for the thread of the window.
-  - A window behind another program stays there. Keys go to what has the focus once the person comes back. If another window of the application is in front, they are refused, as the person may be typing there.
+  - A window behind another program stays there. Keys go to what has the focus once the person comes back. If another window of the application is in front, they are refused, as the person may be typing there. While Windows is bringing one to the front, they wait for a second at most, until it is known which one it is.
   - While the person holds a button or a key, in any program, a step waits for a second and is refused then. What they do in the application between two steps goes on: a control that they hold or a list that they have opened keeps the pointer. The widget gets its release, and the request its answer, once they have let go of the button, or are done if they move a window, have a menu open or drag something.
   - `hover` ends when the person moves the mouse over the application. Until then the widget is not told that the pointer has left it (`WM_MOUSELEAVE`).
   - A drag goes on outside of the widget if that has taken the pointer with `SetCapture`, as for a user. If it has not, the error says so.
