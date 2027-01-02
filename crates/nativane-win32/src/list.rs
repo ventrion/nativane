@@ -25,6 +25,8 @@ pub(crate) struct List {
     pub rows: ListRows,
     /// The rows in view that the core was told of last.
     reported: Option<Range<usize>>,
+    /// Where screen readers were told last that it is: the first row in view, of so many.
+    said: Option<(usize, usize)>,
     /// The line of the focus, which lies over the rows.
     pub ring: Option<HWND>,
 }
@@ -352,7 +354,7 @@ impl Shared {
 
     /// Tells the core which rows of a List are in view, if that has changed.
     pub fn report_list(&self, list: NodeId) {
-        let rows = {
+        let found = {
             let mut nodes = self.nodes.borrow_mut();
             let Some(port) = self.port(&nodes, list) else {
                 return;
@@ -372,9 +374,15 @@ impl Shared {
             let end = (scale.logical(position + port.page()) / height).ceil() as usize;
             let rows = first.min(count)..end.min(count);
             let is_new = entry.list.reported.replace(rows.clone()) != Some(rows.clone());
-            is_new.then_some(rows)
+            let place = (rows.start, count);
+            let is_moved = entry.list.said.replace(place) != Some(place);
+            let control = entry.control.as_ref().filter(|_| is_moved);
+            (control.map(|c| (c.handle, place)), is_new.then_some(rows))
         };
-        if let Some(rows) = rows {
+        if let (Some((control, (first, count))), _) = &found {
+            self.names.set_rows_in_view(*control, *first, *count);
+        }
+        if let Some(rows) = found.1 {
             self.sink.rows_in_view(list, rows);
         }
     }

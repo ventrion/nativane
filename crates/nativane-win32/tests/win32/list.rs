@@ -10,8 +10,10 @@ use nativane_core::{Action, Align, EventKind, NodeId, PropertyId, Value, WidgetK
 use nativane_win32::windows::Win32::Foundation::{HWND, LPARAM, RECT};
 use nativane_win32::windows::Win32::System::Com::{CLSCTX_INPROC_SERVER, CoCreateInstance};
 use nativane_win32::windows::Win32::UI::Accessibility::{
-    CUIAutomation8, IUIAutomation, IUIAutomationElement, TreeScope_Children, UIA_ListControlTypeId,
-    UIA_ListItemControlTypeId, UIA_PositionInSetPropertyId, UIA_SizeOfSetPropertyId,
+    CUIAutomation8, IUIAutomation, IUIAutomationElement, IUIAutomationLegacyIAccessiblePattern,
+    ROLE_SYSTEM_ROW, TreeScope_Children, UIA_LegacyIAccessiblePatternId,
+    UIA_LegacyIAccessibleRolePropertyId, UIA_ListControlTypeId, UIA_ListItemControlTypeId,
+    UIA_PositionInSetPropertyId, UIA_SizeOfSetPropertyId,
 };
 use nativane_win32::windows::Win32::UI::Controls::TBM_GETTHUMBRECT;
 use nativane_win32::windows::Win32::UI::Input::KeyboardAndMouse::{
@@ -855,6 +857,15 @@ fn ui_automation_has_the_list_and_the_places_of_the_rows_in_view() {
                 all.filter(|one| one.CurrentControlType().unwrap() == UIA_ListItemControlTypeId);
             let place = |one: IUIAutomationElement| {
                 let first = one.FindFirst(TreeScope_Children, &everything).unwrap();
+                // For MSAA, which NVDA reads, it is a row whose name is the place.
+                let role = number(&one, UIA_LegacyIAccessibleRolePropertyId);
+                assert_eq!(role, ROLE_SYSTEM_ROW as i32);
+                let said = format!(
+                    "{} / {}",
+                    number(&one, UIA_PositionInSetPropertyId),
+                    number(&one, UIA_SizeOfSetPropertyId)
+                );
+                assert_eq!(one.CurrentName().unwrap(), said.as_str());
                 (
                     number(&one, UIA_PositionInSetPropertyId),
                     number(&one, UIA_SizeOfSetPropertyId),
@@ -869,10 +880,19 @@ fn ui_automation_has_the_list_and_the_places_of_the_rows_in_view() {
                 .collect::<Vec<_>>()
         };
         assert_eq!(places(), expected(501, 1_000, 500));
+        // The value of the List is where it is.
+        let value = || {
+            let pattern = element.GetCurrentPatternAs(UIA_LegacyIAccessiblePatternId);
+            let pattern: IUIAutomationLegacyIAccessiblePattern = pattern.unwrap();
+            let value = pattern.CurrentValue().unwrap();
+            String::from_utf16_lossy(&value)
+        };
+        assert_eq!(value(), "501 / 1000");
         scene.records.first.set(1);
         ui.app.reset_records(scene.list, 999).unwrap();
         ui.settle();
         assert_eq!(places(), expected(501, 999, 501));
+        assert_eq!(value(), "501 / 999");
     }
 }
 

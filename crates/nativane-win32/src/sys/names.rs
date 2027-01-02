@@ -10,13 +10,15 @@ use windows::Win32::System::Com::{
     CoUninitialize,
 };
 use windows::Win32::System::Variant::VARIANT;
-use windows::Win32::UI::Accessibility::NotifyWinEvent;
 use windows::Win32::UI::Accessibility::{
     CAccPropServices, FullDescription_Property_GUID, HeadingLevel_None, HeadingLevel_Property_GUID,
-    IAccPropServices, PROPID_ACC_DESCRIPTION, PROPID_ACC_NAME, PROPID_ACC_ROLE, PROPID_ACC_STATE,
-    PROPID_ACC_VALUE, PositionInSet_Property_GUID, ROLE_SYSTEM_BORDER, ROLE_SYSTEM_GRAPHIC,
-    ROLE_SYSTEM_GROUPING, ROLE_SYSTEM_LIST, ROLE_SYSTEM_LISTITEM, ROLE_SYSTEM_PROPERTYPAGE,
-    ROLE_SYSTEM_DIALOG, IsDialog_Property_GUID, SizeOfSet_Property_GUID,
+    IAccPropServices, IsDialog_Property_GUID, PROPID_ACC_DESCRIPTION, PROPID_ACC_NAME,
+    PROPID_ACC_ROLE, PROPID_ACC_STATE, PROPID_ACC_VALUE, PositionInSet_Property_GUID,
+    ROLE_SYSTEM_BORDER, ROLE_SYSTEM_DIALOG, ROLE_SYSTEM_GRAPHIC, ROLE_SYSTEM_GROUPING,
+    ROLE_SYSTEM_LIST, ROLE_SYSTEM_PROPERTYPAGE, ROLE_SYSTEM_ROW, SizeOfSet_Property_GUID,
+};
+use windows::Win32::UI::Accessibility::{
+    ControlType_Property_GUID, NotifyWinEvent, UIA_ListItemControlTypeId,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
     CHILDID_SELF, EVENT_OBJECT_VALUECHANGE, OBJID_CLIENT, OBJID_WINDOW,
@@ -175,9 +177,48 @@ impl Names {
         self.set_number(window, PROPID_ACC_ROLE, ROLE_SYSTEM_LIST as i32);
     }
 
+    ///
+    /// NVDA says nothing of a list item as the focus comes into it, so for MSAA it is a
+    /// row, whose name is the place. For UI Automation it stays an item of the list.
     pub fn set_item(&self, window: HWND, place: usize, count: usize) {
-        self.set_number(window, PROPID_ACC_ROLE, ROLE_SYSTEM_LISTITEM as i32);
+        self.set_number(window, PROPID_ACC_ROLE, ROLE_SYSTEM_ROW as i32);
+        let item = UIA_ListItemControlTypeId.0;
+        self.set_number(window, ControlType_Property_GUID, item);
+        self.set_client(window, PROPID_ACC_NAME, &place_of(place, count));
         self.set_place(window, place, count);
+    }
+
+    /// Says where a List is: the place of the first row in view and the number of all, as
+    /// its value, which a screen reader says as it changes while the List has the keyboard.
+    pub fn set_rows_in_view(&self, list: HWND, first: usize, count: usize) {
+        if count == 0 {
+            self.clear(list, &[PROPID_ACC_VALUE]);
+        } else {
+            let value = place_of(first + 1, count);
+            self.set_client(list, PROPID_ACC_VALUE, &value);
+        }
+        // SAFETY: takes a handle, valid or not, and numbers.
+        unsafe {
+            NotifyWinEvent(
+                EVENT_OBJECT_VALUECHANGE,
+                list,
+                OBJID_CLIENT.0,
+                CHILDID_SELF as i32,
+            );
+        }
+    }
+
+    /// Sets a text of what is in a window, and not of the window around that, which a
+    /// screen reader would say as well.
+    fn set_client(&self, window: HWND, property: GUID, text: &str) {
+        let Some(services) = &self.services else {
+            return;
+        };
+        let (object, text) = (OBJID_CLIENT.0 as u32, wide(text));
+        let text = PCWSTR(text.as_ptr());
+        // SAFETY: the text ends with a zero and lives until the call returns. Windows
+        // refuses a handle that is none.
+        let _ = unsafe { services.SetHwndPropStr(window, object, CHILDID_SELF, property, text) };
     }
 
     /// Says that a Label is a heading of this level, or that it is none.
@@ -207,7 +248,9 @@ impl Names {
     /// said.
     pub fn forget_in_group(&self, window: HWND) {
         let all = [
+            PROPID_ACC_NAME,
             PROPID_ACC_ROLE,
+            ControlType_Property_GUID,
             PositionInSet_Property_GUID,
             SizeOfSet_Property_GUID,
         ];
@@ -352,4 +395,9 @@ impl Names {
             }
         }
     }
+}
+
+/// A place, counted from 1, and the number of all, without words of any language.
+fn place_of(place: usize, count: usize) -> String {
+    format!("{place} / {count}")
 }
