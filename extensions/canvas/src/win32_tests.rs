@@ -1,6 +1,7 @@
 //! What the canvas of Windows shows and does, without Nativane around it.
 #![allow(clippy::unwrap_used)]
 
+use std::sync::{Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
 use windows::Win32::Foundation::COLORREF;
@@ -66,12 +67,18 @@ fn make(class: PCWSTR, text: PCWSTR, style: wm::WINDOW_STYLE, parent: Option<HWN
     .unwrap()
 }
 
+/// Only one window of the tests has the focus, and another one that comes up takes it away. So
+/// there is one at a time.
+static ALONE: Mutex<()> = Mutex::new(());
+
 /// A canvas in a window that is shown, and what it has told.
 struct Shown {
     canvas: crate::platform::Canvas,
     widget: HWND,
     window: HWND,
     heard: Rc<RefCell<Vec<String>>>,
+    /// Given back last, when the window is gone.
+    _alone: MutexGuard<'static, ()>,
 }
 
 impl Drop for Shown {
@@ -111,6 +118,7 @@ fn place(window: HWND, [x, y, width, height]: [i32; 4]) {
 impl Shown {
     fn new(width: i32, height: i32) -> Shown {
         const AROUND: PCWSTR = w!("NativaneCanvasAround");
+        let alone = ALONE.lock().unwrap_or_else(PoisonError::into_inner);
         let class = wm::WNDCLASSW {
             lpfnWndProc: Some(around),
             lpszClassName: AROUND,
@@ -142,6 +150,7 @@ impl Shown {
             widget,
             window,
             heard,
+            _alone: alone,
         }
     }
 
