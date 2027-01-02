@@ -382,15 +382,21 @@ impl Names {
             self.tell(&error);
         }
         let child = place as u32 + 1;
+        // All at once, and also before another text: for each annotation that is written over, or
+        // left beside one that is taken back, an atom of the session stays until the user logs
+        // out. One with a description leaves an atom all the same, as it has several.
+        let all = [
+            PROPID_ACC_NAME,
+            PROPID_ACC_DESCRIPTION,
+            FullDescription_Property_GUID,
+        ];
+        // SAFETY: Windows refuses a handle that is none, and to take back what was not set.
+        let _ = unsafe { services.ClearHmenuProps(menu, child, &all) };
         for (property, text) in [
             (PROPID_ACC_NAME, name),
             (PROPID_ACC_DESCRIPTION, description),
             (FullDescription_Property_GUID, description),
         ] {
-            // Also before another text, as Windows would keep what it has made for the first one
-            // until the user logs out.
-            // SAFETY: Windows refuses a handle that is none, and to take back what was not set.
-            let _ = unsafe { services.ClearHmenuProps(menu, child, &[property]) };
             if text.is_empty() {
                 continue;
             }

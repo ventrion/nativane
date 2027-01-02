@@ -694,7 +694,7 @@ fn entries_are_named_for_assistive_technology() {
 }
 
 /// Windows keeps the names of all menus of the process with the thread that named the first
-/// one, and forgets them with it.
+/// one, and forgets them with it, also if it has taken its own back before.
 #[test]
 fn entries_keep_their_names_when_another_thread_ends() {
     let serial = alone();
@@ -758,16 +758,13 @@ fn nothing_stays_of_the_names_of_entries() {
     unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED) }.unwrap();
     let scene = Scene::new();
     let save = scene.item(scene.file, &[titled("Save")]);
-    let set = |name: &str, description: &str| {
+    // Without a description, of which Windows keeps an atom whatever a program does.
+    for name in ["First", "Second"] {
         for node in [scene.file, save] {
             scene.ui.set(node, PropertyId::AccessibleLabel, name);
-            let property = PropertyId::AccessibleDescription;
-            scene.ui.set(node, property, description);
         }
         scene.ui.settle();
-    };
-    set("First", "One");
-    set("Second", "Another");
+    }
     // SAFETY: take handles, valid or not.
     let menus = unsafe {
         let bar = wm::GetMenu(scene.handle());
