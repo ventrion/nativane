@@ -342,10 +342,10 @@ fn tab_goes_on_in_the_tree_and_out_of_it_from_where_the_focus_was() {
         // A control of the program that had the focus since ends it. Then GTK decides.
         lose(first);
         after.grab_focus();
+        assert!(is_in(&window, &after));
+        // Before it is disabled, or GTK warns of its caret.
+        gtk4::prelude::GtkWindowExt::set_focus(&window, None::<&gtk4::Widget>);
         after.set_sensitive(false);
-        wait_until("nobody to have it", || {
-            gtk4::prelude::GtkWindowExt::focus(&window).is_none()
-        });
         user.press(TAB);
         wait_until("the first of all", || is_in(&window, &before));
         window.destroy();
