@@ -6,7 +6,7 @@
 #
 #   scripts/extension-packages.sh
 #
-# It needs uv and CMake.
+# It needs uv and CMake, and for the package for C#, which it else leaves out, the SDK of .NET 10.
 set -euo pipefail
 
 root=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd -P)
@@ -71,6 +71,18 @@ with tarfile.open(one("*.crate")) as crate:
     assert not [name for name in crate.getnames() if "/python/" in name], crate.getnames()
 with zipfile.ZipFile(one(f"go-proxy/github.com/acme/widgets/go/@v/v{version}.zip")) as module:
     has(module.namelist(), f"@v{version}/generated.go", f"@v{version}/acme_gauge.h")
+if (packages / "nuget").is_dir():
+    with zipfile.ZipFile(one("nuget/*.nupkg")) as package:
+        names = package.namelist()
+        has(names, "lib/net10.0/AcmeGauge.dll", "lib/net10.0/AcmeGauge.xml", "LICENSE-APACHE",
+            "LICENSE-MIT")  # fmt: skip
+        assert [name for name in names if name.startswith("runtimes/")], names
+        nuspec = package.read("AcmeGauge.nuspec").decode("utf-8-sig")
+        major, minor, _ = version.split(".")
+        assert f"<version>{version}" in nuspec, nuspec
+        assert f'id="Nativane" version="[{version}' in nuspec, nuspec
+        end = f"0.{int(minor) + 1}.0-0" if major == "0" else f"{int(major) + 1}.0.0-0"
+        assert f", {end})" in nuspec, nuspec
 PYTHON
 
 # What does not fit the version of Nativane is refused before anything is built.

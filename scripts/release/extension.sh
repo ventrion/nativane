@@ -3,17 +3,21 @@
 # of the extension, or name that:
 #
 #   scripts/release/extension.sh build [directory]    into <target of Cargo>/packages/<name>
+#   scripts/release/extension.sh nuget [directory]    makes the package for C# again, of the
+#                                                     libraries in `runtimes` there
 #   scripts/release/extension.sh test [directory]     uses those and those of Nativane, and
 #                                                     nothing else of either but the programs
 #
 # `build` makes the archive for C and C++ with a CMake package, which has the shared library
-# that Go links too, the wheel, the module of Go as a proxy of Go serves it, and the crate.
+# that Go links too, the wheel, the module of Go as a proxy of Go serves it, the crate, and the
+# package for C#, which has the library of this platform alone: put `runtimes` of all platforms
+# together and run `nuget`.
 # It publishes nothing. It needs what scripts/release/library.sh needs, and packs Nativane's
 # version of the checkout into what the packages want.
 #
 # `test` needs `scripts/release/library.sh build` of the same checkout, a display, and Go. It
 # builds in an empty directory the programs of the extension, `examples/*.{rs,cpp,py}` and
-# `go/examples/*`, starts each and operates it: with `examples/operate.sh`, a script of
+# `{go,csharp}/examples/*`, starts each and operates it: with `examples/operate.sh`, a script of
 # commands of `nativane`, and else by looking at it. The window is called `main`.
 #
 # NATIVANE_PACKAGES=quick is for the checks: a debug build without the controls, and no
@@ -23,16 +27,18 @@
 set -euo pipefail
 
 usage() {
-    echo "usage: scripts/release/extension.sh build|test [directory]" >&2
+    echo "usage: scripts/release/extension.sh build|nuget|test [directory]" >&2
     exit 2
 }
 [[ $# == 1 || $# == 2 ]] || usage
-[[ $1 == build || $1 == test ]] || usage
+[[ $1 == build || $1 == nuget || $1 == test ]] || usage
 action=$1
 directory=$(cd "${2:-.}" && pwd -P)
 
 # shellcheck source=scripts/release/common.sh
 source "$(dirname "${BASH_SOURCE[0]}")/common.sh"
+# shellcheck source=scripts/release/nuget.sh
+source "$(dirname "${BASH_SOURCE[0]}")/nuget.sh"
 [[ ! $is_windows ]] || directory=$(cygpath -m "$directory")
 
 python() {
@@ -81,22 +87,24 @@ build_library() {
     [[ $quick ]] || without_build_paths "$work/lib/$library" "$directory"
 }
 
-# The licences that go with the library: that of the extension, and of what is in it.
+# licences <directory> <target>...: those that go with the library: that of the extension, and of
+# what is in it.
 licences() {
-    local file
-    mkdir -p "$work/licences"
+    local file into=$1
+    shift
+    mkdir -p "$into"
     for file in "$directory"/LICENSE*; do
-        [[ ! -f $file ]] || cp "$file" "$work/licences"
+        [[ ! -f $file ]] || cp "$file" "$into"
     done
     # An extension of Nativane has its licence.
-    if [[ ! -f $work/licences/LICENSE && $directory == "$root"/extensions/* ]]; then
-        cp "$root/LICENSE" "$work/licences"
+    if [[ ! -f $into/LICENSE && $directory == "$root"/extensions/* ]]; then
+        cp "$root/LICENSE" "$into"
     fi
-    [[ -n $(ls "$work/licences") ]] ||
+    [[ -n $(ls "$into") ]] ||
         echo "warning: there is no file LICENSE in $directory, so the packages have none" >&2
     [[ $quick ]] || python "$root/scripts/release/licences.py" --of "$name" \
         --manifest-path "$directory/Cargo.toml" --package "$name" --features "c-abi widget" \
-        "$work/licences/THIRD-PARTY.txt" "${targets[@]}"
+        "$into/THIRD-PARTY.txt" "$@"
 }
 
 build_crate() {
@@ -147,17 +155,56 @@ build_python() {
     )
 }
 
+# The package for C#, of the libraries in `runtimes` of the packages.
+build_csharp() {
+    local files=$work/nuget/files feed=$work/nuget/nativane nativane versions targets_there root_there=()
+    need_dotnet
+    rm -rf "${work:?}/nuget"
+    targets_there=$(targets_in "$packages")
+    # shellcheck disable=SC2086 # Each is a word.
+    licences "$files" $targets_there
+    cp -R "$packages/runtimes" "$files"
+    # It is compiled with the package Nativane of the checkout, which needs no library for that,
+    # and says which versions of it will do.
+    fresh_nuget_cache
+    dotnet pack "$root/bindings/csharp/src/Nativane/Nativane.csproj" -o "$feed" \
+        --artifacts-path "$work/nuget/built-nativane"
+    nativane=$(csharp_version)
+    versions=$(nuget_py range "$nativane")
+    # Where the sources are. Those of Nativane are found by Git.
+    [[ $directory == "$root"/extensions/* ]] ||
+        root_there=("-p:NativanePackageRoot=$directory/")
+    # A package that needs one with a suffix has to have one itself. In an argument `,` begins
+    # the next property.
+    pack_nuget "$directory/$csharp" "$files" "$packages/nuget" "$work/nuget/built" \
+        "-p:Version=$version${nativane#"$nativane_version"}" \
+        "-p:NativaneVersions=${versions/,/%2C}" "-p:RestoreAdditionalProjectSources=$feed" \
+        ${root_there[@]+"${root_there[@]}"}
+}
+
 build() {
+    # Before all that takes its time.
+    if [[ $csharp && ! $quick ]] && ! has_dotnet; then
+        echo "the package for C# needs the SDK of .NET 10. Without \`csharp\` in extension.toml there is none" >&2
+        exit 1
+    fi
     rm -rf "$packages" "$work"
     mkdir -p "$packages" "$work/lib"
     build_library
-    licences
+    licences "$work/licences" "${targets[@]}"
     build_crate
     build_archive
     [[ ! $python ]] || build_python
     [[ ! $module ]] ||
         python "$root/scripts/release/extension.py" module "$directory/go" "$version" \
             "$packages/go-proxy"
+    if [[ $csharp && $quick ]] && ! has_dotnet; then
+        echo "the package for C# is left out, as there is no SDK of .NET 10"
+    elif [[ $csharp ]]; then
+        mkdir -p "$packages/runtimes/$runtime/native"
+        cp "$work/lib/$library" "$packages/runtimes/$runtime/native"
+        build_csharp
+    fi
     echo "the packages of $name $version are in $packages:"
     (cd "$packages" && find . -type f -exec ls -l {} + | awk '{ print $5, $NF }')
 }
@@ -323,6 +370,31 @@ test_python() {
     done
 }
 
+test_csharp() {
+    local program one way first='' id place=$test_directory/csharp nativane
+    need_dotnet
+    mkdir "$place"
+    id=$(basename "$csharp" .csproj)
+    nativane=$(csharp_version)
+    nuget_place "$place" "$target/dist/nuget" "$packages/nuget"
+    for program in "$directory"/csharp/examples/*/; do
+        one=$(basename "$program")
+        # It names the extension alone, which brings Nativane along.
+        nuget_program "$place" "$one" "$program/Program.cs" "$id" \
+            "$version${nativane#"$nativane_version"}"
+        dotnet build "$place/$one" -o "$place/out/$one/build"
+        operate "csharp-$one" "$place/out/$one/build/$one$suffix"
+        [[ ! $first ]] || continue
+        first=$one
+        publish_ways "$place" "$one"
+        for way in "${nuget_ways[@]}"; do
+            operate "csharp-$one-$way" "$place/out/$one/$way/$one$suffix"
+        done
+        publish_elsewhere "$place" "$one" \
+            "$packages/nuget/$id.$version${nativane#"$nativane_version"}.nupkg" "$prefixed"
+    done
+}
+
 test_packages() {
     local ours=nativane-$nativane_version-$platform place
     [[ -d $packages ]] || {
@@ -347,11 +419,22 @@ test_packages() {
         test_cpp "$place/$archive" "$place/$ours"
     [[ ! $module ]] || test_go "$place/$archive" "$place/$ours"
     [[ ! $python ]] || test_python
+    ! compgen -G "$directory/csharp/examples/*/Program.cs" > /dev/null || test_csharp
     cd "$root"
     rm -rf "$test_directory"
 }
 
 case $action in
     build) build ;;
+    nuget)
+        [[ $csharp ]] || {
+            echo "$name has no project for C#"
+            exit 0
+        }
+        mkdir -p "$work"
+        # One of Nativane is for all platforms, and others may leave some out.
+        [[ $directory != "$root"/extensions/* ]] || need_all_runtimes "$packages"
+        build_csharp
+        ;;
     test) test_packages ;;
 esac

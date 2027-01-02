@@ -93,6 +93,20 @@ def describe(directory: Path, nativane: str) -> None:
         if len(wanted) != 1 or not fits(wanted[0], nativane):
             fail(f"go/go.mod has to require {GO_NATIVANE} v{nativane}")
 
+    csharp = ""
+    if extension.get("csharp"):
+        projects = sorted((directory / "csharp").glob("*.csproj"))
+        if len(projects) != 1:
+            fail("csharp/ has to have one project, such as AcmeGauge.csproj for the package AcmeGauge")
+        # Without it the package would not say which Nativane it needs.
+        if 'Version="$(NativaneVersions)"' not in projects[0].read_text(encoding="utf-8"):
+            fail(
+                f"csharp/{projects[0].name} has to have"
+                ' <PackageReference Include="Nativane" Version="$(NativaneVersions)" />'
+                " for its package, as that of extensions/sample has it"
+            )
+        csharp = f"csharp/{projects[0].name}"
+
     if not (directory / "include" / f"{prefix}.hpp").is_file():
         fail(f"include/{prefix}.hpp is not there: run nativane-bindgen")
 
@@ -102,6 +116,7 @@ def describe(directory: Path, nativane: str) -> None:
         "version": version,
         "module": module,
         "python": python,
+        "csharp": csharp,
         "cargo_target": Path(metadata["target_directory"]).as_posix(),
     }
     for key, value in values.items():

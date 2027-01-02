@@ -84,6 +84,8 @@ perl -pi -e '
     s{(nativane~=|^version = ")[0-9.]+}{$1$ENV{VERSION}};
     s/^description = "A number with two buttons"$/description = "$ENV{KIND}, an extension of Nativane"/;
     s/^license = "Apache-2.0"\n//;
+    s{(<Description>).*(</Description>)}{$1$ENV{KIND}, an extension of Nativane$2};
+    s{^ *<PackageLicenseExpression>.*\n}{};
 ' "${files[@]}"
 ((${#csharp[@]})) || perl -ni -e 'print unless /^csharp = /' extension.toml
 echo "$NAME with the kind $KIND is here: go on with step 2 of docs/extensions.md"

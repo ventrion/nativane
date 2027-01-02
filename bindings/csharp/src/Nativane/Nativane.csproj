@@ -1,5 +1,19 @@
 <Project Sdk="Microsoft.NET.Sdk">
-  <!-- The binding for C#. Experimental: it is not whole, and not published. -->
+  <!-- The binding for C#, and its package for NuGet. Experimental: it is not published yet.
+       scripts/release/library.sh makes the package, which has the library for all platforms. -->
+  <PropertyGroup>
+    <!-- The version of the workspace: `cargo xtask version` writes it. -->
+    <VersionPrefix>0.2.0</VersionPrefix>
+    <!-- As long as the binding is experimental. The packages of extensions have it from here. -->
+    <VersionSuffix>alpha</VersionSuffix>
+    <Description>Native user interfaces, written as code: one API that drives the controls of GTK 4, Win32 and AppKit</Description>
+    <PackageTags>gui;ui;native;desktop;gtk;win32;appkit;cross-platform</PackageTags>
+    <PackageLicenseExpression>Apache-2.0</PackageLicenseExpression>
+    <PackageProjectUrl>https://nativane.dev/</PackageProjectUrl>
+    <RepositoryUrl>https://github.com/ventrion/nativane</RepositoryUrl>
+    <RepositoryType>git</RepositoryType>
+    <PackageReadmeFile>README.md</PackageReadmeFile>
+  </PropertyGroup>
   <PropertyGroup>
     <TargetFramework>net10.0</TargetFramework>
     <Nullable>enable</Nullable>
@@ -9,4 +23,7 @@
     <!-- With it, a public member without documentation is the warning CS1591. -->
     <GenerateDocumentationFile>true</GenerateDocumentationFile>
   </PropertyGroup>
+  <ItemGroup>
+    <None Include="../../README.md" Pack="true" PackagePath="/" Visible="false" />
+  </ItemGroup>
 </Project>

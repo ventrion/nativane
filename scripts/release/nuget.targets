@@ -1,0 +1,30 @@
+<Project>
+  <!-- What pack_nuget in nuget.sh adds to a project for C# to make its package for NuGet: the
+       libraries, the licences and the symbols. It gives
+
+         NativanePackageFiles  a directory with `runtimes/<platform>/native/<library>`, and with
+                               the files LICENSE* and THIRD-PARTY.txt
+         NativanePackageRoot   the directory of the sources of an extension, ends with a slash -->
+  <PropertyGroup>
+    <IncludeSymbols>true</IncludeSymbols>
+    <SymbolPackageFormat>snupkg</SymbolPackageFormat>
+  </PropertyGroup>
+  <!-- Of Nativane itself the symbols lead to the sources on GitHub. Who writes an extension need not
+       have it in Git. -->
+  <PropertyGroup Condition="'$(NativanePackageRoot)' != ''">
+    <EnableSourceControlManagerQueries>false</EnableSourceControlManagerQueries>
+  </PropertyGroup>
+  <ItemGroup Condition="'$(NativanePackageRoot)' != ''">
+    <SourceRoot Include="$(NativanePackageRoot)" />
+  </ItemGroup>
+  <!-- A README.md beside the project is what nuget.org shows. -->
+  <PropertyGroup Condition="'$(PackageReadmeFile)' == '' And Exists('$(MSBuildProjectDirectory)/README.md')">
+    <PackageReadmeFile>README.md</PackageReadmeFile>
+    <NativaneReadme>$(MSBuildProjectDirectory)/README.md</NativaneReadme>
+  </PropertyGroup>
+  <ItemGroup>
+    <None Include="$(NativaneReadme)" Condition="'$(NativaneReadme)' != ''" Pack="true" PackagePath="/" />
+    <None Include="$(NativanePackageFiles)/runtimes/**" Pack="true" PackagePath="runtimes" />
+    <None Include="$(NativanePackageFiles)/*" Pack="true" PackagePath="/" />
+  </ItemGroup>
+</Project>

@@ -14,12 +14,17 @@ const TEMPLATE: &str = "docs/reference/apps/extension/Cargo.toml";
 const EXTENSIONS: &str = "extensions";
 
 /// A file, and what is before the version there, from the beginning of a line. The
-/// version goes up to the next `"` or space.
-const PLACES: [(&str, &str); 6] = [
+/// version goes up to the next `"`, space or `<`.
+const PLACES: [(&str, &str); 7] = [
     // First, as this is the version that the others have to have.
     (WORKSPACE, "version = \""),
     ("bindings/python/pyproject.toml", "version = \""),
     ("bindings/cpp/CMakeLists.txt", "project(nativane VERSION "),
+    // That of the package for C#, whose suffix stays: `alpha` while it is experimental.
+    (
+        "bindings/csharp/src/Nativane/Nativane.csproj",
+        "    <VersionPrefix>",
+    ),
     // For the MCP Registry: that of the server, and that of its package.
     (SERVER, "  \"version\": \""),
     (SERVER, "      \"version\": \""),
@@ -144,7 +149,7 @@ fn text(root: &Path, path: &str) -> Result<String, String> {
 fn one<'a>(text: &'a str, path: &str, before: &str) -> Result<&'a str, String> {
     let mut found = text.lines().filter_map(|line| line.strip_prefix(before));
     match (found.next(), found.next()) {
-        (Some(rest), None) => Ok(rest.split(['"', ' ']).next().unwrap_or(rest)),
+        (Some(rest), None) => Ok(rest.split(['"', ' ', '<']).next().unwrap_or(rest)),
         _ => Err(format!(
             "{path}: not exactly one line begins with `{before}`"
         )),
@@ -234,6 +239,26 @@ mod tests {
             write(root.path(), &version).unwrap();
             assert_eq!(read(root.path()).unwrap(), version);
         }
+    }
+
+    #[test]
+    fn the_package_for_csharp_follows_and_keeps_its_suffix() {
+        let root = copy();
+        let project = root
+            .path()
+            .join("bindings/csharp/src/Nativane/Nativane.csproj");
+        let suffix = |text: &str| -> Vec<String> {
+            let lines = text.lines().filter(|line| line.contains("VersionSuffix"));
+            lines.map(str::to_owned).collect()
+        };
+        let before = suffix(&fs::read_to_string(&project).unwrap());
+        write(root.path(), "12.0.345").unwrap();
+        let text = fs::read_to_string(&project).unwrap();
+        assert!(
+            text.contains("<VersionPrefix>12.0.345</VersionPrefix>\n"),
+            "{text}"
+        );
+        assert_eq!(suffix(&text), before);
     }
 
     #[test]
