@@ -33,6 +33,7 @@ mod list_times;
 mod looks;
 mod menu;
 mod message;
+mod names;
 mod native_host;
 mod radio_group;
 mod resize;

@@ -216,7 +216,7 @@ impl Shared {
         let named = |shown: &&Shown| !shown.label.is_empty() || !shown.description.is_empty();
         if let Some(header) = shown.iter().find(named).and_then(|_| sys::header(list)) {
             for place in 0..shown.len() {
-                self.names.set_heading(header, place, "", "");
+                self.names.forget_heading(header, place);
             }
         }
     }

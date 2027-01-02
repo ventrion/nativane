@@ -19,9 +19,9 @@ use nativane_win32::windows::Win32::UI::Accessibility::{
     IUIAutomationFocusChangedEventHandler, IUIAutomationFocusChangedEventHandler_Impl,
     IUIAutomationPropertyChangedEventHandler, IUIAutomationPropertyChangedEventHandler_Impl,
     IUIAutomationRangeValuePattern, OrientationType_Horizontal, TreeScope_Element,
-    UIA_E_INVALIDOPERATION, UIA_PROPERTY_ID, UIA_ProgressBarControlTypeId,
-    UIA_RangeValueMaximumPropertyId, UIA_RangeValuePatternId, UIA_RangeValueValuePropertyId,
-    UIA_SliderControlTypeId,
+    UIA_E_INVALIDOPERATION, UIA_FullDescriptionPropertyId, UIA_NamePropertyId, UIA_PROPERTY_ID,
+    UIA_ProgressBarControlTypeId, UIA_RangeValueMaximumPropertyId, UIA_RangeValuePatternId,
+    UIA_RangeValueValuePropertyId, UIA_SliderControlTypeId,
 };
 use nativane_win32::windows::Win32::UI::Input::KeyboardAndMouse::{
     GetCapture, VK_DOWN, VK_END, VK_HOME, VK_LEFT, VK_NEXT, VK_PRIOR, VK_RIGHT, VK_UP,
@@ -580,7 +580,8 @@ impl IUIAutomationPropertyChangedEventHandler_Impl for Changes_Impl {
         property: UIA_PROPERTY_ID,
         value: &VARIANT,
     ) -> Result<()> {
-        let value = f64::try_from(value).unwrap_or(f64::NAN);
+        // Of a text only that it has changed counts.
+        let value = f64::try_from(value).unwrap_or(-1.0);
         self.0.lock().unwrap().push((property, value));
         Ok(())
     }
@@ -620,6 +621,8 @@ fn ui_automation_is_told_of_each_value_and_of_the_focus() {
         let properties = [
             UIA_RangeValueValuePropertyId,
             UIA_RangeValueMaximumPropertyId,
+            UIA_NamePropertyId,
+            UIA_FullDescriptionPropertyId,
         ];
         // SAFETY: calls of interfaces that are there.
         unsafe {
@@ -669,6 +672,12 @@ fn ui_automation_is_told_of_each_value_and_of_the_focus() {
     ui.set(slider, PropertyId::Maximum, 20.0);
     ui.settle();
     told(&[(UIA_RangeValueMaximumPropertyId, 20.0), value(20.0)]);
+    // Windows says nothing of a text that the application annotates.
+    ui.set(slider, PropertyId::AccessibleDescription, "Too loud");
+    let texts = |property| changes.lock().unwrap().contains(&(property, -1.0));
+    ui.wait_for("the description", || texts(UIA_FullDescriptionPropertyId));
+    ui.set(slider, PropertyId::AccessibleLabel, "Volume");
+    ui.wait_for("the name", || texts(UIA_NamePropertyId));
     let seen = focuses.lock().unwrap().clone();
     let count = seen.iter().filter(|window| **window == control).count();
     assert_eq!(count, 1, "{seen:?}");
