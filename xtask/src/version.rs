@@ -27,13 +27,15 @@ const PLACES: [(&str, &str); 6] = [
 ];
 
 /// What a file of an extension has, if the extension has it.
-const OF_EXTENSIONS: [(&str, &str); 3] = [
+const OF_EXTENSIONS: [(&str, &str); 5] = [
     ("python/pyproject.toml", "version = \""),
     ("python/pyproject.toml", "dependencies = [\"nativane~="),
     (
         "go/go.mod",
         "require github.com/ventrion/nativane/bindings/go v",
     ),
+    ("typescript/package.json", "  \"version\": \""),
+    ("typescript/package.json", "    \"nativane\": \"~"),
 ];
 
 /// All places: those of Nativane, and those of the extensions that are there.
@@ -211,6 +213,8 @@ mod tests {
         for (file, has) in [
             ("python/pyproject.toml", "nativane~=12.0.345\""),
             ("go/go.mod", "bindings/go v12.0.345\n"),
+            ("typescript/package.json", "\"version\": \"12.0.345\""),
+            ("typescript/package.json", "\"nativane\": \"~12.0.345\""),
         ] {
             let text = fs::read_to_string(root.path().join("extensions/sample").join(file));
             let text = text.unwrap();

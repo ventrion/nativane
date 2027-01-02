@@ -5,6 +5,7 @@ name = "nativane-canvas"
 doc = "A drawing by the application, with parts that the user can choose, for charts, ratings and diagrams."
 version = { major = 0, minor = 1 }
 go = "github.com/ventrion/nativane/extensions/canvas/go"
+npm = "@nativane/canvas"
 
 [[property]]
 name = "chosen"

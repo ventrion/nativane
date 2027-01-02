@@ -26,6 +26,7 @@ name = "nativane-sample"
 doc = "A number with two buttons."
 version = { major = 0, minor = 1 }
 go = "github.com/ventrion/nativane/extensions/sample/go"
+npm = "@nativane/sample"
 
 [[property]]
 name = "amount"

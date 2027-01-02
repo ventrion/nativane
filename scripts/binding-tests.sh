@@ -16,8 +16,8 @@
 # with a GCC for Windows, such as MinGW-w64. On macOS all are built with the command
 # line tools of Xcode.
 #
-# `browser` is no language: it is the program of extensions/browser in C++, Python and Go,
-# with the engine, which the part `browser` of scripts/check.sh runs.
+# `browser` is no language: it is the program of extensions/browser in C++, Python, Go and
+# TypeScript, with the engine, which the part `browser` of scripts/check.sh runs.
 #
 # The binding for Blood is experimental, so no part of scripts/check.sh and no job runs it.
 # It needs `blood` in the version of bindings/blood/workspace.blood, and Clang.
@@ -462,6 +462,11 @@ test_browser() {
     export CGO_LDFLAGS="'-L$out' '-Wl,-rpath,$out'"
     go -C extensions/browser/go build -o "$out/programs/browser" ./examples/browser
     browser_program "$out/programs/browser"
+
+    scripts/typescript-addon.sh "$out"
+    typescript_packages
+    NATIVANE_ADDON=$out/nativane.node NATIVANE_BROWSER_LIBRARY=$browser \
+        browser_program node "$typescript_hooks" "$files/typescript/examples/browser.ts"
 }
 
 # On the host with versions of Python that uv installs, and in the container with
@@ -823,6 +828,20 @@ typescript_guides() {
     ' "$1" "$root/docs/guides" "$out/guides" "${guides[@]}"
 }
 
+# The packages that the binding for TypeScript is tested with.
+typescript_packages() (
+    cd "$root/bindings/typescript"
+    # On somebody's Mac nothing is fetched without them: what is there has to do.
+    if [[ ! $is_macos || -n ${CI:-} || ! -d node_modules ]]; then
+        # No package needs its script, koffi neither: what it would build comes with it.
+        npm ci --no-audit --no-fund --ignore-scripts
+    fi
+)
+
+# With this argument Node finds `nativane` and koffi for the package of an extension, where
+# nothing is installed.
+typescript_hooks=--import=file://${is_windows:+/}$root/bindings/typescript/tests/packages.ts
+
 # The addon has the functions by which a test acts as the user, so it only loads with a
 # library that has `test-support`.
 test_typescript() {
@@ -851,12 +870,8 @@ test_typescript() {
     scripts/typescript-addon.sh "$out" "${flags[@]}"
     build_extension_test
     export NATIVANE_EXTENSION_TEST_LIBRARY=$extension_test
+    typescript_packages
     cd "$files"
-    # On somebody's Mac nothing is fetched without them: what is there has to do.
-    if [[ ! $is_macos || -n ${CI:-} || ! -d node_modules ]]; then
-        # No package needs its script, koffi neither: what it would build comes with it.
-        npm ci --no-audit --no-fund --ignore-scripts
-    fi
     run 60 npm run check
     # What needs no screen is tested without one.
     tests=(tests/run.test.ts tests/ends.test.ts tests/platform.test.ts tests/platform-blind.test.ts
@@ -886,6 +901,9 @@ test_typescript() {
     for i in "${!guides[@]}"; do
         NATIVANE_NODE=$node examples "$out/guides/${guides[i]}" "${guide_tests[i]}"
     done
+    build_sample
+    NATIVANE_SAMPLE_LIBRARY=$sample sample_program "$node" "$typescript_hooks" \
+        "$root/extensions/sample/typescript/examples/number.ts"
     suite "$node" "$files/conformance/main.ts"
     # The packages, as npm installs them. What they have for a screen is tried for a release.
     [[ $backend == headless ]] || return 0
