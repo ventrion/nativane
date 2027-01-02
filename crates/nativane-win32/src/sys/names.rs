@@ -177,6 +177,7 @@ impl Names {
         self.set_number(window, PROPID_ACC_ROLE, ROLE_SYSTEM_LIST as i32);
     }
 
+    /// Says that a window is that around a row of a List, its place and the number of all.
     ///
     /// NVDA says nothing of a list item as the focus comes into it, so for MSAA it is a
     /// row, whose name is the place. For UI Automation it stays an item of the list.
