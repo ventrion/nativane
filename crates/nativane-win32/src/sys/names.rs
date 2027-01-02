@@ -67,9 +67,9 @@ fn services() -> Result<IAccPropServices> {
 
 /// To be called before the entry of a menu gets a name. Windows keeps these names with a
 /// hidden window, which belongs to the thread that has named the first entry in the process.
-/// When that thread ends, the names of all menus are gone, and new ones are taken without an
-/// error and lost. So a thread that stays for as long as the process names the first one. The
-/// annotations of windows are kept with each window, and need none of this.
+/// When that thread ends, the names of all menus are gone, and new ones can be taken without an
+/// error and lost (ADR 0017). So a thread that stays for as long as the process names the first
+/// one. The annotations of windows are kept with each window, and need none of this.
 fn keep_names_of_menus() -> Result<()> {
     static IS_KEPT: Mutex<bool> = Mutex::new(false);
     let mut is_kept = IS_KEPT.lock().unwrap_or_else(PoisonError::into_inner);
