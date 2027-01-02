@@ -1,8 +1,8 @@
 //! The mirror of the tree as DOM elements.
 
-use std::cell::{Cell, RefCell};
+use std::cell::{Cell, OnceCell, RefCell};
 use std::collections::HashMap;
-use std::rc::Rc;
+use std::rc::{Rc, Weak};
 
 use nativane_core::{
     Action, ActionError, Align, Around, Backend, BackendError, BackendInfo, Capability,
@@ -83,6 +83,10 @@ pub(crate) struct Page {
     unsettled_lists: RefCell<Vec<Rc<List>>>,
     /// The Window and its element.
     pub(crate) window: Rc<RefCell<Option<(NodeId, HtmlElement)>>>,
+    /// Itself, for what comes after a call.
+    pub(crate) own: OnceCell<Weak<Page>>,
+    /// The node that had the focus when that was asked last, to find it again at once.
+    pub(crate) last_focused: Cell<Option<NodeId>>,
     /// For the keys while nothing has the focus.
     page_keys: RefCell<Option<Listener>>,
     /// To tell the second click of a double click that began elsewhere.
@@ -434,6 +438,8 @@ impl Page {
             unsettled: RefCell::default(),
             unsettled_lists: RefCell::default(),
             window: Rc::default(),
+            own: OnceCell::new(),
+            last_focused: Cell::default(),
             page_keys: RefCell::default(),
             page_clicks: RefCell::default(),
             host_observer: RefCell::default(),
@@ -443,6 +449,8 @@ impl Page {
         *page.page_keys.borrow_mut() = page.listen_to_the_page();
         *page.page_clicks.borrow_mut() = page.input.watch_clicks(&page.document);
         let page = Rc::new(page);
+        // Cannot fail, the page is new.
+        let _ = page.own.set(Rc::downgrade(&page));
         *page.host_observer.borrow_mut() = Page::observe_host(&page);
         Ok(page)
     }
@@ -1436,7 +1444,7 @@ impl Page {
     /// Whether the control of a node has the focus: of a ScrollView also what scrolls in
     /// it, which a browser lets the keyboard reach, and of a RadioGroup one of its
     /// options. A Dialog has it itself while nothing in it can.
-    fn holds_focus(&self, node: &Node) -> bool {
+    pub(crate) fn holds_focus(&self, node: &Node) -> bool {
         let scroller = node.scroller();
         // The tab of a page is one of the Tabs.
         !matches!(node.kind, WidgetKind::Tab)
@@ -2213,6 +2221,10 @@ impl Backend for WebBackend {
 
     fn observe(&self, node: NodeId) -> Option<Observed> {
         self.page.observed(node)
+    }
+
+    fn focused(&self, root: NodeId) -> Option<NodeId> {
+        self.page.focused_in(root)
     }
 
     fn has_focus(&self, node: NodeId) -> bool {
