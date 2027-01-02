@@ -235,7 +235,7 @@ fn every_kind_of_neighbour_is_entered_at_the_right_end() {
         false => nativane_win32::attach(&ui.app, host, around).unwrap(),
     });
     ways.disable(four);
-    handled(ui.app.destroy(five));
+    ui.set(five, PropertyId::Visible, false);
     for lost in [four, fields[0], table, last] {
         ways.disable(lost);
     }
@@ -289,6 +289,7 @@ fn in_a_list_it_goes_on_in_the_rows_in_view() {
         let lost = scene.row(0).other;
         handled(ui.app.focus(lost));
         ui.settle();
+        assert!(ui.is_focused(lost));
         ui.set(lost, PropertyId::Enabled, false);
         ui.settle();
         scroll_to(500);
@@ -301,6 +302,8 @@ fn in_a_list_it_goes_on_in_the_rows_in_view() {
         };
         assert!(ui.is_focused(target), "back: {is_back}");
         scroll_to(0);
+        ui.set(scene.row(0).other, PropertyId::Enabled, true);
+        ui.settle();
     }
     // The List goes with all of it.
     handled(ui.app.focus(scene.row(1).check));

@@ -267,6 +267,7 @@ fn in_a_list_it_goes_on_in_the_rows_in_view() {
             let lost = records.row(0).other;
             ui.app.focus(lost).unwrap();
             ui.settle();
+            assert!(keys.has_focus(lost));
             ui.set(lost, PropertyId::Enabled, false);
             ui.settle();
             scroll_to(500);
@@ -282,6 +283,8 @@ fn in_a_list_it_goes_on_in_the_rows_in_view() {
             };
             wait_until("the next in view", || keys.has_focus(target));
             scroll_to(0);
+            ui.set(records.row(0).other, PropertyId::Enabled, true);
+            ui.settle();
         }
         // The List goes with all of it.
         ui.app.focus(records.row(1).check).unwrap();

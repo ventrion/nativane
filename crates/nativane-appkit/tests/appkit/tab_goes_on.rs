@@ -276,6 +276,7 @@ fn in_a_list_it_goes_on_in_the_rows_in_view() {
         let lost = records.row(0).other;
         handled(ui.app.focus(lost));
         ui.settle();
+        assert!(ui.is_focused(lost));
         ui.set(lost, PropertyId::Enabled, false);
         ui.settle();
         scroll_to(500);
@@ -284,6 +285,8 @@ fn in_a_list_it_goes_on_in_the_rows_in_view() {
         let target = if is_back { list } else { first_in(row) };
         assert!(ui.is_focused(target), "back: {is_back}");
         scroll_to(0);
+        ui.set(records.row(0).other, PropertyId::Enabled, true);
+        ui.settle();
     }
     // The List goes with all of it.
     handled(ui.app.focus(records.row(1).check));
