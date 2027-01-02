@@ -5,6 +5,10 @@
 #                                                is in its package and nothing else; where
 #                                                there is no GTK, an application with them
 #                                                and the command
+#   scripts/release/crates.sh msrv [target]      type-checks them, with all their features,
+#                                                with the Rust that `rust-version` of the
+#                                                workspace promises, for this system or for
+#                                                the target, which installs that Rust
 #   scripts/release/crates.sh publish            publishes those that are not there yet
 #
 # `publish` can be started again after a failure: it leaves out what is there. It is for
@@ -21,7 +25,7 @@ crates=(nativane-core nativane-headless nativane-inspect nativane-gtk nativane-w
     nativane-win32 nativane-appkit nativane nativane-cli nativane-canvas nativane-browser)
 
 usage() {
-    echo "usage: scripts/release/crates.sh check [crate...] | publish" >&2
+    echo "usage: scripts/release/crates.sh check [crate...] | msrv [target] | publish" >&2
     exit 2
 }
 
@@ -50,6 +54,32 @@ check() {
         cargo package --locked --allow-dirty --no-verify "${packages[@]}"
         use_packages "$@"
     fi
+}
+
+# msrv [target]: whether the crates build with the Rust that we promise. The GTK libraries
+# are only there for the Linux that this runs on, so nativane-gtk is left out elsewhere.
+msrv() {
+    local version target=${1:-} crate arguments=()
+    version=$(sed -n 's/^rust-version = "\(.*\)"\r*$/\1/p' Cargo.toml)
+    [[ -n $version ]] || {
+        echo "Cargo.toml has no rust-version" >&2
+        return 1
+    }
+    rustup toolchain install "$version" --profile minimal
+    if [[ -n $target ]]; then
+        rustup target add --toolchain "$version" "$target"
+        arguments=(--target "$target")
+    fi
+    for crate in "${crates[@]}"; do
+        [[ $crate == nativane-gtk && ($(uname) != Linux || -n $target) ]] && continue
+        # The command is no program for a browser.
+        [[ $crate == nativane-cli && $target == wasm32-* ]] && continue
+        arguments+=(-p "$crate")
+    done
+    cargo "+$version" check --locked --all-features "${arguments[@]}"
+    # The backend for the browser is empty on the systems above.
+    [[ $(uname) != Linux || -n $target ]] ||
+        msrv wasm32-unknown-unknown
 }
 
 # Builds an application and the command with the packages, outside of the checkout. The
@@ -157,6 +187,11 @@ case ${1:-} in
         shift
         check_list
         if (($#)); then check "$@"; else check "${crates[@]}"; fi
+        ;;
+    msrv)
+        (($# <= 2)) || usage
+        check_list
+        msrv "${2:-}"
         ;;
     publish)
         (($# == 1)) || usage

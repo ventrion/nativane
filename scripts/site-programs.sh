@@ -49,3 +49,12 @@ for program in "${programs[@]}"; do
 done
 
 node "$root/site/checks/crates.mjs" "$out/crates.json"
+
+# What the programs give away of others, for /licences.txt: also the standard library of
+# Rust, which `rust-src` has the licences of. `uv run` puts its Python in front of PATH.
+NATIVANE_SYSROOT=$(rustc --print sysroot) uv run --no-project --python '>=3.11' python \
+    "$root/scripts/release/licences.py" --package nativane --features "web inspect" \
+    --intro "The programs that run in the pages of nativane.dev are built of Nativane, which has
+the Apache License 2.0, and of these works of others, each under the licence that follows its
+name." \
+    "$out/licences.txt" wasm32-unknown-unknown
