@@ -811,6 +811,7 @@ pub(super) unsafe extern "system" fn table_procedure(
     id: usize,
     _: usize,
 ) -> LRESULT {
+    super::class::note_look(list, message);
     // SAFETY: the calls get what this function was called with, and what a message
     // points to is there until this returns.
     unsafe {
