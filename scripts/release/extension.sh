@@ -7,13 +7,17 @@
 #                                                     nothing else of either but the programs
 #
 # `build` makes the archive for C and C++ with a CMake package, which has the shared library
-# that Go links too, the wheel, the module of Go as a proxy of Go serves it, and the crate.
+# that Go links too, the wheel, the module of Go as a proxy of Go serves it, the crate, and the
+# package for npm with the library for this platform.
 # It publishes nothing. It needs what scripts/release/library.sh needs, and packs Nativane's
 # version of the checkout into what the packages want.
 #
-# `test` needs `scripts/release/library.sh build` of the same checkout, a display, and Go. It
-# builds in an empty directory the programs of the extension, `examples/*.{rs,cpp,py}` and
-# `go/examples/*`, starts each and operates it: with `examples/operate.sh`, a script of
+# On npm an extension is one package with the libraries of all platforms, which
+# `node scripts/release/npm.mts join <directory> <file>...` makes of those of each.
+#
+# `test` needs `scripts/release/library.sh build` of the same checkout, a display, Go and Node.
+# It builds in an empty directory the programs of the extension, `examples/*.{rs,cpp,py}`,
+# `go/examples/*` and `typescript/examples/*`, starts each and operates it: with `examples/operate.sh`, a script of
 # commands of `nativane`, and else by looking at it. The window is called `main`.
 #
 # NATIVANE_PACKAGES=quick is for the checks: a debug build without the controls, and no
@@ -156,6 +160,11 @@ build_python() {
     )
 }
 
+build_npm() {
+    [[ $quick && -d $root/bindings/typescript/node_modules ]] || install_typescript
+    node "$root/scripts/release/npm.mts" pack-extension "$directory" "$work" "$packages"
+}
+
 build() {
     rm -rf "$packages" "$work"
     mkdir -p "$packages" "$work/lib"
@@ -167,6 +176,7 @@ build() {
     [[ ! $module ]] ||
         python "$root/scripts/release/extension.py" module "$directory/go" "$version" \
             "$packages/go-proxy"
+    [[ ! $npm ]] || build_npm
     echo "the packages of $name $version are in $packages:"
     (cd "$packages" && find . -type f -exec ls -l {} + | awk '{ print $5, $NF }')
 }
@@ -332,6 +342,21 @@ test_python() {
     done
 }
 
+test_typescript() {
+    local file files=("$packages"/*.tgz) project=$test_directory/typescript
+    install_typescript
+    node "$root/scripts/release/npm.mts" try-extension "$nativane_version" "$target/dist" \
+        "$directory" "${files[0]}" "$project"
+    (
+        unset NATIVANE_ADDON
+        cd "$project"
+        for file in "$directory"/typescript/examples/*.ts; do
+            file=${file##*/}
+            operate "typescript-${file%.ts}" node "$file"
+        done
+    )
+}
+
 test_packages() {
     local ours=nativane-$nativane_version-$platform place
     [[ -d $packages ]] || {
@@ -356,6 +381,7 @@ test_packages() {
         test_cpp "$place/$archive" "$place/$ours"
     [[ ! $module ]] || test_go "$place/$archive" "$place/$ours"
     [[ ! $python ]] || test_python
+    [[ ! $npm ]] || test_typescript
     cd "$root"
     rm -rf "$test_directory"
 }

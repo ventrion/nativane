@@ -69,11 +69,6 @@ npm_packages() {
     node scripts/release/npm.mts pack "$version" "$library_and_addon" "$dist"
 }
 
-# The compiler of TypeScript, in the version of the lock file.
-install_typescript() {
-    (cd bindings/typescript && npm ci --no-audit --no-fund --ignore-scripts)
-}
-
 test_archive() {
     # With a space, as the name of a user can give a directory one.
     local place="$work/test/a place" installed

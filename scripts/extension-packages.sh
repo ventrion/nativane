@@ -6,7 +6,7 @@
 #
 #   scripts/extension-packages.sh
 #
-# It needs uv and CMake.
+# It needs uv, CMake and Node.
 set -euo pipefail
 
 root=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd -P)
@@ -35,7 +35,7 @@ export NATIVANE_PACKAGES=quick
 
 version=$(sed -n 's/^version = "\(.*\)"$/\1/p' "$root/Cargo.toml")
 uv run --no-project --python '>=3.11' python - target/packages/acme-gauge "$version" <<'PYTHON'
-import pathlib, sys, tarfile, zipfile
+import json, pathlib, sys, tarfile, zipfile
 
 packages, version = pathlib.Path(sys.argv[1]), sys.argv[2]
 
@@ -71,7 +71,30 @@ with tarfile.open(one("*.crate")) as crate:
     assert not [name for name in crate.getnames() if "/python/" in name], crate.getnames()
 with zipfile.ZipFile(one(f"go-proxy/github.com/acme/widgets/go/@v/v{version}.zip")) as module:
     has(module.namelist(), f"@v{version}/generated.go", f"@v{version}/acme_gauge.h")
+with tarfile.open(one("*.tgz")) as package:
+    names = package.getnames()
+    has(names, "/dist/index.js", "/dist/index.d.ts", "/dist/ffi.js", "/LICENSE-APACHE", "/LICENSE-MIT")
+    libraries = [name for name in names if name.startswith("package/lib/")]
+    assert len(libraries) == 1 and "acme_gauge." in libraries[0], libraries
+    described = json.load(package.extractfile("package/package.json"))
+    assert described["exports"]["default"] == "./dist/index.js", described
+    assert described["peerDependencies"] == {"nativane": f"~{version}"}, described
+    assert described["dependencies"] == {"koffi": "3.6.0"}, described
 PYTHON
+
+# On npm there is one package with the libraries of all platforms.
+mkdir other joined
+tar -xzf target/packages/acme-gauge/acme-gauge-"$version"-*.tgz -C other
+mv other/package/lib/* other/package/lib/another
+tar -czf another.tgz -C other package
+node ../nativane/scripts/release/npm.mts join joined target/packages/acme-gauge/*.tgz another.tgz
+tar -tzf "joined/acme-gauge-$version.tgz" > inside
+[[ $(grep -c '^package/lib/[^/]*/[^/]*acme_gauge\.' inside) == 2 ]] ||
+    fail "the package for npm has not the libraries of both platforms: $(cat inside)"
+if node ../nativane/scripts/release/npm.mts join joined another.tgz another.tgz > refused 2>&1 ||
+    ! grep -q 'two of the packages are for another' refused; then
+    fail "two packages for one platform are not refused"
+fi
 
 # What does not fit the version of Nativane is refused before anything is built.
 sed -i.old 's|bindings/go v.*|bindings/go v0.0.0|' go/go.mod
