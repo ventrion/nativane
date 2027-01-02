@@ -18,7 +18,7 @@ An extension of Nativane. The skill `nativane` says how an application is writte
 | Go | `import bare "github.com/ventrion/nativane/bindings/go/internal/shapes/bare"` |
 | TypeScript | the package `@nativane/bare`; `import { dial } from "@nativane/bare"` |
 
-The tables have the spelling of Rust, C++ and Python. A property takes a value or a signal, and each method returns the node. An `f64` is a `double` in C++ and a `float` in Python. In Go it is a `float64`, names are written `LikeThis`, and a signal goes to a method of its own, whose name begins with `Bind`. In TypeScript it is a `number`, names are written `likeThis`, and a value of an enum is a text, `"like-this"`.
+The tables have the spelling of Rust, C++ and Python. A property takes a value or a signal, and each method returns the node. An `f64` is a `double` in C++ and a `float` in Python. In Go it is a `float64`, names are written `LikeThis`, and a signal goes to a method of its own, whose name begins with `Bind`. In TypeScript it is a `number`, and names are written `likeThis`.
 
 ## To begin with
 
@@ -49,13 +49,6 @@ from bare import dial
 )
 ```
 
-```go
-bare.NewDial(ui).
-    ID("dial").
-    AccessibleLabel("Dial").
-    Level(0.0)
-```
-
 ```ts
 import { dial } from "@nativane/bare";
 
@@ -63,6 +56,13 @@ dial(ui)
   .id("dial")
   .accessibleLabel("Dial")
   .level(0);
+```
+
+```go
+bare.NewDial(ui).
+    ID("dial").
+    AccessibleLabel("Dial").
+    Level(0.0)
 ```
 
 ## Dial
@@ -81,6 +81,6 @@ To make one: `dial(ui)`, in C++ `bare::dial(ui)`, in Go `bare.NewDial(ui)`. It h
 
 The one look.
 
-| Value | Rust | C++ | Python | Go | What it means |
-|---|---|---|---|---|---|
-| single | `Only::Single` | `bare::only::single` | `Only.SINGLE` | `bare.OnlySingle` | The one. |
+| Value | Rust | C++ | Python | Go | TypeScript | What it means |
+|---|---|---|---|---|---|---|
+| single | `Only::Single` | `bare::only::single` | `Only.SINGLE` | `bare.OnlySingle` | `"single"` | The one. |

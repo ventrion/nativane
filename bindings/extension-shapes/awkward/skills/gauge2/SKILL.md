@@ -18,7 +18,7 @@ An extension of Nativane. The skill `nativane` says how an application is writte
 | Go | `import gauge2 "github.com/ventrion/nativane/bindings/go/internal/shapes/gauge2"` |
 | TypeScript | the package `@nativane/gauge2`; `import { gauge2 } from "@nativane/gauge2"` |
 
-The tables have the spelling of Rust, C++ and Python. A property takes a value or a signal, and each method returns the node. An `f64` is a `double` in C++ and a `float` in Python. In Go it is a `float64`, names are written `LikeThis`, and a signal goes to a method of its own, whose name begins with `Bind`. In TypeScript it is a `number`, names are written `likeThis`, and a value of an enum is a text, `"like-this"`.
+The tables have the spelling of Rust, C++ and Python. A property takes a value or a signal, and each method returns the node. An `f64` is a `double` in C++ and a `float` in Python. In Go it is a `float64`, names are written `LikeThis`, and a signal goes to a method of its own, whose name begins with `Bind`. In TypeScript it is a `number`, and names are written `likeThis`.
 
 ## To begin with
 
@@ -52,14 +52,6 @@ from gauge2 import gauge2
 )
 ```
 
-```go
-gauge2.New(ui).
-    ID("gauge2").
-    AccessibleLabel("Gauge2").
-    VeryLongName(1.5).
-    OnVeryBigChange(func(float64) {})
-```
-
 ```ts
 import { gauge2 } from "@nativane/gauge2";
 
@@ -68,6 +60,14 @@ gauge2(ui)
   .accessibleLabel("Gauge2")
   .veryLongName(1.5)
   .onVeryBigChange(() => {});
+```
+
+```go
+gauge2.New(ui).
+    ID("gauge2").
+    AccessibleLabel("Gauge2").
+    VeryLongName(1.5).
+    OnVeryBigChange(func(float64) {})
 ```
 
 ## Gauge2
@@ -155,23 +155,23 @@ To make one: `half_seen(ui)`, in C++ `gauge2::half_seen(ui)`, in Go `gauge2.NewH
 
 One of "three"
 
-| Value | Rust | C++ | Python | Go | What it means |
-|---|---|---|---|---|---|
-| one_two_three | `ThreeWordEnum::OneTwoThree` | `gauge2::three_word_enum::one_two_three` | `ThreeWordEnum.ONE_TWO_THREE` | `gauge2.ThreeWordEnumOneTwoThree` | A "value" */ with """ in it |
-| url_of_id | `ThreeWordEnum::UrlOfId` | `gauge2::three_word_enum::url_of_id` | `ThreeWordEnum.URL_OF_ID` | `gauge2.ThreeWordEnumURLOfID` | C:\Users\ |
+| Value | Rust | C++ | Python | Go | TypeScript | What it means |
+|---|---|---|---|---|---|---|
+| one_two_three | `ThreeWordEnum::OneTwoThree` | `gauge2::three_word_enum::one_two_three` | `ThreeWordEnum.ONE_TWO_THREE` | `gauge2.ThreeWordEnumOneTwoThree` | `"one-two-three"` | A "value" */ with """ in it |
+| url_of_id | `ThreeWordEnum::UrlOfId` | `gauge2::three_word_enum::url_of_id` | `ThreeWordEnum.URL_OF_ID` | `gauge2.ThreeWordEnumURLOfID` | `"url-of-id"` | C:\Users\ |
 
 ## Platform
 
 A plain word.
 
-| Value | Rust | C++ | Python | Go | What it means |
-|---|---|---|---|---|---|
-| flag | `Platform::Flag` | `gauge2::platform::flag` | `Platform.FLAG` | `gauge2.PlatformFlag` | A plain word. |
+| Value | Rust | C++ | Python | Go | TypeScript | What it means |
+|---|---|---|---|---|---|---|
+| flag | `Platform::Flag` | `gauge2::platform::flag` | `Platform.FLAG` | `gauge2.PlatformFlag` | `"flag"` | A plain word. |
 
 ## Control
 
 A plain word.
 
-| Value | Rust | C++ | Python | Go | What it means |
-|---|---|---|---|---|---|
-| start | `Control::Start` | `gauge2::control::start` | `Control.START` | `gauge2.ControlStart` | A plain word. |
+| Value | Rust | C++ | Python | Go | TypeScript | What it means |
+|---|---|---|---|---|---|---|
+| start | `Control::Start` | `gauge2::control::start` | `Control.START` | `gauge2.ControlStart` | `"start"` | A plain word. |

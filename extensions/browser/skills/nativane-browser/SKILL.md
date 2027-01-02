@@ -18,7 +18,7 @@ An extension of Nativane. The skill `nativane` says how an application is writte
 | Go | `import browser "github.com/ventrion/nativane/extensions/browser/go"` |
 | TypeScript | the package `@nativane/browser`; `import { browser } from "@nativane/browser"` |
 
-The tables have the spelling of Rust, C++ and Python. A property takes a value or a signal, and each method returns the node. An `f64` is a `double` in C++ and a `float` in Python. In Go it is a `float64`, names are written `LikeThis`, and a signal goes to a method of its own, whose name begins with `Bind`. In TypeScript it is a `number`, names are written `likeThis`, and a value of an enum is a text, `"like-this"`.
+The tables have the spelling of Rust, C++ and Python. A property takes a value or a signal, and each method returns the node. An `f64` is a `double` in C++ and a `float` in Python. In Go it is a `float64`, names are written `LikeThis`, and a signal goes to a method of its own, whose name begins with `Bind`. In TypeScript it is a `number`, and names are written `likeThis`.
 
 [using.md](using.md) says what the system needs, has a small browser in each language, and says what a page may do and may not.
 
@@ -54,14 +54,6 @@ from nativane_browser import browser
 )
 ```
 
-```go
-browser.New(ui).
-    ID("browser").
-    AccessibleLabel("Browser").
-    Address("text").
-    OnAddress(func(string) {})
-```
-
 ```ts
 import { browser } from "@nativane/browser";
 
@@ -70,6 +62,14 @@ browser(ui)
   .accessibleLabel("Browser")
   .address("text")
   .onAddress(() => {});
+```
+
+```go
+browser.New(ui).
+    ID("browser").
+    AccessibleLabel("Browser").
+    Address("text").
+    OnAddress(func(string) {})
 ```
 
 ## Browser

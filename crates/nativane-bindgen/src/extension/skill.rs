@@ -5,24 +5,24 @@
 use std::fmt::Write as _;
 
 use super::shapes::note;
-use super::{DRAW, Extension, ExtensionKind, KindEvent, NEW, ShapeType, go_package, text};
+use super::{DRAW, Extension, ExtensionKind, NEW, ShapeType, go_package, text};
 use crate::cpp;
 use crate::go::{constant, name as go_name};
 use crate::reference::{row, with_note};
 use crate::rust::snake;
-use crate::{Default, Enum, Property, Type, python, rust_binding, typescript};
+use crate::typescript::{handler_name, kebab, name as ts_name};
+use crate::{Default, Enum, Property, Type, python, rust_binding};
 
 /// Generates `skills/<name>/SKILL.md`.
 pub(super) fn generate(extension: &Extension) -> String {
     let (name, prefix) = (&extension.name, extension.prefix());
     let doc = text::plain(&extension.doc);
     let kinds: Vec<_> = extension.kinds.iter().map(|k| k.name.as_str()).collect();
-    let languages = match (&extension.go, &extension.npm) {
-        (Some(_), Some(_)) => "Rust, C++, Python, Go and TypeScript",
-        (Some(_), None) => "Rust, C++, Python and Go",
-        (None, Some(_)) => "Rust, C++, Python and TypeScript",
-        (None, None) => "Rust, C++ and Python",
-    };
+    let mut languages = vec!["Rust", "C++", "Python"];
+    languages.extend(extension.go.iter().map(|_| "Go"));
+    languages.extend(extension.npm.iter().map(|_| "TypeScript"));
+    let last = languages.pop().unwrap_or_default();
+    let languages = format!("{} and {last}", languages.join(", "));
     let description = format!(
         "{doc} An extension of the UI toolkit Nativane for {languages}. Use when an application \
          has, or needs, one of its kinds of node: {}.",
@@ -65,12 +65,11 @@ pub(super) fn generate(extension: &Extension) -> String {
         row(&mut out, &["Go", &import]);
     }
     if let Some(npm) = &extension.npm {
-        let names = extension
-            .kinds
-            .first()
-            .map_or(String::new(), |kind| typescript::name(&snake(&kind.name)));
-        let import = format!("the package `{npm}`; `import {{ {names} }} from \"{npm}\"`");
-        row(&mut out, &["TypeScript", &import]);
+        let package = format!(
+            "the package `{npm}`; `import {{ {} }} from \"{npm}\"`",
+            ts_name(&first)
+        );
+        row(&mut out, &["TypeScript", &package]);
     }
     out.push_str(
         "\nThe tables have the spelling of Rust, C++ and Python. A property takes a value or a \
@@ -84,10 +83,7 @@ pub(super) fn generate(extension: &Extension) -> String {
         );
     }
     if extension.npm.is_some() {
-        out.push_str(
-            " In TypeScript it is a `number`, names are written `likeThis`, and a value of an enum \
-             is a text, `\"like-this\"`.",
-        );
+        out.push_str(" In TypeScript it is a `number`, and names are written `likeThis`.");
     }
     out.push('\n');
     if let Some(more) = &extension.more {
@@ -170,58 +166,13 @@ fn chains(out: &mut String, extension: &Extension, kind: &ExtensionKind) {
         cpp.join("\n    ."),
         python.join("\n    ."),
     );
-    if let Some(module) = &extension.go {
-        go_chain(out, kind, go_package(module), property, event);
-    }
     if let Some(npm) = &extension.npm {
-        typescript_chain(out, kind, npm, property, event);
+        typescript_chain(out, extension, kind, npm);
     }
-}
-
-fn typescript_chain(
-    out: &mut String,
-    kind: &ExtensionKind,
-    npm: &str,
-    property: Option<&Property>,
-    event: Option<&KindEvent>,
-) {
-    let (own, label) = (make(kind), &kind.name);
-    let function = typescript::name(&own);
-    let mut chain = vec![
-        format!("id(\"{own}\")"),
-        format!("accessibleLabel(\"{label}\")"),
-    ];
-    if let Some(property) = property {
-        let value = match property.default {
-            // As JavaScript writes it, without a `.0`.
-            Default::F64(value) => value.to_string(),
-            _ => literal(property, |_, value| {
-                format!("\"{}\"", typescript::kebab(value))
-            }),
-        };
-        chain.push(format!("{}({value})", typescript::name(&property.name)));
-    }
-    if let Some(event) = event {
-        chain.push(format!(
-            "{}(() => {{}})",
-            typescript::handler_name(&event.name)
-        ));
-    }
-    let _ = write!(
-        out,
-        "\n```ts\nimport {{ {function} }} from \"{npm}\";\n\n{function}(ui)\n  .{};\n```\n",
-        chain.join("\n  .")
-    );
-}
-
-fn go_chain(
-    out: &mut String,
-    kind: &ExtensionKind,
-    package: &str,
-    property: Option<&Property>,
-    event: Option<&KindEvent>,
-) {
-    let (own, label, ty) = (make(kind), &kind.name, go_name(&kind.name));
+    let Some(module) = &extension.go else {
+        return;
+    };
+    let (package, ty) = (go_package(module), go_name(&kind.name));
     let mut go = vec![
         format!("{}(ui)", go_new(package, &ty)),
         format!("ID(\"{own}\")"),
@@ -245,6 +196,31 @@ fn go_chain(
         go.push(format!("On{}(func({gets}) {{}})", go_name(&event.name)));
     }
     let _ = write!(out, "\n```go\n{package}.{}\n```\n", go.join(".\n    "));
+}
+
+/// The same chain in TypeScript.
+fn typescript_chain(out: &mut String, extension: &Extension, kind: &ExtensionKind, npm: &str) {
+    let own = ts_name(&make(kind));
+    let mut chain = vec![
+        format!("id(\"{}\")", make(kind)),
+        format!("accessibleLabel(\"{}\")", kind.name),
+    ];
+    if let Some(property) = extension.kind_properties(kind).next() {
+        let value = match property.default {
+            // As JavaScript writes it, without a `.0`.
+            Default::F64(value) => value.to_string(),
+            _ => literal(property, |_, value| format!("\"{}\"", kebab(value))),
+        };
+        chain.push(format!("{}({value})", ts_name(&property.name)));
+    }
+    if let Some(event) = kind.events.iter().find(|e| !kind.is_internal(&e.name)) {
+        chain.push(format!("{}(() => {{}})", handler_name(&event.name)));
+    }
+    let _ = write!(
+        out,
+        "\n```ts\nimport {{ {own} }} from \"{npm}\";\n\n{own}(ui)\n  .{};\n```\n",
+        chain.join("\n  .")
+    );
 }
 
 /// A value of the property: its default, but for a string.
@@ -440,10 +416,16 @@ fn values(out: &mut String, extension: &Extension, one: &Enum) {
         text::plain(&one.doc)
     );
     let go = extension.go.as_deref().map(go_package);
-    out.push_str(match go {
-        Some(_) => " Go | What it means |\n|---|---|---|---|---|---|\n",
-        None => " What it means |\n|---|---|---|---|---|\n",
-    });
+    let mut columns = 5;
+    if go.is_some() {
+        out.push_str(" Go |");
+        columns += 1;
+    }
+    if extension.npm.is_some() {
+        out.push_str(" TypeScript |");
+        columns += 1;
+    }
+    let _ = writeln!(out, " What it means |\n|{}", "---|".repeat(columns));
     for value in &one.values {
         let mut cells = vec![
             value.name.clone(),
@@ -457,6 +439,8 @@ fn values(out: &mut String, extension: &Extension, one: &Enum) {
             format!("`{}`", python::enum_value(&one.name, &value.name)),
         ];
         cells.extend(go.map(|package| format!("`{package}.{}`", constant(&one.name, &value.name))));
+        let typed = extension.npm.as_ref();
+        cells.extend(typed.map(|_| format!("`\"{}\"`", kebab(&value.name))));
         cells.push(text::plain(&value.doc));
         let cells: Vec<_> = cells.iter().map(String::as_str).collect();
         row(out, &cells);

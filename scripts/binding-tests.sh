@@ -842,6 +842,13 @@ typescript_packages() (
 # nothing is installed.
 typescript_hooks=--import=file://${is_windows:+/}$root/bindings/typescript/tests/packages.ts
 
+typescript_canvas() {
+    local node=$1 files=$root/extensions/canvas/typescript/examples
+    build_canvas
+    NATIVANE_CANVAS_LIBRARY=$canvas canvas_programs \
+        "$node|$typescript_hooks|$files/chart.ts" "$node|$typescript_hooks|$files/stars.ts"
+}
+
 # The addon has the functions by which a test acts as the user, so it only loads with a
 # library that has `test-support`.
 test_typescript() {
@@ -877,7 +884,10 @@ test_typescript() {
     tests=(tests/run.test.ts tests/ends.test.ts tests/platform.test.ts tests/platform-blind.test.ts
         tests/content.test.ts tests/extension.test.ts)
     [[ $backend != headless ]] || tests=(tests/*.test.ts)
-    NATIVANE_TEST_BACKEND=$backend NATIVANE_ADDON=$addon \
+    # The pen of the canvas, with the library in whose hand its clock is.
+    tests+=(../../extensions/canvas/typescript/tests/pen.test.ts)
+    build_canvas_stand_in
+    NATIVANE_TEST_BACKEND=$backend NATIVANE_ADDON=$addon NATIVANE_CANVAS_LIBRARY=$canvas_stand_in \
         run 240 ${beside[@]+"${beside[@]}"} node --test "${tests[@]}"
     cd "$root"
     # The text that everyone reads first is the example that is tested.
@@ -901,6 +911,7 @@ test_typescript() {
     for i in "${!guides[@]}"; do
         NATIVANE_NODE=$node examples "$out/guides/${guides[i]}" "${guide_tests[i]}"
     done
+    [[ $backend == headless ]] || typescript_canvas "$node"
     build_sample
     NATIVANE_SAMPLE_LIBRARY=$sample sample_program "$node" "$typescript_hooks" \
         "$root/extensions/sample/typescript/examples/number.ts"
