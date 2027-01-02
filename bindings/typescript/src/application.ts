@@ -19,6 +19,10 @@ import { Ui } from "./generated.ts";
 import { native } from "./native.ts";
 import type { Computation } from "./signal.ts";
 
+const LOST = "a function that was called with a package such as koffi has run a loop of the " +
+  "platform, as one that shows a modal dialog does. JavaScript cannot run within it, so " +
+  "handlers that were due have not run";
+
 // Of the C ABI.
 const ERROR_LIMIT = -13;
 const ERROR_CALLBACK = -16;
@@ -76,6 +80,7 @@ export class Application {
       handle,
       (status, isReturned) => this.#hear(status, isReturned),
       () => this.#isOver = true,
+      () => this.report(new NativaneError("run", LOST)),
     );
   }
 

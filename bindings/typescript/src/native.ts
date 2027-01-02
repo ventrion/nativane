@@ -13,11 +13,14 @@ interface ByHand {
   /**
    * `handler` is told of each error, and whether the call that has failed returns it as well.
    * `ended` runs when the application has ended and the library has released the rest of it.
+   * `lost` runs, in a later step, after the library has called something where no JavaScript can
+   * run, as koffi gives C another stack.
    */
   appOnError: (
     app: bigint,
     handler: (status: number, isReturned: boolean) => void,
     ended: () => void,
+    lost: () => void,
   ) => number;
   /**
    * Calls a function with which the application reacts to something as the library calls its

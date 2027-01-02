@@ -18,6 +18,8 @@ import { afterEach, describe, test } from "node:test";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { Worker } from "node:worker_threads";
 
+import koffi from "koffi";
+
 import "./packages.ts";
 
 import { Application } from "../src/application.ts";
@@ -28,7 +30,17 @@ import { native } from "../src/native.ts";
 import type { Node } from "../src/node.ts";
 import { packageFor } from "../src/platforms.ts";
 import { hasPlatform } from "./running.ts";
-import { acts, line, perform, run, type Steps, until, untilCollected, wrongCalls } from "./support.ts";
+import {
+  acts,
+  line,
+  perform,
+  run,
+  runToEnd,
+  type Steps,
+  until,
+  untilCollected,
+  wrongCalls,
+} from "./support.ts";
 
 import type { Stepper, Tone } from "../../extension-test/typescript/src/index.ts";
 
@@ -1266,6 +1278,54 @@ describe("the ffi of a package", () => {
     assert.equal(typeof callback.address, "bigint");
     callback.release();
     assert.throws(() => callback.release());
+  });
+});
+
+// koffi runs C on a stack of its own, on which the library calls the addon only if C runs a loop
+// of the platform there, as a modal dialog does. A step stands for that.
+describe("a loop of the platform within koffi", () => {
+  const library = fileURLToPath(
+    new URL(
+      process.platform === "win32" ? "nativane_ffi.dll"
+        : process.platform === "darwin" ? "libnativane_ffi.dylib" : "libnativane_ffi.so",
+      pathToFileURL(process.env["NATIVANE_ADDON"]!),
+    ),
+  );
+  const step = koffi.load(library).func("nva_app_step", "int32_t", ["uint64_t", "double"]);
+
+  test("is an error once JavaScript can run again", async () => {
+    const errors: NativaneError[] = [];
+    const app = new Application("org.example.Elsewhere", (error) => errors.push(error));
+    const ran: string[] = [];
+    app.build((ui) => void ui.window());
+    acts.testStep(app.handle);
+    native.appPost(app.handle, () => ran.push("first"));
+    native.appPost(app.handle, () => ran.push("second"));
+    step(app.handle, 0);
+    assert.deepEqual([ran, errors.length], [[], 0]);
+    native.appPost(app.handle, () => ran.push("third"));
+    while (ran.length === 0) acts.testStep(app.handle);
+    assert.deepEqual(ran, ["third"]);
+    assert.deepEqual(errors.map(({ method }) => method), ["run"]);
+    assert.match(errors[0]!.reason, /koffi has run a loop of the platform/);
+    native.appQuit(app.handle);
+    await runToEnd(app);
+    assert.equal(errors.length, 1);
+  });
+
+  test("frees what ends in it once JavaScript can run again", async () => {
+    const app = new Application("org.example.Elsewhere", () => {});
+    let number!: Stepper;
+    app.build((ui) => void ui.window().child(ui.column().child(number = stepper(ui))));
+    acts.testStep(app.handle);
+    native.appPost(app.handle, () => {});
+    const destroy = koffi.load(library).func("nva_node_destroy", "int32_t", ["uint64_t"]);
+    destroy(number.handle_);
+    assert.equal(sample.count(), 1);
+    acts.testStep(app.handle);
+    assert.equal(sample.count(), 0);
+    native.appQuit(app.handle);
+    await runToEnd(app);
   });
 });
 
