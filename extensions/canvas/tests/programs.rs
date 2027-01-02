@@ -238,6 +238,31 @@ fn an_agent_operates_the_stars() {
     stars.close();
 }
 
+/// As a user would, and not as the application is asked above.
+#[cfg(all(windows, feature = "widget"))]
+#[test]
+fn an_agent_has_the_pointer_and_the_keys_for_the_chart() {
+    let _alone = alone();
+    let mut chart = Program::start("chart", "NATIVANE_CANVAS_CHART");
+    chart.shows("sales", "Mar", "Mar: 82");
+    soon("a drawing", || {
+        (!chart.parts("sales").is_empty()).then_some(())
+    });
+    for (action, value, chosen) in [
+        (ActionKind::Press, "Feb", "Feb: 65"),
+        (ActionKind::Key, "Right", "Mar: 82"),
+        (ActionKind::Key, "Left", "Feb: 65"),
+        // Above a bar is no part.
+        (ActionKind::Press, "1,1", "Feb: 65"),
+        (ActionKind::Hover, "Apr", "Feb: 65"),
+        (ActionKind::Press, "Jan", "Jan: 40"),
+    ] {
+        chart.act("sales", action, Some(value)).unwrap();
+        chart.shows("sales", &chosen[..3], chosen);
+    }
+    chart.close();
+}
+
 #[cfg(all(any(target_os = "linux", windows), feature = "widget"))]
 #[test]
 fn a_user_operates_both_with_the_mouse_and_the_keys() {

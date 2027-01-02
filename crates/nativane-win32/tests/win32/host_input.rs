@@ -2,6 +2,7 @@
 //! NativeHost, made within the process.
 
 use std::cell::{Cell, RefCell};
+use std::collections::VecDeque;
 use std::io::{BufRead, BufReader, Read, Write};
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::process::{Child, Command, Stdio};
@@ -11,7 +12,8 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use nativane_core::{
-    ActionError, Application, EventKind, NodeId, PointerButton, PropertyId, TurnError, WidgetKind,
+    ActionError, Application, EventKind, HostInput, Inputting, NodeId, PointerButton, PropertyId,
+    TurnError, WidgetKind,
 };
 use nativane_win32::windows::Win32::Foundation::{
     DRAGDROP_S_CANCEL, DRAGDROP_S_DROP, DRAGDROP_S_USEDEFAULTCURSORS, HWND, POINT, POINTL, S_OK,
@@ -115,7 +117,7 @@ impl Both<'_> {
     }
 
     #[track_caller]
-    fn made(&self, input: &nativane_core::HostInput) -> Vec<String> {
+    fn made(&self, input: &HostInput) -> Vec<String> {
         self.form.logger.take();
         assert_eq!(self.form.input(input), Ok(()));
         self.form.ui.settle();
@@ -761,37 +763,43 @@ fn keys_do_not_reach_a_menu_of_the_widget_but_escape_closes_it() {
     form.attach(edit);
     form.input(&press(20.0, 10.0)).unwrap();
     let is_open = || is_in_menu(thread());
-    form.input(&keys(&["Shift+F10"])).unwrap();
-    form.ui.wait_for("the menu", is_open);
-    for refused in [
+    let others = vec![
         keys(&["Enter"]),
         keys(&["Down", "Enter"]),
         keys(&["Shift+Escape"]),
         text("a"),
         press(20.0, 10.0),
+        hover(20.0, 10.0),
+        keys(&["Escape"]),
+    ];
+    // Also with the right button, which opens it as it is released.
+    for opens in [
+        keys(&["Shift+F10"]),
+        press_with(20.0, 10.0, RIGHT, ""),
+        keys(&["Shift+F10", "Enter"]),
     ] {
-        let result = form.input(&refused);
-        assert!(matches!(result, Err(ActionError::Behind(_))), "{result:?}");
+        let results = form.in_a_loop(opens.clone(), others.clone(), is_open);
+        let [first, refused @ .., last] = &results[..] else {
+            panic!("{results:?}");
+        };
+        for result in refused {
+            assert!(matches!(result, Err(ActionError::Behind(_))), "{result:?}");
+        }
+        assert_eq!(*last, Ok(()));
+        assert!(!is_open());
+        // It opens in the middle, and the rest stays out.
+        match first {
+            Ok(()) => assert_ne!(opens, keys(&["Shift+F10", "Enter"])),
+            Err(ActionError::Partly { given, error }) => {
+                assert_eq!((given.done, given.of), (1, 2));
+                assert!(matches!(**error, ActionError::Behind(_)), "{error:?}");
+            }
+            Err(error) => panic!("{opens:?}: {error:?}"),
+        }
+        assert_eq!(content(edit), "");
     }
-    assert!(is_open());
-    form.input(&keys(&["Escape"])).unwrap();
-    form.ui.wait_for("no menu", || !is_open());
-    // It opens in the middle, and the rest stays out.
-    let result = form.input(&keys(&["Shift+F10", "Enter"]));
-    let Err(ActionError::Partly { given, error }) = result else {
-        panic!("{result:?}");
-    };
-    assert_eq!((given.done, given.of), (1, 2));
-    assert!(matches!(*error, ActionError::Behind(_)), "{error:?}");
-    assert_eq!(content(edit), "");
-    form.input(&keys(&["Escape", "a"])).unwrap();
+    form.input(&text("a")).unwrap();
     assert_eq!(content(edit), "a");
-    // Of the right button, which opens it as it is released.
-    form.input(&press_with(20.0, 10.0, RIGHT, "")).unwrap();
-    form.ui.wait_for("the menu", is_open);
-    form.input(&keys(&["Escape"])).unwrap();
-    form.ui.wait_for("no menu", || !is_open());
-    assert!(!is_open());
 }
 
 #[test]
@@ -920,27 +928,9 @@ fn what_is_refused_on_the_way_says_how_much_has_arrived() {
 /// A handler that shows a message has a loop of Windows, in which the input goes on.
 #[test]
 fn a_handler_that_opens_a_message_holds_nothing_up() {
-    const TITLE: nativane_win32::windows::core::PCWSTR = w!("Nativane asks");
     let form = Form::new();
     let root = form.ui.handle(form.window).0 as isize;
-    let when = Rc::new(Cell::new(wm::WM_LBUTTONUP));
-    let asks = Rc::clone(&when);
-    form.logger.act(move |_, message, _, _| {
-        if message == asks.get() {
-            // SAFETY: takes a handle and static texts.
-            unsafe { wm::MessageBoxW(Some(HWND(root as *mut _)), w!("?"), TITLE, wm::MB_OK) };
-            return Some(0);
-        }
-        None
-    });
-    let keys_before = keyboard();
-    let close = || {
-        // SAFETY: the texts are static.
-        let window = unsafe { wm::FindWindowW(None, TITLE) };
-        if let Ok(window) = window {
-            post(window, wm::WM_CLOSE, 0, 0);
-        }
-    };
+    let before = keyboard();
     for (kind, input, expected) in [
         (wm::WM_LBUTTONUP, press(10.0, 10.0), None),
         (
@@ -954,70 +944,115 @@ fn a_handler_that_opens_a_message_holds_nothing_up() {
             Some("after 1 of 2 keys: a modal window"),
         ),
     ] {
-        when.set(kind);
-        let begun = form.begin(&input).unwrap();
-        let second = RefCell::new(None);
-        // The loop of the test is not back before the message is closed, so what comes in
-        // its loop is looked at by a timer of Windows, as `wait_for` does not get there.
-        let seen = Rc::new(RefCell::new(None));
-        let watch = watch_the_message(begun.clone(), Rc::clone(&seen));
-        form.ui.wait_for("the message is closed", || {
-            second.replace(begun.result());
-            seen.borrow().is_some()
+        form.logger.act(move |_, message, _, _| {
+            (message == kind).then(|| {
+                let title = w!("Nativane asks");
+                // SAFETY: takes a handle and static texts.
+                unsafe { wm::MessageBoxW(Some(HWND(root as *mut _)), w!("?"), title, wm::MB_OK) };
+                0
+            })
         });
-        drop(watch);
-        close();
-        let result = seen.take().unwrap();
+        // SAFETY: the texts are static.
+        let message = || unsafe { wm::FindWindowW(None, w!("Nativane asks")) }.ok();
+        let closing = move || {
+            if let Some(message) = message() {
+                post(message, wm::WM_CLOSE, 0, 0);
+            }
+            false
+        };
+        // The second one is refused, and what is asked then closes the message.
+        let asked = Rc::new(Cell::new(0));
+        let count = Rc::clone(&asked);
+        let is_time = move || {
+            count.set(count.get() + 1);
+            count.get() == 1 || closing()
+        };
+        let other = hover(1.0, 1.0);
+        let results = form.in_a_loop(input, vec![other], is_time);
+        println!("{results:?}");
+        let [first, second] = &results[..] else {
+            panic!("{results:?}");
+        };
         match expected {
-            None => assert_eq!(result, Ok(())),
+            None => assert_eq!(*first, Ok(())),
             Some(expected) => {
-                let why = result.unwrap_err().to_string();
+                let why = first.clone().unwrap_err().to_string();
                 assert!(why.starts_with(expected), "{why}");
             }
         }
+        assert!(matches!(second, Err(ActionError::Behind(_))), "{second:?}");
         form.ui.settle();
-        assert_eq!(keyboard(), keys_before);
+        assert_eq!(keyboard(), before);
     }
+}
+
+type Results = Vec<Result<(), ActionError>>;
+
+/// What an agent does while the test itself waits in a loop of Windows, such as that of a menu,
+/// which a timer of Windows also runs in.
+struct Agent {
+    app: Application,
+    host: NodeId,
+    /// Whether the loop has begun.
+    is_time: Box<dyn Fn() -> bool>,
+    left: VecDeque<HostInput>,
+    begun: Option<Inputting>,
+    results: Results,
 }
 
 thread_local! {
-    static WATCHED: RefCell<Option<Watched>> = const { RefCell::new(None) };
+    static AGENT: RefCell<Option<Agent>> = const { RefCell::new(None) };
 }
 
-type Outcome = Rc<RefCell<Option<Result<(), ActionError>>>>;
-
-struct Watched {
-    begun: nativane_core::Inputting,
-    seen: Outcome,
-}
-
-/// Notes the result of an input while a message is open, and closes that then.
-fn watch_the_message(begun: nativane_core::Inputting, seen: Outcome) -> impl Sized {
-    struct Timer(usize);
-    impl Drop for Timer {
-        fn drop(&mut self) {
-            // SAFETY: the timer belongs to this thread.
-            let _ = unsafe { wm::KillTimer(None, self.0) };
-            WATCHED.take();
+unsafe extern "system" fn act(_: HWND, _: u32, _: usize, _: u32) {
+    let Some(mut agent) = AGENT.take() else {
+        return;
+    };
+    if let Some(result) = agent.begun.as_ref().and_then(Inputting::result) {
+        agent.begun = None;
+        agent.results.push(result);
+    }
+    if agent.begun.is_none()
+        && (agent.is_time)()
+        && let Some(next) = agent.left.pop_front()
+    {
+        match agent.app.input(agent.host, &next) {
+            Ok(begun) => agent.begun = Some(begun),
+            Err(error) => agent.results.push(Err(error)),
         }
     }
-    unsafe extern "system" fn look(_: HWND, _: u32, _: usize, _: u32) {
-        // SAFETY: the texts are static.
-        let Ok(message) = (unsafe { wm::FindWindowW(None, w!("Nativane asks")) }) else {
-            return;
-        };
-        WATCHED.with_borrow(|watched| {
-            if let Some(Watched { begun, seen }) = watched
-                && let Some(result) = begun.result()
-            {
-                seen.replace(Some(result));
-                post(message, wm::WM_CLOSE, 0, 0);
-            }
+    AGENT.replace(Some(agent));
+}
+
+impl Form {
+    /// Gives `first`, which opens something with a loop of Windows, and then the others in
+    /// that loop. The last one or `is_time` has to close it. Returns what came of all.
+    fn in_a_loop(
+        &self,
+        first: HostInput,
+        others: Vec<HostInput>,
+        is_time: impl Fn() -> bool + 'static,
+    ) -> Results {
+        let count = others.len() + 1;
+        let left = std::iter::once(first).chain(others).collect();
+        let has_begun = Cell::new(false);
+        AGENT.replace(Some(Agent {
+            app: self.ui.app.clone(),
+            host: self.host,
+            is_time: Box::new(move || !has_begun.replace(true) || is_time()),
+            left,
+            begun: None,
+            results: Vec::new(),
+        }));
+        // SAFETY: the function lives as long as the program.
+        let timer = unsafe { wm::SetTimer(None, 0, 15, Some(act)) };
+        self.ui.wait_for("the agent is done", || {
+            AGENT.with_borrow(|agent| agent.as_ref().is_some_and(|it| it.results.len() == count))
         });
+        // SAFETY: the timer belongs to this thread.
+        let _ = unsafe { wm::KillTimer(None, timer) };
+        AGENT.take().unwrap().results
     }
-    WATCHED.replace(Some(Watched { begun, seen }));
-    // SAFETY: the function lives as long as the program.
-    Timer(unsafe { wm::SetTimer(None, 0, 15, Some(look)) })
 }
 
 /// The loop goes on with the panic of a handler, and the next input is given all the same.

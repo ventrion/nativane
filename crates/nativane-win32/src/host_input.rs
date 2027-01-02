@@ -404,8 +404,19 @@ impl Pointer {
         } = self.pressed?;
         let spot = self.spot?;
         let target = &self.target;
-        if !target.is_there() || sys::has_windows_the_keys() {
+        if sys::has_windows_the_keys() {
             return None;
+        }
+        if !target.is_there() {
+            // The widget is the application's again, and still waits for it.
+            let event = Event::Button {
+                button,
+                press: Press::Up,
+                part,
+                at: spot.on_screen,
+            };
+            let is_alive = sys::is_own_window(window) && target.has(window);
+            return is_alive.then_some((event, window));
         }
         let captured = calls::capture().filter(|window| target.has(*window));
         let (window, part) = match (captured, calls::window_at(target.root, spot.on_screen)) {
@@ -627,12 +638,8 @@ impl Giving<'_> {
         self.let_go(pointer);
         if let Some((event, window)) = receiver {
             let there = self.target.clone();
-            // The widget may have gone with the press, as a user has it too.
             let is_allowed = move || {
-                there.is_there()
-                    && there.has(window)
-                    && sys::is_enabled_within(window)
-                    && !sys::has_windows_the_keys()
+                there.has(window) && sys::is_enabled_within(window) && !sys::has_windows_the_keys()
             };
             self.give(window, event, pointer.held, is_allowed).await;
         }

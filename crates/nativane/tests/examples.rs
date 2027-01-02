@@ -964,6 +964,21 @@ fn the_guide_own_control_is_rated_by_an_agent_the_mouse_and_the_keys() {
         }
     }
 
+    // An agent has both for the control itself. GTK has it too, in the tests of its backend.
+    if cfg!(all(windows, feature = "win32")) {
+        for (action, value, text) in [
+            (ActionKind::Press, "100,12", "4 stars"),
+            (ActionKind::Press, "1", "1 star"),
+            (ActionKind::Key, "4", "4 stars"),
+            (ActionKind::Key, "Right", "5 stars"),
+            (ActionKind::Type, "2", "2 stars"),
+            (ActionKind::Hover, "5", "2 stars"),
+        ] {
+            film.act("stars", action, Some(Argument::String(value.into())));
+            assert_eq!(film.text("rating"), text);
+        }
+    }
+
     // The user has a mouse and keys, and the application hears of it.
     use user::Does;
     for (does, text) in [
@@ -1094,6 +1109,19 @@ fn the_guide_3d_is_turned_by_nodes_by_the_user_and_by_itself() {
             assert_eq!(rests.0, crystal.text("degrees"));
             assert!(rests.1 == crystal.picture("solid"), "it looks different");
         }
+    }
+
+    // An agent does so with its own.
+    if cfg!(all(windows, feature = "win32")) {
+        let before = crystal.text("degrees");
+        let way = ["100,100", "120,100", "140,110"].map(String::from);
+        let way = Some(Argument::Strings(way.into()));
+        crystal.act("solid", ActionKind::Drag, way);
+        let dragged = crystal.text("degrees");
+        assert_ne!(dragged, before);
+        let key = Some(Argument::String("Right".into()));
+        crystal.act("solid", ActionKind::Key, key);
+        assert_ne!(crystal.text("degrees"), dragged);
     }
 
     // The user turns it with the mouse and the keys. Where the program is slow, it is turned
