@@ -171,6 +171,22 @@ What is not obvious about the actions:
 - No command reads the clipboard: to check a copy, paste in the application and look.
 - `resize` is refused in a browser: change the viewport there.
 
+| Issue | What to do |
+|---|---|
+| `text_clipped` | Remove the fixed `height` or `width`, shorten the text, or make the node larger. |
+| `overflow` | A node sticks out of its parent: remove a fixed size of the parent, or give the child less. |
+| `zero_size` | Give the node content or a size; a NativeHost needs a widget and `grow`, or a width and a height; a ScrollView needs `grow` or `min_height` where the others leave it nothing. |
+| `broken_image` | The `data` of an Image is no PNG or JPEG file that the platform can show. |
+| `duplicate_id` | Give each node its own id. |
+| `duplicate_shortcut` | Give each MenuItem of a Window its own `shortcut`. |
+| `missing_accessible_name` | Set `text`, have a Label name it with `names`, or set `accessible_label`. |
+| `wrong_parts` | Each of the `parts` of a NativeHost needs a name of its own and a frame whose numbers are finite and whose size is not negative. |
+| `frame_mismatch` | The platform did not give a node the frame of the layout: report it. |
+
+`issues` finds defects of form, not wrong behaviour: operate the interface and compare what it shows with what you expect. A `screenshot` shows what a tree does not say (not in a browser). On macOS its text is heavier than on the screen, which is no fault of the application; of a window that is minimized or hidden, or with a locked screen, the rows of a Table, the moving bar of a ProgressBar without an end and what a view of the application has the graphics card draw may be missing.
+
+In a browser there is no socket: the same protocol is the function `window.__nativane__(message)` of the page, for whoever controls the page, such as Playwright. It exists only in a build with the feature `inspect`, if `window.NATIVANE_INSPECT = "1"` is set before the application starts.
+
 ## Try a control of your own
 
 What you draw or put into a `NativeHost` has to be tried with a pointer and keys. A handler that is wrong there passes every other test, and may end the program at the first drag.
@@ -202,22 +218,6 @@ A refused command says why and exits with 3:
 - The connection ends or the application may have ended: your handler has probably crashed it. Read the stderr of the application.
 
 In a browser these are refused: use the mouse and keyboard of what drives the page, such as `page.mouse` of Playwright; the refusal of a `press` says where the place is in the page.
-
-| Issue | What to do |
-|---|---|
-| `text_clipped` | Remove the fixed `height` or `width`, shorten the text, or make the node larger. |
-| `overflow` | A node sticks out of its parent: remove a fixed size of the parent, or give the child less. |
-| `zero_size` | Give the node content or a size; a NativeHost needs a widget and `grow`, or a width and a height; a ScrollView needs `grow` or `min_height` where the others leave it nothing. |
-| `broken_image` | The `data` of an Image is no PNG or JPEG file that the platform can show. |
-| `duplicate_id` | Give each node its own id. |
-| `duplicate_shortcut` | Give each MenuItem of a Window its own `shortcut`. |
-| `missing_accessible_name` | Set `text`, have a Label name it with `names`, or set `accessible_label`. |
-| `wrong_parts` | Each of the `parts` of a NativeHost needs a name of its own and a frame whose numbers are finite and whose size is not negative. |
-| `frame_mismatch` | The platform did not give a node the frame of the layout: report it. |
-
-`issues` finds defects of form, not wrong behaviour: operate the interface and compare what it shows with what you expect. A `screenshot` shows what a tree does not say (not in a browser). On macOS its text is heavier than on the screen, which is no fault of the application; of a window that is minimized or hidden, or with a locked screen, the rows of a Table, the moving bar of a ProgressBar without an end and what a view of the application has the graphics card draw may be missing.
-
-In a browser there is no socket: the same protocol is the function `window.__nativane__(message)` of the page, for whoever controls the page, such as Playwright. It exists only in a build with the feature `inspect`, if `window.NATIVANE_INSPECT = "1"` is set before the application starts.
 
 ## As an MCP server
 
