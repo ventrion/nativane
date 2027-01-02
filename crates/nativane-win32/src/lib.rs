@@ -505,7 +505,8 @@ impl Running {
 
 /// Runs an application: `build` creates the user interface, and the call returns
 /// when the application is finished, which it is when its last window has closed.
-/// The process goes on.
+/// The process goes on, and the thread has the awareness of the scale that it had, also
+/// after an error or a panic of a handler.
 pub fn run(
     build: impl FnOnce(&Application) -> Result<(), Box<dyn std::error::Error + Send + Sync>>,
 ) -> Result<(), RunError> {
@@ -536,7 +537,9 @@ pub fn step_application(
     win32: &Win32,
     timeout: Option<Duration>,
 ) -> Result<bool, RunError> {
-    if event_loop::step(app, || win32.is_over(app), timeout) {
+    if win32.in_its_loop(app, || {
+        event_loop::step(app, || win32.is_over(app), timeout)
+    }) {
         return Ok(true);
     }
     first_error(win32).map(|()| false)
@@ -555,6 +558,8 @@ pub fn run_until(
     win32: &Win32,
     mut is_done: impl FnMut() -> bool,
 ) -> Result<(), RunError> {
-    event_loop::run(app, || win32.is_over(app) || is_done());
+    win32.in_its_loop(app, || {
+        event_loop::run(app, || win32.is_over(app) || is_done())
+    });
     first_error(win32)
 }

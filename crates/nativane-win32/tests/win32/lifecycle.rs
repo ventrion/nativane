@@ -9,6 +9,11 @@ use std::time::{Duration, Instant};
 use nativane_core::{Action, Application, EventKind, NodeId, PropertyId, WidgetKind};
 use nativane_win32::windows::Win32::Foundation::{HWND, LPARAM};
 use nativane_win32::windows::Win32::UI::Controls::BCM_GETIDEALSIZE;
+use nativane_win32::windows::Win32::UI::HiDpi::{
+    AreDpiAwarenessContextsEqual, DPI_AWARENESS_CONTEXT,
+    DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2, DPI_AWARENESS_CONTEXT_UNAWARE,
+    GetThreadDpiAwarenessContext, SetThreadDpiAwarenessContext,
+};
 use nativane_win32::windows::Win32::UI::Input::KeyboardAndMouse::VK_TAB;
 use nativane_win32::windows::Win32::UI::WindowsAndMessaging as wm;
 use nativane_win32::windows::core::{BOOL, w};
@@ -41,6 +46,79 @@ fn one_application_runs_after_the_other() {
     once();
     once();
     std::thread::scope(|scope| scope.spawn(once).join()).unwrap();
+}
+
+type BoxError = Box<dyn std::error::Error + Send + Sync>;
+
+fn is_thread(awareness: DPI_AWARENESS_CONTEXT) -> bool {
+    // SAFETY: takes numbers.
+    unsafe { AreDpiAwarenessContextsEqual(GetThreadDpiAwarenessContext(), awareness) }.as_bool()
+}
+
+fn be_unaware() {
+    // SAFETY: takes a constant.
+    unsafe { SetThreadDpiAwarenessContext(DPI_AWARENESS_CONTEXT_UNAWARE) };
+}
+
+/// A Window that closes at once, after `first` has run in a turn.
+fn closing_at_once(app: &Application, first: fn()) -> Result<(), BoxError> {
+    let window = app.create(WidgetKind::Window)?;
+    app.poster().post(move |app| {
+        first();
+        handled(app.close(window));
+    })?;
+    Ok(())
+}
+
+fn note_aware() {
+    assert!(is_thread(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2));
+}
+
+#[test]
+fn the_thread_has_its_awareness_of_the_scale_again_after_run() {
+    let _alone = alone();
+    be_unaware();
+    for _ in 0..2 {
+        nativane_win32::run(|app| closing_at_once(app, note_aware)).unwrap();
+        assert!(is_thread(DPI_AWARENESS_CONTEXT_UNAWARE));
+    }
+    // A panic of a handler leaves `run`, with the Window still there.
+    let panics = std::panic::catch_unwind(|| {
+        nativane_win32::run(|app| closing_at_once(app, || panic!("of the test")))
+    });
+    assert!(panics.is_err());
+    assert!(is_thread(DPI_AWARENESS_CONTEXT_UNAWARE));
+}
+
+/// It is aware from one step to the next, as the program asks for what the Window has.
+#[test]
+fn the_thread_has_its_awareness_of_the_scale_again_after_the_last_step() {
+    let _alone = alone();
+    be_unaware();
+    let (app, win32) = nativane_win32::application().unwrap();
+    closing_at_once(&app, note_aware).unwrap();
+    let at_once = Some(Duration::ZERO);
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while nativane_win32::step_application(&app, &win32, at_once).unwrap() {
+        note_aware();
+        assert!(Instant::now() < deadline, "the Window does not close");
+    }
+    assert!(is_thread(DPI_AWARENESS_CONTEXT_UNAWARE));
+}
+
+/// Of several on a thread, the last one that ends or goes gives it back.
+#[test]
+fn an_application_that_never_runs_gives_the_awareness_back_as_it_goes() {
+    let _alone = alone();
+    be_unaware();
+    let first = nativane_win32::application().unwrap();
+    nativane_win32::run(|app| closing_at_once(app, note_aware)).unwrap();
+    note_aware();
+    let second = nativane_win32::application().unwrap();
+    drop(first);
+    note_aware();
+    drop(second);
+    assert!(is_thread(DPI_AWARENESS_CONTEXT_UNAWARE));
 }
 
 /// The button in the title bar asks; the window stays until the application says.

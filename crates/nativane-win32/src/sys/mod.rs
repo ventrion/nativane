@@ -83,7 +83,7 @@ pub(crate) use host::{
 };
 pub(crate) use image::{Picture, Scaled, decode, decode_beside, draw_image};
 pub(crate) use looks::{
-    Colors, Styles, Theme, add_styles, be_aware_of_the_scale, darken, high_contrast, wants_dark,
+    Awareness, Colors, Styles, Theme, add_styles, darken, high_contrast, wants_dark,
 };
 pub(crate) use menu::{
     Entry, EntryKind, EntryState, Handle as MenuHandle, Popup, Press, add_bar, bar_height,

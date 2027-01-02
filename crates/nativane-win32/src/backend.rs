@@ -169,6 +169,8 @@ impl Node {
 }
 
 pub(crate) struct Shared {
+    /// For an application with a loop of its own: none for one within a program.
+    awareness: RefCell<Option<sys::Awareness>>,
     pub id: u64,
     pub sink: InputSink,
     pub requests: Arc<Requests>,
@@ -306,6 +308,30 @@ impl Win32 {
         }
     }
 
+    /// Runs rounds of the loop of the application. Its thread is aware of the scale of
+    /// each monitor in them, and until they are over: the thread has what it had before
+    /// once the application is finished, or has failed, or a panic leaves.
+    pub(crate) fn in_its_loop<T>(&self, app: &Application, rounds: impl FnOnce() -> T) -> T {
+        struct Rounds<'a>(&'a Win32, &'a Application);
+        impl Drop for Rounds<'_> {
+            fn drop(&mut self) {
+                if std::thread::panicking() || self.0.is_over(self.1) {
+                    self.0.with_awareness(sys::Awareness::let_go);
+                }
+            }
+        }
+        // It has held it before, so Windows does not refuse it.
+        self.with_awareness(|awareness| drop(awareness.hold()));
+        let _rounds = Rounds(self, app);
+        rounds()
+    }
+
+    fn with_awareness(&self, work: impl Fn(&sys::Awareness)) {
+        if let Some(shared) = self.0.upgrade() {
+            shared.awareness.borrow().iter().for_each(work);
+        }
+    }
+
     /// Has the loop of the program around run the turns.
     pub(crate) fn be_guest(&self) -> Result<(), BackendError> {
         let shared = self.0.upgrade();
@@ -388,7 +414,8 @@ impl Win32Backend {
     pub fn new(sink: InputSink) -> Result<Win32Backend, BackendError> {
         let failed =
             |what: &str, error: windows::core::Error| BackendError::new(format!("{what}: {error}"));
-        sys::be_aware_of_the_scale().map_err(|error| {
+        let awareness = sys::Awareness::default();
+        awareness.hold().map_err(|error| {
             failed(
                 "this Windows has no scale for each monitor (it needs version 1703)",
                 error,
@@ -396,6 +423,7 @@ impl Win32Backend {
         })?;
         let backend = Win32Backend::within(sink)?;
         backend.0.styles.keep();
+        backend.0.awareness.replace(Some(awareness));
         Ok(backend)
     }
 
@@ -428,6 +456,7 @@ impl Win32Backend {
 
         static NEXT: AtomicU64 = AtomicU64::new(0);
         let shared = Rc::new(Shared {
+            awareness: RefCell::default(),
             id: NEXT.fetch_add(1, Ordering::Relaxed),
             sink,
             requests: Arc::new(Requests::new(hub)),

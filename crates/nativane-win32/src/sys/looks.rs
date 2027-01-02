@@ -25,7 +25,7 @@ use windows::Win32::System::WindowsProgramming::{
 use windows::Win32::UI::Accessibility::{HCF_HIGHCONTRASTON, HIGHCONTRASTW};
 use windows::Win32::UI::Controls::SetWindowTheme;
 use windows::Win32::UI::HiDpi::{
-    DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2, SetThreadDpiAwarenessContext,
+    DPI_AWARENESS_CONTEXT, DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2, SetThreadDpiAwarenessContext,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
     SPI_GETHIGHCONTRAST, SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS, SystemParametersInfoW,
@@ -144,15 +144,62 @@ impl Drop for Active {
 
 /// Has Windows tell the scale of each monitor to the windows of this thread,
 /// instead of enlarging their pictures. Only for this thread, as the process may
-/// have other windows.
-pub(crate) fn be_aware_of_the_scale() -> Result<()> {
+/// have other windows. Returns what the thread was before.
+pub(crate) fn be_aware_of_the_scale() -> Result<DPI_AWARENESS_CONTEXT> {
     // SAFETY: takes a constant.
     let before =
         unsafe { SetThreadDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2) };
     if before.is_invalid() {
         return Err(Error::from_thread());
     }
-    Ok(())
+    Ok(before)
+}
+
+thread_local! {
+    /// How many [`Awareness`] of this thread hold, and what it was before the first.
+    static HOLDING: Cell<(usize, DPI_AWARENESS_CONTEXT)> = Cell::default();
+}
+
+/// One application's claim on the awareness of its thread. As long as one of the thread
+/// holds, it is aware of the scale of each monitor; the last to let go, or to be dropped,
+/// gives the thread back what it had. Windows that are still there keep their own.
+#[derive(Default)]
+pub(crate) struct Awareness {
+    is_held: Cell<bool>,
+}
+
+impl Awareness {
+    pub fn hold(&self) -> Result<()> {
+        let before = be_aware_of_the_scale()?;
+        if !self.is_held.replace(true) {
+            // Fails only while the thread ends, which needs nothing back.
+            let _ = HOLDING.try_with(|holding| {
+                let (count, first) = holding.get();
+                holding.set((count + 1, if count == 0 { before } else { first }));
+            });
+        }
+        Ok(())
+    }
+
+    pub fn let_go(&self) {
+        if !self.is_held.replace(false) {
+            return;
+        }
+        let _ = HOLDING.try_with(|holding| {
+            let (count, first) = holding.get();
+            holding.set((count - 1, first));
+            if count == 1 {
+                // SAFETY: takes what Windows has returned on this thread.
+                unsafe { SetThreadDpiAwarenessContext(first) };
+            }
+        });
+    }
+}
+
+impl Drop for Awareness {
+    fn drop(&mut self) {
+        self.let_go();
+    }
 }
 
 /// Whether the user has chosen dark applications.
