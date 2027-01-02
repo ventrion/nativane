@@ -74,6 +74,33 @@ pub fn wait_until(what: &str, mut condition: impl FnMut() -> bool) {
     tick.remove();
 }
 
+/// Changes something before each drawing of a window during the first half of the
+/// animations of GTK's theme that have begun just now, and waits for their end. They take
+/// 300 ms.
+#[track_caller]
+pub fn change_while_animated(window: &gtk4::Window, mut change: impl FnMut()) {
+    const HALF: i64 = 200_000;
+    let clock = window.frame_clock().unwrap();
+    let now = Rc::new(Cell::new(None));
+    let seen = Rc::clone(&now);
+    let handler = clock.connect_after_paint(move |clock| seen.set(Some(clock.frame_time())));
+    let mut first = None;
+    loop {
+        let last = now.get();
+        first = first.or(last);
+        let since = last.zip(first).map_or(0, |(last, first)| last - first);
+        if since > 2 * HALF {
+            break;
+        }
+        if since < HALF {
+            change();
+        }
+        window.queue_draw();
+        wait_until("the next frame", || now.get() != last);
+    }
+    clock.disconnect(handler);
+}
+
 /// Counts the keys that go down in a window or a popover, repeats as well. While a menu
 /// is open, GTK gives them to its popover, and not to the window.
 pub fn key_presses(window: &impl IsA<gtk4::Widget>) -> Rc<Cell<usize>> {

@@ -464,12 +464,21 @@ fn add_style(display: &gdk::Display) {
             let provider = gtk4::CssProvider::new();
             // The row of a Select that stands for no option takes no room, and
             // the theme would have a ProgressBar be 150 wide at least.
+            //
+            // It also animates the scroll bar of a context menu that opens, and the size
+            // with it, for 300 ms. That bar is hidden, but the menu may be no smaller than
+            // it. So a menu with one entry that gets its size again meanwhile, as entries
+            // change, becomes a little too small, and GTK closes it at the end (4.18,
+            // `gtk_popover_native_layout`). Only the colours change slowly here.
             let rows = list::CSS_NAME;
             let area = crate::text_area::CSS_NAME;
             let no_row = format!("popover listview > row.{}", select::NO_ROW);
+            let menu = crate::context_menu::NAME;
             provider.load_from_string(&format!(
                 ".nativane {{ margin: 0; }}\n\
                  {no_row} {{ min-height: 0; padding: 0; margin: 0; }}\n\
+                 .{menu} scrollbar, .{menu} scrollbar slider {{\n\
+                 transition-property: background-color, border-color; }}\n\
                  .nativane progressbar.horizontal > trough,\n\
                  .nativane progressbar.horizontal > trough > progress {{ min-width: 0; }}\n\
                  {rows}:focus-visible {{\n\
