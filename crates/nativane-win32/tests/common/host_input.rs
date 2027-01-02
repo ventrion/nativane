@@ -149,6 +149,24 @@ unsafe extern "system" fn procedure(
     }
 }
 
+fn register() {
+    static REGISTERED: Once = Once::new();
+    REGISTERED.call_once(|| {
+        // SAFETY: the name is static, and the procedure is a function of this module.
+        unsafe {
+            let class = wm::WNDCLASSW {
+                style: wm::CS_DBLCLKS,
+                lpfnWndProc: Some(procedure),
+                hInstance: GetModuleHandleW(None).unwrap().into(),
+                hCursor: wm::LoadCursorW(None, wm::IDC_ARROW).unwrap(),
+                lpszClassName: NAME,
+                ..Default::default()
+            };
+            assert_ne!(wm::RegisterClassW(&class), 0);
+        }
+    });
+}
+
 /// A control in no window that logs what it is told, as most that are drawn by themselves do
 /// what they do: it takes the pointer and the focus with a press.
 pub struct Logger {
@@ -159,22 +177,36 @@ pub struct Logger {
 
 impl Logger {
     pub fn new(width: f64, height: f64) -> Logger {
-        static REGISTERED: Once = Once::new();
-        REGISTERED.call_once(|| {
-            // SAFETY: the name is static, and the procedure is a function of this module.
-            unsafe {
-                let class = wm::WNDCLASSW {
-                    style: wm::CS_DBLCLKS,
-                    lpfnWndProc: Some(procedure),
-                    hInstance: GetModuleHandleW(None).unwrap().into(),
-                    hCursor: wm::LoadCursorW(None, wm::IDC_ARROW).unwrap(),
-                    lpszClassName: NAME,
-                    ..Default::default()
-                };
-                assert_ne!(wm::RegisterClassW(&class), 0);
-            }
-        });
+        register();
         let window = control("Nativane.Test.Logging", "", wm::WS_TABSTOP, width, height).unwrap();
+        Logger::of(window)
+    }
+
+    /// One that is a window of its own over another, at a place of the screen and not yet
+    /// shown, such as the list that a control opens.
+    pub fn popup(owner: HWND, (x, y): (i32, i32), (width, height): (i32, i32)) -> Logger {
+        register();
+        // SAFETY: takes handles and numbers, and the names are static.
+        let window = unsafe {
+            wm::CreateWindowExW(
+                wm::WS_EX_NOACTIVATE | wm::WS_EX_TOOLWINDOW,
+                NAME,
+                w!(""),
+                wm::WS_POPUP,
+                x,
+                y,
+                width,
+                height,
+                Some(owner),
+                None,
+                None,
+                None,
+            )
+        };
+        Logger::of(window.unwrap())
+    }
+
+    fn of(window: HWND) -> Logger {
         let (log, act) = (Log::default(), Rc::<RefCell<Option<Act>>>::default());
         let own = Logging {
             log: Rc::clone(&log),

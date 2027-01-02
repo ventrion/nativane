@@ -7,7 +7,9 @@
 //! of the queue, once more: one that would reach another window by then goes no further.
 //!
 //! The steps are a future, which the messages of the hub drive, so they also go on in a loop
-//! that is not ours, such as that of a menu or of a scroll bar.
+//! that is not ours, such as that of a menu or of a scroll bar. One that takes only some
+//! messages out of the queue does not take those: then another thread drives them, see
+//! [`Beat`].
 
 use std::cell::{Cell, RefCell};
 use std::collections::VecDeque;
@@ -24,11 +26,11 @@ use nativane_core::{
 use windows::Win32::Foundation::HWND;
 
 use crate::backend::{Shared, all_backends};
-use crate::event_loop::INPUT;
+use crate::event_loop::{BEAT, INPUT};
 use crate::scale::Scale;
 use crate::sys::{
     self,
-    host_input::{self as calls, Alone, Button, Event, Found, Held, Press},
+    host_input::{self as calls, Alone, Beat, Button, Event, Found, Held, Joined, Press},
 };
 
 /// How long Windows may take to pass an event on and to draw the window, the application for
@@ -49,6 +51,12 @@ pub(crate) struct HostInput {
     /// How many messages the hub was sent for this, and how many of them have come.
     sent: Cell<u64>,
     come: Cell<u64>,
+    /// What goes on while the thread is in a loop that leaves those in the queue, and how often
+    /// it has come.
+    beat: RefCell<Option<Beat>>,
+    beats: Cell<u64>,
+    /// Whether the thread is in such a loop, as far as is known.
+    is_loop_choosy: Cell<bool>,
     /// When a button went down last.
     pressed: Cell<Option<Instant>>,
 }
@@ -64,11 +72,35 @@ impl HostInput {
     /// The application ends. What is pressed is released by the `Drop` of [`Pointer`].
     pub fn end(&self) {
         self.is_over.set(true);
+        self.rest();
         let running = self.running.take();
         drop(running);
         let waiting = self.waiting.take();
         drop(waiting);
     }
+
+    /// Has the steps go on soon in a loop that takes only some messages. Each needs three.
+    fn hurry(&self) {
+        if let Some(beat) = &*self.beat.borrow() {
+            beat.hurry(3);
+        }
+    }
+
+    fn rest(&self) {
+        let beat = self.beat.take();
+        drop(beat);
+        self.is_loop_choosy.set(false);
+    }
+}
+
+/// What has told the hub that the input may go on.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) enum Woken {
+    /// A message that [`HostInput::wake`] has posted.
+    Posted,
+    Timer,
+    /// Another thread, in whatever loop this one is.
+    Sent,
 }
 
 /// Should the input panic, the next one can still be given.
@@ -88,24 +120,43 @@ impl Shared {
         if !input.is_busy.replace(true) {
             input.running.replace(Some(Box::pin(give_all(self.id))));
             calls::start_timer(self.hub);
+            input.beat.replace(Beat::new(self.hub, BEAT));
             input.wake(self.hub);
         }
     }
 
-    /// The hub was told that the input may go on, by a message or else by a timer.
-    pub fn go_on_with_input(&self, is_message: bool) {
+    /// The hub was told that the input may go on.
+    pub fn go_on_with_input(&self, woken: Woken) {
         let input = &self.host_input;
-        if is_message {
-            input.come.set(input.come.get() + 1);
+        if let Some(beat) = &*input.beat.borrow() {
+            match woken {
+                Woken::Sent => beat.come(),
+                Woken::Posted | Woken::Timer => beat.heard(),
+            }
         }
-        if self.busy.get() > 0 {
-            // The timer comes again.
+        match woken {
+            Woken::Posted => {
+                input.come.set(input.come.get() + 1);
+                input.is_loop_choosy.set(false);
+            }
+            Woken::Timer => {}
+            Woken::Sent => {
+                input.beats.set(input.beats.get() + 1);
+                if input.come.get() < input.sent.get() && !input.is_loop_choosy.replace(true) {
+                    input.hurry();
+                }
+            }
+        }
+        // What is sent also comes while something waits for another thread.
+        if self.busy.get() > 0 || self.nodes.try_borrow_mut().is_err() {
+            // The timer or the other thread comes again.
             return;
         }
         let Some(mut running) = input.running.take() else {
             if !input.is_busy.get() {
                 // A panic has ended it.
                 calls::stop_timer(self.hub);
+                input.rest();
             }
             return;
         };
@@ -114,11 +165,21 @@ impl Shared {
         if running.as_mut().poll(&mut context).is_ready() {
             drop(ready);
             calls::stop_timer(self.hub);
+            input.rest();
             return;
         }
         std::mem::forget(ready);
         if !input.is_over.get() {
             input.running.replace(Some(running));
+        }
+    }
+
+    /// The user comes back to a window behind another program, in which a press of an agent may
+    /// have given the focus already. Windows gives it to the window itself now.
+    pub fn keep_focus_of_input(&self, node: NodeId, window: HWND) {
+        let focus = sys::focus();
+        if focus != window && sys::contains(window, focus) {
+            self.save_focus(node, Some(focus));
         }
     }
 }
@@ -235,12 +296,21 @@ impl Target {
         if !sys::is_enabled_within(self.host) {
             return Err(ActionError::Disabled);
         }
-        if calls::shares_its_keys(self.root) {
-            let reason = "in the window of the NativeHost is one of another process or thread, \
-                          such as that of WebView2, which would get the same keys";
-            return Err(ActionError::NotPossible(reason.into()));
+        match calls::joined(self.root) {
+            None => Ok(()),
+            Some(Joined::Over) => {
+                let reason = "a dialog of Windows, or another window of another process or \
+                              thread, is over one of the application and has the same keys and \
+                              the same focus; it has to be closed first";
+                Err(ActionError::Behind(reason.into()))
+            }
+            Some(Joined::Otherwise) => {
+                let reason = "in a window of the application is one of another process or \
+                              thread, such as that of WebView2, which would get the same keys; \
+                              or the two were joined otherwise (AttachThreadInput)";
+                Err(ActionError::NotPossible(reason.into()))
+            }
         }
-        Ok(())
     }
 
     fn check_front(&self, top: NodeId) -> Result<(), ActionError> {
@@ -255,6 +325,10 @@ impl Target {
     fn check_menus(&self) -> Result<(), ActionError> {
         if !sys::has_windows_the_keys() && !calls::is_a_list_open() {
             return Ok(());
+        }
+        if calls::moving().is_some() {
+            let reason = "a window of the application is being moved or sized";
+            return Err(ActionError::Behind(reason.into()));
         }
         let reason = "a menu or a list is open, and has to be closed first; the key Escape closes \
                       one of the widget in the NativeHost";
@@ -367,6 +441,15 @@ async fn check_person() -> Result<(), ActionError> {
     }
 }
 
+/// The widget has Windows move or size a window with a press, as one does that draws the title
+/// of its window itself.
+fn moves() -> ActionError {
+    let reason = "the widget moves or sizes a window with this (WM_NCLBUTTONDOWN or \
+                  WM_SYSCOMMAND), for which Windows follows the real pointer; it was ended as \
+                  with Escape";
+    ActionError::NotPossible(reason.into())
+}
+
 const NOT_TAKEN: &str = "Windows has not passed the input on: no loop of the application has \
                          taken it out of the queue";
 
@@ -383,6 +466,17 @@ struct Pressed {
     button: Button,
     window: HWND,
     part: u32,
+}
+
+impl Pressed {
+    fn release(&self, part: u32, spot: Spot) -> Event {
+        Event::Button {
+            button: self.button,
+            press: Press::Up,
+            part,
+            at: spot.on_screen,
+        }
+    }
 }
 
 /// What the pointer does, in the eyes of the widget. Dropping it releases the button.
@@ -402,70 +496,89 @@ impl Pointer {
     /// Whom a user would release the button over: who has the pointer, or is there, or if
     /// nobody of the widget is, who has got the press.
     fn receiver(&self) -> Option<(Event, HWND)> {
-        let Pressed {
-            button,
-            window,
-            part,
-        } = self.pressed?;
-        let spot = self.spot?;
-        let target = &self.target;
-        if sys::has_windows_the_keys() {
-            return None;
-        }
-        if !target.is_there() {
-            // The widget is the application's again, and still waits for it.
-            let event = Event::Button {
-                button,
-                press: Press::Up,
-                part,
-                at: spot.on_screen,
-            };
-            let is_alive = sys::is_own_window(window) && target.has(window);
-            return is_alive.then_some((event, window));
-        }
-        let captured = calls::capture().filter(|window| target.has(*window));
-        let (window, part) = match (captured, calls::window_at(target.root, spot.on_screen)) {
+        let pressed = self.pressed?;
+        let (target, spot) = (&self.target, self.spot?);
+        let (window, part) = match (taker(), calls::window_at(target.root, spot.on_screen)) {
             (Some(window), _) => (window, calls::CLIENT),
-            (None, Found::Window(window, part)) if target.has(window) => (window, part),
-            _ => (window, part),
+            _ if is_menu_open() => return None,
+            (None, Found::Window(window, part)) if target.is_there() && target.has(window) => {
+                (window, part)
+            }
+            // Also if the widget is the application's again, and still waits for it.
+            _ => (pressed.window, pressed.part),
         };
-        let event = Event::Button {
-            button,
-            press: Press::Up,
-            part,
-            at: spot.on_screen,
-        };
-        let is_there = target.has(window) && hears_releases(window);
-        is_there.then_some((event, window))
+        let event = pressed.release(part, spot);
+        may_release(target, window).then_some((event, window))
     }
 }
 
-/// What has taken the pointer hears of the release also if something around it was disabled
-/// meanwhile, from a user too. Else it would keep the pointer, and the next click with it.
-fn hears_releases(window: HWND) -> bool {
-    calls::capture() == Some(window) || sys::is_enabled_within(window)
+/// Whether the release is for this window, at the moment.
+fn may_release(target: &Target, window: HWND) -> bool {
+    if calls::moving().is_some() {
+        return false;
+    }
+    if let Some(taker) = taker() {
+        return taker == window;
+    }
+    let is_waiting = !target.is_there() || sys::is_enabled_within(window);
+    !is_menu_open() && sys::is_own_window(window) && target.has(window) && is_waiting
+}
+
+/// Windows has the keys and the pointer then, and its loop ends as the user chooses something.
+fn is_menu_open() -> bool {
+    sys::has_windows_the_keys() && calls::moving().is_none()
+}
+
+/// The window that has taken the pointer since the press, as nobody else had it before. It
+/// hears of the release wherever it is, as from a user: one that the widget has opened, or one
+/// in a host that was disabled meanwhile. Else it would keep the pointer, and the next click
+/// with it. A menu has the pointer as well, but no use for the release.
+fn taker() -> Option<HWND> {
+    calls::capture().filter(|window| sys::is_own_window(*window) && !is_menu_open())
 }
 
 impl Drop for Pointer {
     fn drop(&mut self) {
         // The application ends. In all other cases it is released before.
-        if let Some((event, window)) = self.receiver().filter(|_| self.is_down.get()) {
-            let held = Held {
-                button: None,
-                ..self.held
-            };
+        let (true, Some(pressed), Some(spot)) = (self.is_down.get(), self.pressed, self.spot)
+        else {
+            return;
+        };
+        let held = Held {
+            button: None,
+            ..self.held
+        };
+        if let Some(window) = calls::moving() {
+            // Nobody else gets the next one, as the loop ends with this.
+            calls::post_plain(window, escape(), Held::default());
+            calls::post_plain(pressed.window, pressed.release(pressed.part, spot), held);
+        } else if let Some((event, window)) = self.receiver() {
             calls::post_plain(window, event, held);
         }
     }
 }
 
+/// What ends the loops of Windows that follow the real pointer.
+fn escape() -> Event {
+    Event::Key {
+        key: calls::Key::of(number::ESCAPE),
+        is_down: true,
+    }
+}
+
 impl Giving<'_> {
     /// Waits until all that is in the queue now is handled, or a loop is in the middle of it.
+    /// One that takes only some messages leaves the one that tells so. Then it has to be enough
+    /// that it has asked Windows for the next one again.
     async fn round(&self) {
         let input = &self.target.shared.host_input;
         input.wake(self.target.shared.hub);
-        let last = input.sent.get();
-        until(|| input.come.get() >= last).await;
+        let (last, beats) = (input.sent.get(), input.beats.get());
+        if input.is_loop_choosy.get() {
+            input.hurry();
+        }
+        let has_looked = || input.is_loop_choosy.get() && input.beats.get() > beats + 1;
+        until(|| input.come.get() >= last || has_looked()).await;
     }
 
     /// Gives an event to a window, and waits until it is handled, and the turns that it has
@@ -485,23 +598,29 @@ impl Giving<'_> {
             self.round().await;
         }
         self.alone.forget();
-        // An application that always has more to do is not waited for.
-        until(|| !self.request.is_turn_wanted()).await;
+        // An application that always has more to do is not waited for, nor one that has no
+        // turns now.
+        let input = &self.target.shared.host_input;
+        until(|| input.is_loop_choosy.get() || !self.request.is_turn_wanted()).await;
         self.alone.come()
     }
 
     /// Whether the event of this step has reached the widget, which the request then notes.
     fn check_arrived(&self, arrived: Option<bool>, step: InputStep) -> Result<(), ActionError> {
+        if arrived == Some(true) {
+            // Also if it has done with it what cannot go on.
+            self.request.given(step);
+        }
         if self.alone.has_dragged_out() {
             let reason = "the widget has begun to drag something out of itself (DoDragDrop), which \
                           follows the real pointer; it was ended as with Escape";
             return Err(ActionError::NotPossible(reason.into()));
         }
+        if calls::moving().is_some() {
+            return Err(moves());
+        }
         match arrived {
-            Some(true) => {
-                self.request.given(step);
-                Ok(())
-            }
+            Some(true) => Ok(()),
             Some(false) => {
                 // A Dialog or a menu that has come first is the better reason.
                 self.target.check_window()?;
@@ -651,31 +770,75 @@ impl Giving<'_> {
         pointer.held.button = None;
     }
 
-    /// Releases the button, if one is held.
-    async fn release(&self, pointer: &mut Pointer) {
+    /// Ends the loop of Windows in which a window follows the real pointer, if the press of this
+    /// request has begun one. The window goes back to its place. Returns whether there was one.
+    async fn end_move(&self, pointer: &Pointer) -> bool {
+        let moving = calls::moving().filter(|_| pointer.pressed.is_some());
+        let Some(window) = moving else {
+            return false;
+        };
+        let held = Held {
+            button: pointer.held.button,
+            ..Held::default()
+        };
+        let is_moving = move || calls::moving() == Some(window);
+        self.give(window, escape(), held, is_moving).await;
+        until(|| calls::moving().is_none()).await;
+        true
+    }
+
+    /// Releases the button, if one is held. An error says what else the press has led to.
+    async fn release(&self, pointer: &mut Pointer) -> Result<(), ActionError> {
         if self.alone.has_dragged_out() {
             // With the button up it would drop what it drags.
             until(|| !self.alone.is_dragging_out()).await;
         }
-        let receiver = pointer.receiver();
-        let is_held = pointer.pressed.is_some();
+        let has_moved = self.end_move(pointer).await;
         self.alone.hold(None);
         pointer.held.button = None;
-        if let Some((event, window)) = receiver {
+        let mut is_lost = false;
+        // Who has the pointer may be another one by the time that the release comes.
+        for _ in 0..3 {
+            let Some((event, window)) = pointer.receiver() else {
+                is_lost = false;
+                break;
+            };
             let there = self.target.clone();
             let is_down = Rc::clone(&pointer.is_down);
             let is_allowed = move || {
-                is_down.set(false);
-                let is_waiting = hears_releases(window) || !there.is_there();
-                there.has(window) && is_waiting && !sys::has_windows_the_keys()
+                let is_receiver = may_release(&there, window);
+                is_down.set(!is_receiver);
+                is_receiver
             };
-            self.give(window, event, pointer.held, is_allowed).await;
+            let arrived = self.give(window, event, pointer.held, is_allowed).await;
+            is_lost = arrived != Some(true);
+            if arrived.is_none() && pointer.receiver().is_some() {
+                // Whenever a loop takes it, so that it does not stay pressed for ever.
+                calls::post_plain(window, event, pointer.held);
+            }
+            if arrived != Some(false) {
+                break;
+            }
         }
+        let has_moved = self.end_move(pointer).await || has_moved;
+        let is_held = pointer.pressed.is_some();
         self.let_go(pointer);
-        let Some(spot) = pointer.spot.filter(|_| is_held) else {
+        self.leave(pointer, is_held).await;
+        match (has_moved, is_lost) {
+            (true, _) => Err(moves()),
+            (false, true) => Err(failed(
+                "the widget has not got the release of the button yet: no loop of the \
+                 application has taken it out of the queue",
+            )),
+            (false, false) => Ok(()),
+        }
+    }
+
+    /// The widget had the pointer wherever it was while the button was held, and has it no more.
+    async fn leave(&self, pointer: &Pointer, was_held: bool) {
+        let Some(spot) = pointer.spot.filter(|_| was_held) else {
             return;
         };
-        // The widget had the pointer wherever it was, and has it no more.
         let found = calls::window_at(self.target.root, spot.on_screen);
         let is_over = matches!(found, Found::Window(window, _) if self.target.has(window));
         if !is_over && calls::capture().is_none() {
@@ -720,7 +883,7 @@ impl Giving<'_> {
                     self.press(pointer, *step, button, last).await?;
                     last = pointer.pressed;
                 }
-                InputStep::Up(_) => self.release(pointer).await,
+                InputStep::Up(_) => self.release(pointer).await?,
                 InputStep::Wheel(notches) => {
                     let spot = pointer.spot.ok_or(ActionError::NotReady)?;
                     for _ in 0..notches.unsigned_abs() {
@@ -870,10 +1033,15 @@ async fn give(
         }
     };
     if !alone.is_possible() {
-        let reason = "Windows does not let the program see its own messages (WH_GETMESSAGE)";
+        let reason = match cfg!(target_pointer_width = "64") {
+            true => "Windows does not let the program see its own messages (WH_GETMESSAGE)",
+            false => "a program for 32-bit Windows cannot tell this input from that of the person",
+        };
         return Err(ActionError::NotPossible(reason.into()));
     }
     let target = Target::of(shared, node)?;
+    // One that has just been closed is gone in a moment.
+    until(|| calls::joined(target.root) != Some(Joined::Over)).await;
     target.check_window()?;
     let giving = Giving {
         target: &target,
@@ -893,9 +1061,8 @@ async fn give(
         spot: None,
     };
     let result = giving.give_pointer(&mut pointer).await;
-    // Whatever has failed.
-    giving.release(&mut pointer).await;
-    result
+    // Whatever has failed. What the press has led to says more than that.
+    giving.release(&mut pointer).await.and(result)
 }
 
 // ------------------------------------------------------------ the keys -----

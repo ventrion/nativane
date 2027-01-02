@@ -7,8 +7,9 @@ use std::io::{BufRead, BufReader, Read, Write};
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::process::{Child, Command, Stdio};
 use std::rc::Rc;
-use std::sync::mpsc::channel;
+use std::sync::mpsc::{Sender, channel};
 use std::sync::{Arc, Mutex};
+use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
 use nativane_core::{
@@ -18,9 +19,7 @@ use nativane_core::{
 use nativane_win32::windows::Win32::Foundation::{
     DRAGDROP_S_CANCEL, DRAGDROP_S_DROP, DRAGDROP_S_USEDEFAULTCURSORS, HWND, POINT, POINTL, S_OK,
 };
-use nativane_win32::windows::Win32::Graphics::Gdi::{
-    ClientToScreen, CreateRectRgn, ScreenToClient, SetWindowRgn,
-};
+use nativane_win32::windows::Win32::Graphics::Gdi::{CreateRectRgn, ScreenToClient, SetWindowRgn};
 use nativane_win32::windows::Win32::System::Com::IDataObject;
 use nativane_win32::windows::Win32::System::Ole::{
     DROPEFFECT, DROPEFFECT_COPY, DROPEFFECT_NONE, DoDragDrop, IDropSource, IDropSource_Impl,
@@ -28,6 +27,7 @@ use nativane_win32::windows::Win32::System::Ole::{
     RevokeDragDrop,
 };
 use nativane_win32::windows::Win32::System::SystemServices::{MK_LBUTTON, MODIFIERKEYS_FLAGS};
+use nativane_win32::windows::Win32::System::Threading::AttachThreadInput;
 use nativane_win32::windows::Win32::UI::Input::KeyboardAndMouse::{
     EnableWindow, GetCapture, GetFocus, SetFocus, VIRTUAL_KEY, VK_CONTROL, VK_END, VK_F, VK_F24,
     VK_MENU, VK_RIGHT, VK_SHIFT,
@@ -42,6 +42,7 @@ use nativane_win32::{attach, control};
 
 use crate::common::host_input::*;
 use crate::common::layout::rescale;
+use crate::files::{Scene, focus_in, front};
 use crate::support::{Ui, content, is_in_menu, outer, post, send, thread};
 use crate::user;
 
@@ -379,70 +380,154 @@ fn nothing_is_given_while_the_person_holds_a_button_or_a_key() {
     form.ui.events(1);
 }
 
-/// What the browser of WebView2 has in a window: Windows would give it the same keys.
-#[test]
-fn a_window_of_another_thread_gets_nothing() {
-    let form = Form::new();
-    form.input(&press(1.0, 1.0)).unwrap();
-    form.logger.take();
-    let around = form.logger.window.0 as isize;
-    let (tell, told) = channel();
-    let (end, ended) = channel::<()>();
-    let other = std::thread::spawn(move || {
-        let style = wm::WS_CHILD | wm::WS_VISIBLE;
-        // SAFETY: takes handles and numbers, and the names are static. The window is destroyed
-        // by its own thread.
-        unsafe {
-            let around = Some(HWND(around as *mut _));
-            let window = wm::CreateWindowExW(
-                wm::WINDOW_EX_STYLE(0),
-                w!("Edit"),
-                w!(""),
-                style,
-                0,
-                0,
-                50,
-                50,
-                around,
-                None,
-                None,
-                None,
-            )
-            .unwrap();
+/// A window of another thread, until this is dropped. It gets its messages.
+struct Foreign {
+    window: HWND,
+    end: Option<Sender<()>>,
+    thread: Option<JoinHandle<String>>,
+}
+
+impl Foreign {
+    /// `make` is called on that thread.
+    #[track_caller]
+    fn new(ui: &Ui, make: impl FnOnce() -> HWND + Send + 'static) -> Foreign {
+        let (tell, told) = channel();
+        let (end, ended) = channel::<()>();
+        let thread = std::thread::spawn(move || {
+            let window = make();
             tell.send(window.0 as isize).unwrap();
             while ended.try_recv().is_err() {
                 let mut message = wm::MSG::default();
-                while wm::PeekMessageW(&mut message, None, 0, 0, wm::PM_REMOVE).as_bool() {
-                    wm::DispatchMessageW(&message);
+                // SAFETY: the message is there for the call to write into.
+                unsafe {
+                    while wm::PeekMessageW(&mut message, None, 0, 0, wm::PM_REMOVE).as_bool() {
+                        wm::DispatchMessageW(&message);
+                    }
                 }
                 std::thread::yield_now();
             }
             let text = content(window);
-            wm::DestroyWindow(window).unwrap();
+            // SAFETY: the window belongs to this thread.
+            unsafe { wm::DestroyWindow(window) }.unwrap();
             text
+        });
+        let mut window = None;
+        ui.wait_for("the other window", || {
+            window = window.or(told.try_recv().ok());
+            window.is_some()
+        });
+        ui.settle();
+        Foreign {
+            window: HWND(window.unwrap() as *mut _),
+            end: Some(end),
+            thread: Some(thread),
         }
-    });
-    let mut window = None;
-    form.ui.wait_for("the other window", || {
-        window = window.or(told.try_recv().ok());
-        window.is_some()
-    });
-    form.ui.settle();
-    form.logger.take();
-    // Also beside it, as both threads have the same keys now.
-    for input in [press(5.0, 5.0), press(90.0, 5.0), keys(&["a"]), text("a")] {
-        let result = form.input(&input);
-        let Err(ActionError::NotPossible(why)) = result else {
-            panic!("{input:?}: {result:?}");
-        };
-        assert!(why.contains("another process or thread"), "{why}");
     }
-    end.send(()).unwrap();
-    form.ui.wait_for("the other thread", || other.is_finished());
-    assert_eq!(other.join().unwrap(), "");
+
+    /// What has been typed into it.
+    #[track_caller]
+    fn end(mut self, ui: &Ui) -> String {
+        self.end.take().unwrap().send(()).unwrap();
+        let thread = self.thread.take().unwrap();
+        ui.wait_for("the other thread", || thread.is_finished());
+        thread.join().unwrap()
+    }
+}
+
+/// A text field in or over a window, or in none.
+fn foreign_field(around: isize, style: WINDOW_STYLE) -> HWND {
+    let around = (around != 0).then_some(HWND(around as *mut _));
+    // SAFETY: takes handles and numbers, and the names are static.
+    unsafe {
+        let extra = wm::WS_EX_NOACTIVATE;
+        let (class, name) = (w!("Edit"), w!(""));
+        wm::CreateWindowExW(
+            extra, class, name, style, 0, 0, 50, 50, around, None, None, None,
+        )
+    }
+    .unwrap()
+}
+
+/// Whatever joins the input of two threads, both have the same keys and the same focus then:
+/// a window in one of the application, such as that of the browser of WebView2, one over it,
+/// such as a dialog of Windows, and a program that asks for it.
+#[test]
+fn a_window_of_another_thread_gets_nothing() {
+    let form = Form::new();
+    let (other, _) = form.ui.window(&[]);
+    form.ui.settle();
+    form.input(&press(1.0, 1.0)).unwrap();
     form.logger.take();
-    form.input(&press(5.0, 5.0)).unwrap();
-    assert!(form.logger.has("left down"));
+    let widget = form.logger.window.0 as isize;
+    let [own, other] = [form.window, other].map(|window| form.ui.handle(window).0 as isize);
+    let ours = thread();
+    for how in ["in it", "in another", "over it", "over another", "joined"] {
+        let make = move || match how {
+            "in it" => foreign_field(widget, wm::WS_CHILD | wm::WS_VISIBLE),
+            "in another" => foreign_field(other, wm::WS_CHILD | wm::WS_VISIBLE),
+            "over it" => foreign_field(own, wm::WS_POPUP),
+            "over another" => foreign_field(other, wm::WS_POPUP),
+            _ => {
+                let window = foreign_field(0, wm::WS_POPUP);
+                // SAFETY: takes numbers.
+                let is_joined = unsafe { AttachThreadInput(thread(), ours, true) };
+                assert!(is_joined.as_bool());
+                window
+            }
+        };
+        let foreign = Foreign::new(&form.ui, make);
+        form.logger.take();
+        // Also beside it, as both threads have the same keys now.
+        for input in [press(5.0, 5.0), press(90.0, 5.0), keys(&["a"]), text("a")] {
+            let result = form.input(&input);
+            let Err(ActionError::NotPossible(why) | ActionError::Behind(why)) = result else {
+                panic!("{how}: {input:?}: {result:?}");
+            };
+            assert!(why.contains("another process or thread"), "{how}: {why}");
+        }
+        assert!(!form.logger.has("left") && !form.logger.has("key"), "{how}");
+        assert_eq!(content(foreign.window), "");
+        assert_eq!(foreign.end(&form.ui), "");
+        form.logger.take();
+        form.input(&press(5.0, 5.0)).unwrap();
+        assert!(form.logger.has("left down"), "{how}");
+    }
+}
+
+/// The dialogs for files run on a thread of their own, and disable only the window that they
+/// are over. The person may be typing a name there.
+#[test]
+fn a_dialog_for_files_over_another_window_keeps_the_keyboard() {
+    let scene = Scene::new();
+    let (ui, app) = (&scene.ui, &scene.ui.app);
+    let host = app.create(WidgetKind::NativeHost).unwrap();
+    ui.window(&[host]);
+    let logger = Logger::new(200.0, 60.0);
+    attach(app, host, logger.window).unwrap();
+    ui.settle();
+    // It has the focus of its window.
+    app.focus(host).unwrap();
+    ui.settle();
+    user::bring_to_front(ui, scene.window);
+    let node = scene.open(WidgetKind::SaveDialog, &[]);
+    let dialog = scene.dialog();
+    let field = focus_in(dialog);
+    let before = content(field);
+    logger.take();
+    for input in [keys(&["Up"]), text("a"), press(5.0, 5.0), hover(5.0, 5.0)] {
+        let result = give(ui, host, &input);
+        println!("{input:?}: {result:?}, focus {:?}", focus_in(dialog));
+        assert!(matches!(result, Err(ActionError::Behind(_))), "{result:?}");
+        assert_eq!((front(), focus_in(dialog)), (dialog, field), "{input:?}");
+    }
+    ui.settle();
+    assert_eq!(logger.take(), Vec::<String>::new());
+    assert_eq!(content(field), before);
+    app.destroy(node).unwrap();
+    scene.wait_until_it_is_gone();
+    ui.settle();
+    give(ui, host, &press(5.0, 5.0)).unwrap();
+    assert!(logger.has("left up"));
 }
 
 /// The platform is asked what is there: a neighbour in front, one that is not seen or takes
@@ -1153,36 +1238,6 @@ fn a_scroll_bar_and_a_slider_are_dragged() {
     assert_eq!(value(), before + 2);
 }
 
-/// Windows has a loop that waits for a drag to begin. It looks at the real pointer, which is
-/// elsewhere, so it takes each press for one, but it ends and the control gets the rest.
-#[test]
-fn a_control_that_waits_for_a_drag_sees_it() {
-    use nativane_win32::windows::Win32::UI::Input::KeyboardAndMouse::DragDetect;
-    let form = Form::new();
-    let seen = Rc::new(RefCell::new(Vec::new()));
-    let noted = Rc::clone(&seen);
-    form.logger.act(move |window, message, _, place| {
-        (message == wm::WM_LBUTTONDOWN).then(|| {
-            let mut at = POINT {
-                x: (place.0 & 0xffff) as i32,
-                y: (place.0 >> 16) as i32,
-            };
-            // SAFETY: takes a handle and a point.
-            let is_drag = unsafe {
-                let _ = ClientToScreen(window, &mut at);
-                DragDetect(window, at)
-            };
-            noted.borrow_mut().push(is_drag.as_bool());
-            0
-        })
-    });
-    form.input(&press(10.0, 10.0)).unwrap();
-    assert_eq!(seen.borrow().len(), 1);
-    form.input(&drag(&[(10.0, 10.0), (50.0, 10.0), (60.0, 10.0)]))
-        .unwrap();
-    assert_eq!(seen.borrow().last(), Some(&true));
-}
-
 /// The objects of COM may be called on any thread.
 type Heard = Arc<Mutex<Vec<String>>>;
 
@@ -1272,14 +1327,22 @@ fn nothing_is_dragged_out_of_the_widget() {
     let place = user::middle(after);
     user::move_pointer(place.x, place.y);
     form.ui.settle();
-    for captures in [true, false] {
+    let way = drag(&[(10.0, 10.0), (50.0, 10.0), (90.0, 10.0)]);
+    // The widget has got what it begins with.
+    for (begins, captures, input, given) in [
+        (wm::WM_MOUSEMOVE, true, &way, "2 of 3 places"),
+        (wm::WM_MOUSEMOVE, false, &way, "2 of 3 places"),
+        (
+            wm::WM_LBUTTONDOWN,
+            false,
+            &press(10.0, 10.0),
+            "1 of 1 click",
+        ),
+    ] {
         let noted = Arc::clone(&source);
         let is_dragging = Rc::new(Cell::new(false));
         form.logger.act(move |_, message, held, _| {
-            let is_drag = message == wm::WM_MOUSEMOVE && held.0 & 1 != 0;
-            if message == wm::WM_LBUTTONDOWN && !captures {
-                return Some(0);
-            }
+            let is_drag = message == begins && held.0 & 1 != 0;
             if is_drag && !is_dragging.replace(true) {
                 let from: IDropSource = Source(Arc::clone(&noted)).into();
                 let mut effect = DROPEFFECT_NONE;
@@ -1291,14 +1354,14 @@ fn nothing_is_dragged_out_of_the_widget() {
                 };
                 noted.lock().unwrap().push(format!("{result:?}"));
             }
-            None
+            (message == wm::WM_LBUTTONDOWN && !captures).then_some(0)
         });
         let before = (pointer(), keyboard());
-        let result = form.input(&drag(&[(10.0, 10.0), (50.0, 10.0), (90.0, 10.0)]));
-        println!("captures: {captures}: {result:?} {source:?} {below:?}");
+        let result = form.input(input);
+        println!("{given}, captures: {captures}: {result:?} {source:?} {below:?}");
         let why = result.unwrap_err().to_string();
         assert!(why.contains("DoDragDrop"), "{why}");
-        assert!(why.starts_with("after 1 of 3 places"), "{why}");
+        assert!(why.starts_with(&format!("after {given}")), "{why}");
         let source = std::mem::take(&mut *source.lock().unwrap());
         assert!(!source.iter().any(|line| line == "drop"), "{source:?}");
         assert!(source.iter().any(|line| line == "cancel"), "{source:?}");

@@ -50,6 +50,10 @@ pub(crate) const GROUPS: u32 = 7;
 #[cfg(feature = "host-input")]
 pub(crate) const INPUT: u32 = 8;
 
+/// The same, sent by another thread, as nothing that is posted or a timer has come for a while.
+#[cfg(feature = "host-input")]
+pub(crate) const BEAT: u32 = 9;
+
 /// How long messages may hold up a turn, if there is no end of them: a control
 /// that draws itself whenever it has done so, for example. Input alone comes no
 /// faster than a user makes it.

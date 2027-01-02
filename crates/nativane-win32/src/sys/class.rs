@@ -1126,6 +1126,15 @@ pub(crate) fn post(window: HWND, message: u32) -> bool {
     unsafe { wm::PostMessageW(Some(window), POSTED + message, WPARAM(0), LPARAM(0)) }.is_ok()
 }
 
+/// The same for a thread that may be in a loop which takes only some messages out of the
+/// queue. This one never goes there: Windows hands it on as soon as the thread looks for any.
+/// Does not wait for that. Not for the thread of the window, which would have it at once.
+#[cfg(feature = "host-input")]
+pub(super) fn send_from_outside(window: HWND, message: u32) -> bool {
+    // SAFETY: the message has no pointers.
+    unsafe { wm::SendNotifyMessageW(window, POSTED + message, WPARAM(0), LPARAM(0)) }.is_ok()
+}
+
 /// Has the window told [`Message::Timer`] once there is nothing else to do, after
 /// the shortest time that Windows knows for this.
 pub(crate) fn start_timer(window: HWND) {

@@ -54,14 +54,14 @@ impl Drop for Folder {
     }
 }
 
-struct Scene {
-    ui: Ui,
-    window: NodeId,
-    input: NodeId,
+pub struct Scene {
+    pub ui: Ui,
+    pub window: NodeId,
+    pub input: NodeId,
 }
 
 impl Scene {
-    fn new() -> Scene {
+    pub fn new() -> Scene {
         let ui = Ui::new();
         let input = ui.node(WidgetKind::TextInput, &[]);
         let (window, _) = ui.window(&[input]);
@@ -73,7 +73,7 @@ impl Scene {
         Scene { ui, window, input }
     }
 
-    fn open(&self, kind: WidgetKind, set: &[(PropertyId, Value)]) -> NodeId {
+    pub fn open(&self, kind: WidgetKind, set: &[(PropertyId, Value)]) -> NodeId {
         self.open_over(self.window, kind, set)
     }
 
@@ -89,7 +89,7 @@ impl Scene {
     /// screen, not only in front with the keyboard in its field: Windows does that before
     /// it has read the folder, and uses an Escape for nothing while it reads.
     #[track_caller]
-    fn dialog(&self) -> HWND {
+    pub fn dialog(&self) -> HWND {
         let mut found = None;
         self.ui.wait_for("the dialog of Windows is ready", || {
             found = dialogs().first().copied();
@@ -144,7 +144,7 @@ impl Scene {
     }
 
     #[track_caller]
-    fn wait_until_it_is_gone(&self) {
+    pub fn wait_until_it_is_gone(&self) {
         let since = Instant::now();
         let mut is_told = false;
         self.ui.wait_for("the dialog is gone", || {
@@ -172,7 +172,7 @@ impl Scene {
     }
 }
 
-fn front() -> HWND {
+pub fn front() -> HWND {
     // SAFETY: takes nothing.
     unsafe { wm::GetForegroundWindow() }
 }
@@ -212,7 +212,7 @@ fn class_of(window: HWND) -> String {
 }
 
 /// What has the keyboard in a window of another thread.
-fn focus_in(window: HWND) -> HWND {
+pub fn focus_in(window: HWND) -> HWND {
     let mut info = wm::GUITHREADINFO {
         cbSize: size_of::<wm::GUITHREADINFO>() as u32,
         ..Default::default()

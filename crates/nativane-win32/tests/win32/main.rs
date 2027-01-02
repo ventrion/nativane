@@ -17,6 +17,8 @@ mod group_changes;
 mod groups;
 #[cfg(feature = "host-input")]
 mod host_input;
+#[cfg(feature = "host-input")]
+mod host_loops;
 mod image;
 mod input;
 mod layout;

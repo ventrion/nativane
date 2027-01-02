@@ -6,10 +6,18 @@
 //! message out of the queue. So nothing of the person is ever mistaken for it, and nothing that
 //! is no longer wanted arrives. For as long as the message is handled, the thread has the keys
 //! that belong to it, and no other thread does.
+//!
+//! Loops that take only some messages, such as those of one window, leave what the backend has
+//! posted to itself in the queue. So another thread, the [`Beat`], sends something as well when
+//! nothing comes: whatever a loop asks Windows for, it is given what was sent first.
 
 use std::cell::{Cell, RefCell};
 use std::collections::HashSet;
 use std::rc::Rc;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
+use std::thread::JoinHandle;
+use std::time::{Duration, Instant};
 
 use windows::Win32::Foundation::{COLORREF, HWND, LPARAM, LRESULT, POINT, RECT, WPARAM};
 use windows::Win32::Graphics::Gdi::{
@@ -152,10 +160,7 @@ pub(crate) fn on_screen(window: HWND, (x, y): (i32, i32)) -> (i32, i32) {
 /// Another window of the application that lies over a window at a place, as it belongs to
 /// that, such as one that a control has opened. Not the small ones with a hint.
 pub(crate) fn popup_over(root: HWND, (x, y): (i32, i32)) -> Option<HWND> {
-    let belongs = |window: &HWND| {
-        let owners = std::iter::successors(owner(*window), |next| owner(*next));
-        owners.take(16).any(|owner| owner == root)
-    };
+    let belongs = |window: &HWND| owners(*window).any(|owner| owner == root);
     let mut all = windows_of_thread().into_iter();
     all.find(|window| {
         is_visible(*window)
@@ -190,16 +195,93 @@ fn windows_of_thread() -> Vec<HWND> {
     all
 }
 
-/// Whether something in a window belongs to another thread or process, such as the browser of
-/// WebView2. Windows gives both threads the same keys then.
-pub(crate) fn shares_its_keys(root: HWND) -> bool {
-    let mut all = vec![root];
-    // SAFETY: `all` is there until the call returns, and `note` uses it as what it is.
-    let _ = unsafe {
-        let place = LPARAM(&raw mut all as isize);
-        wm::EnumChildWindows(Some(root), Some(note), place)
+/// All windows of the session that are in no other, whosever they are.
+fn windows_of_all() -> Vec<HWND> {
+    let mut all = Vec::<HWND>::new();
+    // SAFETY: as above.
+    let _ = unsafe { wm::EnumWindows(Some(note), LPARAM(&raw mut all as isize)) };
+    all
+}
+
+/// The windows that a window is over, as it belongs to them. There is no end if a program
+/// makes a circle.
+fn owners(window: HWND) -> impl Iterator<Item = HWND> {
+    std::iter::successors(owner(window), |next| owner(*next)).take(16)
+}
+
+/// How this thread has come to have its input together with another one: the same keys, the
+/// same focus and the same active window, whichever of the two a window belongs to.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) enum Joined {
+    /// A window of the other is over one of this thread, such as a dialog for files.
+    Over,
+    /// One is in a window of the other, such as that of the browser of WebView2, or a program
+    /// has asked for it (`AttachThreadInput`).
+    Otherwise,
+}
+
+/// Windows has no function that tells it. It joins two threads as soon as a window of one is
+/// in or over one of the other, which can be looked at. What a program or a hook has joined
+/// shows once one of the windows is active, as both threads name the same one then.
+pub(crate) fn joined(root: HWND) -> Option<Joined> {
+    let is_foreign = |window: HWND| !is_own_window(window);
+    let own = windows_of_thread();
+    let has_foreign = |window: &HWND| {
+        let mut all = Vec::<HWND>::new();
+        // SAFETY: `all` is there until the call returns, and `note` uses it as what it is.
+        let _ = unsafe {
+            let place = LPARAM(&raw mut all as isize);
+            wm::EnumChildWindows(Some(*window), Some(note), place)
+        };
+        all.into_iter().chain(owners(*window)).any(is_foreign)
     };
-    all.into_iter().any(|window| !is_own_window(window))
+    if is_foreign(root) || own.iter().any(has_foreign) {
+        return Some(Joined::Otherwise);
+    }
+    let others: Vec<HWND> = windows_of_all()
+        .into_iter()
+        .filter(|w| is_foreign(*w))
+        .collect();
+    if others
+        .iter()
+        .any(|window| owners(*window).any(is_own_window))
+    {
+        return Some(Joined::Over);
+    }
+    // SAFETY: takes nothing.
+    let ours = of_thread(unsafe { GetCurrentThreadId() })?;
+    // SAFETY: takes a handle, valid or not.
+    let thread = |window: &HWND| unsafe { wm::GetWindowThreadProcessId(*window, None) };
+    let threads: HashSet<u32> = others.iter().map(thread).collect();
+    let is_same = |one: HWND, other: HWND| !one.is_invalid() && one == other;
+    let has_same = |other: wm::GUITHREADINFO| {
+        is_same(ours.hwndActive, other.hwndActive)
+            || is_same(ours.hwndFocus, other.hwndFocus)
+            || is_same(ours.hwndCapture, other.hwndCapture)
+    };
+    let mut all = threads.into_iter().filter(|thread| *thread != 0);
+    let is_joined = all.any(|thread| of_thread(thread).is_some_and(has_same));
+    is_joined.then_some(Joined::Otherwise)
+}
+
+/// What Windows tells of the input of a thread.
+fn of_thread(thread: u32) -> Option<wm::GUITHREADINFO> {
+    let mut info = wm::GUITHREADINFO {
+        cbSize: size_of::<wm::GUITHREADINFO>() as u32,
+        ..Default::default()
+    };
+    // SAFETY: `info` says how large it is, and is there for the call to write into.
+    unsafe { wm::GetGUIThreadInfo(thread, &mut info) }.ok()?;
+    Some(info)
+}
+
+/// The window that the user moves or sizes: Windows has a loop then in which it follows the
+/// real pointer.
+pub(crate) fn moving() -> Option<HWND> {
+    // SAFETY: takes nothing.
+    let info = of_thread(unsafe { GetCurrentThreadId() })?;
+    let is_moving = info.flags.0 & wm::GUI_INMOVESIZE.0 != 0;
+    is_moving.then_some(info.hwndMoveSize)
 }
 
 /// The window of this thread that gets the pointer wherever it is.
@@ -635,6 +717,99 @@ pub(crate) fn stop_timer(window: HWND) {
 
 const TIMER: usize = 2;
 
+/// Another thread that sends a message to a window of this one whenever that has not heard of
+/// anything else for some time. Dropping it ends that.
+pub(crate) struct Beat {
+    known: Arc<Known>,
+    thread: Option<JoinHandle<()>>,
+}
+
+/// What both threads know.
+#[derive(Default)]
+struct Known {
+    is_over: AtomicBool,
+    /// Whether the window has heard of something since the other thread has looked last.
+    is_awake: AtomicBool,
+    /// Whether the last one has not come yet, as this thread does something else. There is
+    /// never more than one.
+    is_on_its_way: AtomicBool,
+    /// How many are wanted without that time between them.
+    wanted: AtomicU32,
+}
+
+impl Beat {
+    /// Between two that are wanted, and how often the other thread looks.
+    const PAUSE: Duration = Duration::from_millis(50);
+    /// How long it is silent first. `DragDetect`, and Windows itself after a press on the title
+    /// of a window, wait for the next input of the person, and give up after 500 ms without
+    /// any message, whatever the time for a double click is. Each that comes has them begin
+    /// again.
+    const SILENCE: Duration = Duration::from_millis(750);
+
+    /// `None` if Windows gives the program no other thread.
+    pub fn new(window: HWND, message: u32) -> Option<Beat> {
+        let known = Arc::<Known>::default();
+        let (its, window) = (Arc::clone(&known), window.0 as isize);
+        let beat = move || {
+            let mut since = Instant::now();
+            loop {
+                std::thread::park_timeout(Beat::PAUSE);
+                if its.is_over.load(Ordering::SeqCst) {
+                    return;
+                }
+                if its.is_awake.swap(false, Ordering::SeqCst) {
+                    since = Instant::now();
+                    continue;
+                }
+                let one_less = |wanted: u32| wanted.checked_sub(1);
+                let wanted = &its.wanted;
+                let is_wanted = wanted.fetch_update(Ordering::SeqCst, Ordering::SeqCst, one_less);
+                if is_wanted.is_err() && since.elapsed() < Beat::SILENCE
+                    || its.is_on_its_way.swap(true, Ordering::SeqCst)
+                {
+                    continue;
+                }
+                since = Instant::now();
+                if !super::class::send_from_outside(HWND(window as *mut _), message) {
+                    its.is_on_its_way.store(false, Ordering::SeqCst);
+                }
+            }
+        };
+        let thread = std::thread::Builder::new().name("nativane-input".into());
+        let thread = thread.spawn(beat).ok()?;
+        Some(Beat {
+            known,
+            thread: Some(thread),
+        })
+    }
+
+    /// The window has heard of it.
+    pub fn come(&self) {
+        self.known.is_on_its_way.store(false, Ordering::SeqCst);
+    }
+
+    /// So many more are to come soon.
+    pub fn hurry(&self, count: u32) {
+        self.known.wanted.store(count, Ordering::SeqCst);
+    }
+
+    /// The window has heard of something else.
+    pub fn heard(&self) {
+        self.known.is_awake.store(true, Ordering::SeqCst);
+    }
+}
+
+impl Drop for Beat {
+    fn drop(&mut self) {
+        self.known.is_over.store(true, Ordering::SeqCst);
+        if let Some(thread) = self.thread.take() {
+            thread.thread().unpark();
+            // It never waits for this one. None of it is left when the library is unloaded.
+            let _ = thread.join();
+        }
+    }
+}
+
 /// What the hook waits for.
 struct Awaited {
     serial: u16,
@@ -908,6 +1083,15 @@ fn pointer() -> POINT {
 
 // --------------------------------------------------------- the hook -----
 
+/// The same for what a widget is told that holds a button, unless another thread would have
+/// these keys as well, as it has come to share them since the button went down.
+fn lend(state: &State, widget: HWND, held: Held) {
+    match joined(super::top(widget)) {
+        None => borrow(state, held),
+        Some(_) => put_back(state, None),
+    }
+}
+
 /// Gives the thread the keys that it has when a user holds these.
 fn borrow(state: &State, held: Held) {
     put_back(state, None);
@@ -977,7 +1161,8 @@ unsafe extern "system" fn taken(code: i32, wparam: WPARAM, lparam: LPARAM) -> LR
     if code == wm::HC_ACTION as i32 {
         // SAFETY: the message is there until this returns, and nobody else uses it.
         if let Some(message) = unsafe { (lparam.0 as *mut wm::MSG).as_mut() } {
-            look_at(message, wparam.0 == wm::PM_REMOVE.0 as usize);
+            // With whatever else the loop has asked for.
+            look_at(message, wparam.0 & wm::PM_REMOVE.0 as usize != 0);
         }
     }
     // SAFETY: with what this function was called with.
@@ -1023,7 +1208,7 @@ fn look_at(message: &mut wm::MSG, is_removed: bool) {
     if let Some((x, y)) = next.place {
         message.pt = POINT { x, y };
     }
-    borrow(&state, next.held);
+    lend(&state, message.hwnd, next.held);
 }
 
 /// Something that is not from here: of the person, of Windows or of the application.
@@ -1064,7 +1249,7 @@ fn look_at_other(state: &State, message: &mut wm::MSG) {
         && !is_input
         && contains(widget, message.hwnd)
     {
-        borrow(state, held);
+        lend(state, widget, held);
     } else {
         put_back(state, Some(message));
     }

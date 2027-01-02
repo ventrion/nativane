@@ -221,7 +221,8 @@ impl Drop for Watch {
 /// is done with is `WM_NULL` for it. A panic ends the process here, as nothing of ours is
 /// below that could take it.
 unsafe extern "system" fn taken(code: i32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
-    let is_removed = wparam.0 == wm::PM_REMOVE.0 as usize;
+    // With whatever else the loop has asked for, such as `PM_NOYIELD`.
+    let is_removed = wparam.0 & wm::PM_REMOVE.0 as usize != 0;
     if code == wm::HC_ACTION as i32 && is_removed {
         // SAFETY: the message is there until this returns, and nobody else uses it.
         if let Some(message) = unsafe { (lparam.0 as *mut wm::MSG).as_mut() }
