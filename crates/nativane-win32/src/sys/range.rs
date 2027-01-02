@@ -154,6 +154,7 @@ pub(super) unsafe extern "system" fn slider_procedure(
     id: usize,
     _: usize,
 ) -> LRESULT {
+    super::class::note_look(slider, message);
     let way = [
         (VK_LEFT, SliderMove::Back),
         (VK_DOWN, SliderMove::Back),

@@ -34,6 +34,7 @@ use crate::dialog::Opened;
 use crate::embedded::Embedded;
 use crate::event_loop::{FLUSH, Requests};
 use crate::files::FileDialog;
+use crate::groups::{Extent, Group, Groups, WantedGroup};
 use crate::host::Content;
 use crate::image;
 use crate::list::{Item, List, Part, is_row};
@@ -90,7 +91,7 @@ pub(crate) struct Node {
     enabled: bool,
     pub text: String,
     placeholder: String,
-    wraps: bool,
+    pub wraps: bool,
     style: TextStyle,
     is_primary: bool,
     pub label: String,
@@ -127,6 +128,8 @@ pub(crate) struct Node {
     pub entry: MenuEntry,
     /// Of a kind that has one, if the node is or was in a window.
     pub control: Option<Control>,
+    /// Of a Column, a Row or a Grid with a name, once somebody has asked for it.
+    pub group: Option<Group>,
     /// Of an Image.
     pub image: image::Image,
     /// Of a Window, a Dialog or a Message.
@@ -179,8 +182,9 @@ pub(crate) struct Shared {
     /// The threads of dialogs for files that are closing.
     pub leaving: RefCell<Vec<JoinHandle<()>>>,
     /// The nodes of the controls and windows, by the number of the handle.
-    handles: RefCell<HashMap<isize, NodeId>>,
-    /// The windows in the Lists that are no control of a node, in the same way.
+    pub handles: RefCell<HashMap<isize, NodeId>>,
+    /// The windows in the Lists and those of the groups, which are no control of a node, in
+    /// the same way.
     pub parts: RefCell<HashMap<isize, Part>>,
     /// The windows of rows that are gone, which wait in the hub while a control that was
     /// made in one of them lives.
@@ -234,6 +238,15 @@ pub(crate) struct Shared {
     pub emptied: RefCell<Vec<Embedded>>,
     /// Whether what is around them has changed while a method was running.
     pub is_outdated: Cell<bool>,
+    /// Whether the containers with a name have their windows.
+    pub groups: Cell<Groups>,
+    /// Tells when the user lets go of what the groups wait for.
+    pub release: RefCell<Option<sys::Release>>,
+    /// The windows of containers that are no groups any more, until the controls are where
+    /// they belong, see [`follow`](Self::follow).
+    pub spent_groups: RefCell<Vec<HWND>>,
+    /// Whether groups have come or gone since the controls were put in order.
+    pub is_unordered: Cell<bool>,
     /// Whether one closes as the window around it is destroyed. The loop of the program may
     /// be about to end.
     pub is_losing: Cell<bool>,
@@ -452,6 +465,10 @@ impl Win32Backend {
             embedded: RefCell::default(),
             emptied: RefCell::default(),
             is_outdated: Cell::new(false),
+            groups: Cell::new(Groups::Unasked),
+            release: RefCell::default(),
+            spent_groups: RefCell::default(),
+            is_unordered: Cell::new(false),
             is_losing: Cell::new(false),
             is_guest: Cell::new(false),
             watch: RefCell::default(),
@@ -554,6 +571,9 @@ struct Wanted {
     /// For a control that is still to be made.
     value: Option<Value>,
     holder: Holder,
+    /// The group that it is in there, and where that begins.
+    group: Option<NodeId>,
+    origin: (i32, i32),
     place: Area,
     in_content: Area,
     is_beyond: bool,
@@ -561,11 +581,21 @@ struct Wanted {
     had: Option<Control>,
 }
 
+/// What [`Shared::sync`] sees to, one after the other: what is around something comes
+/// before that.
+enum Piece {
+    Control(Box<Wanted>),
+    Group(WantedGroup),
+}
+
 /// On the way from a node down to what is in it.
 #[derive(Clone, Copy)]
 struct Step {
     node: NodeId,
     holder: Holder,
+    /// As in [`Wanted`].
+    group: Option<NodeId>,
+    origin: (i32, i32),
     /// What the holder shows, if it is a ScrollView.
     port: Option<Port>,
     corner: (f64, f64),
@@ -755,17 +785,22 @@ impl Shared {
         Rc::clone(&self.page_theme.borrow())
     }
 
-    /// What the controls of a node and all in it have to follow, each after the one
-    /// that it is in, and the window that they are in.
-    fn wanted(&self, node: NodeId) -> (Vec<Wanted>, HWND, u32) {
+    /// What the controls and the groups of a node and all in it have to follow, each after
+    /// the one that it is in, the window that they are in with its scale, and the nodes that
+    /// are no groups any more.
+    fn wanted(&self, node: NodeId) -> (Vec<Piece>, HWND, u32, Vec<NodeId>) {
         let nodes = self.nodes.borrow();
         let around = self.surroundings(&nodes, node);
         let (window, dpi) = (around.window, around.dpi);
         let scale = Scale::of(dpi);
-        let mut all = Vec::new();
+        let has_groups = self.groups.get() == Groups::There && window != self.hub;
+        let (mut all, mut ungrouped) = (Vec::new(), Vec::new());
         let mut waiting = vec![Step {
             node,
             holder: around.holder,
+            // One in a group comes with that, see `with_group_around`.
+            group: None,
+            origin: (0, 0),
             port: around
                 .holder
                 .view()
@@ -783,6 +818,19 @@ impl Shared {
             let is_visible = step.is_visible && (entry.visible || entry.window.is_some());
             let is_enabled = step.is_enabled && entry.enabled;
             let area = area(scale, step.corner, entry);
+            let wanted = has_groups.then(|| {
+                let extent = || Extent::of(&nodes, node, scale, step.corner, step.port);
+                let state = (is_visible, is_enabled);
+                let (holder, around) = (step.holder, step.group);
+                WantedGroup::of(entry, node, holder, around, step.origin, extent, state)
+            });
+            let (mut group, mut origin) = (step.group, step.origin);
+            if let Some(wanted) = wanted.flatten() {
+                (group, origin) = (Some(node), wanted.corner());
+                all.push(Piece::Group(wanted));
+            } else if entry.group.is_some() {
+                ungrouped.push(node);
+            }
             let (holder, port, corner) = match entry.kind {
                 WidgetKind::Window => (Holder::Window, None, (0.0, 0.0)),
                 // A page is a view that does not scroll.
@@ -796,6 +844,9 @@ impl Shared {
                     (step.holder, step.port, corner)
                 }
             };
+            if holder != step.holder {
+                (group, origin) = (None, (0, 0));
+            }
             let steps = entry.children.iter().map(|child| {
                 let row = nodes.get(child).filter(|_| entry.kind == WidgetKind::List);
                 let (holder, port, corner) = match row {
@@ -805,6 +856,8 @@ impl Shared {
                 Step {
                     node: *child,
                     holder,
+                    group: group.filter(|_| row.is_none()),
+                    origin: row.map_or(origin, |_| (0, 0)),
                     port,
                     corner,
                     is_visible: is_visible && entry.shows_children(),
@@ -832,7 +885,7 @@ impl Shared {
             if is_in_menu && entry.control.is_none() {
                 continue;
             }
-            all.push(Wanted {
+            all.push(Piece::Control(Box::new(Wanted {
                 node,
                 kind: entry.kind,
                 sort,
@@ -857,20 +910,32 @@ impl Shared {
                     options: entry.options.clone(),
                 },
                 holder: step.holder,
+                group: step.group,
+                origin: step.origin,
                 place,
                 in_content: area,
                 is_beyond,
                 is_visible,
                 had: entry.control.clone(),
-            });
+            })));
         }
-        (all, window, dpi)
+        (all, window, dpi, ungrouped)
+    }
+
+    /// Has the controls of these nodes and all in them follow the state, and then ends the
+    /// groups that there are no more. Not before: what has left one may be in it until its own
+    /// node has its turn.
+    pub fn follow(&self, nodes: impl IntoIterator<Item = NodeId>) -> Result<(), BackendError> {
+        let nodes = nodes.into_iter().map(|node| self.sync(node));
+        let result = nodes.fold(Ok(()), Result::and);
+        let spent = self.spent_groups.take();
+        result.and(self.end_windows(spent))
     }
 
     /// Has the controls of a node and all in it follow the state. A control is
     /// made when it is needed first.
-    pub fn sync(&self, node: NodeId) -> Result<(), BackendError> {
-        let (all, window, dpi) = self.wanted(node);
+    fn sync(&self, node: NodeId) -> Result<(), BackendError> {
+        let (all, window, dpi, ungrouped) = self.wanted(node);
         let (theme, fonts) = (self.theme(), self.fonts(dpi));
         let mut moves = Vec::new();
         let mut hosts = Vec::new();
@@ -882,6 +947,10 @@ impl Shared {
         // is moved, which takes the focus from where it is.
         let refocused: Vec<(NodeId, HWND)> = all
             .iter()
+            .filter_map(|piece| match piece {
+                Piece::Control(wanted) => Some(wanted),
+                Piece::Group(_) => None,
+            })
             .filter(|wanted| wanted.kind == WidgetKind::RadioGroup)
             .filter_map(|wanted| {
                 let had = wanted.had.as_ref()?;
@@ -891,7 +960,16 @@ impl Shared {
             })
             .collect();
         let mut focus = None;
-        for wanted in all {
+        for piece in all {
+            let wanted = match piece {
+                Piece::Control(wanted) => *wanted,
+                Piece::Group(wanted) => {
+                    let (way, lost) = self.settle_group(window, wanted)?;
+                    moves.extend(way);
+                    focus = focus.or(lost);
+                    continue;
+                }
+            };
             let Wanted {
                 node,
                 kind,
@@ -899,20 +977,19 @@ impl Shared {
                 look,
                 value,
                 holder,
+                group,
+                origin,
                 place,
                 in_content,
                 is_beyond,
                 is_visible,
                 had,
             } = wanted;
-            let inside = match holder {
-                Holder::Window => window,
-                // It is there by now, unless both are in no window.
-                Holder::View(view) => self.control(view).map_or(window, |view| view.handle),
+            if matches!(holder, Holder::Row(_)) && window == self.hub && had.is_none() {
                 // Nothing is made for what is in no window.
-                Holder::Row(_) if window == self.hub && had.is_none() => continue,
-                Holder::Row(row) => self.item(row)?,
-            };
+                continue;
+            }
+            let inside = self.window_in(window, holder, group)?;
             let common = controls::Common {
                 styles: &self.styles,
                 theme: &theme,
@@ -933,6 +1010,11 @@ impl Shared {
             // What is in a row can be made there, which saves a move. The window around
             // the row then lasts as long as it, see `keep_row_windows`.
             let is_made_here = had.is_none() && matches!(holder, Holder::Row(_));
+            let row = match group {
+                // A group may go before what is in it.
+                Some(_) if is_made_here => self.window_in(window, holder, None)?,
+                _ => inside,
+            };
             let has_new_options = had
                 .as_ref()
                 .is_some_and(|had| had.look.options != look.options);
@@ -943,15 +1025,15 @@ impl Shared {
                     // when it is in another since. So all are made in the hub,
                     // which lasts, or in the window around their row, which is
                     // made to last as long.
-                    let first = if is_made_here { inside } else { self.hub };
-                    let is_shown = is_made_here && is_visible;
+                    let first = if is_made_here { row } else { self.hub };
+                    let is_shown = is_made_here && is_visible && row == inside;
                     let value = value.as_ref();
                     let made = controls::create(kind, sort, &look, value, first, is_shown, &common);
                     let handle = made?;
                     if look.is_primary {
                         sys::mark_as_default(handle, true);
                     }
-                    if !is_made_here {
+                    if first != inside {
                         sys::move_into(handle, inside);
                     }
                     self.handles.borrow_mut().insert(handle.0 as isize, node);
@@ -968,6 +1050,7 @@ impl Shared {
                         focus = focus.or(has_focus.then(sys::focus));
                         sys::release_mouse(had.handle);
                         sys::move_into(had.handle, inside);
+                        self.is_unordered.set(self.groups.get() == Groups::There);
                     }
                     let is_lost = match kind {
                         WidgetKind::ScrollView | WidgetKind::List => !is_visible,
@@ -1009,9 +1092,11 @@ impl Shared {
             });
             let is_moved = match &had {
                 Some(had) => {
-                    had.place != place || had.is_visible != is_visible || had.inside != inside
+                    (had.place, had.origin) != (place, origin)
+                        || had.is_visible != is_visible
+                        || had.inside != inside
                 }
-                None => !is_made_here || place != Area::default(),
+                None => !is_made_here || row != inside || place != Area::default(),
             };
             if kind == WidgetKind::Select && is_resized {
                 sys::set_select_height(handle, place.height);
@@ -1041,7 +1126,7 @@ impl Shared {
                 moves.push(Move {
                     control: handle,
                     inside,
-                    place,
+                    place: place.seen_from(origin),
                     is_resized,
                     is_visible,
                 });
@@ -1055,10 +1140,11 @@ impl Shared {
                     inside,
                     made_in_row: match &had {
                         Some(had) => had.made_in_row,
-                        None => is_made_here.then_some(inside),
+                        None => is_made_here.then_some(row),
                     },
                     dpi,
                     place,
+                    origin,
                     in_content,
                     is_beyond,
                     is_visible,
@@ -1068,6 +1154,7 @@ impl Shared {
             }
         }
         sys::place(&moves);
+        ungrouped.into_iter().for_each(|node| self.end_group(node));
         for (area, scrolled) in areas {
             sys::scroll_back(area, scrolled);
         }
@@ -1172,7 +1259,7 @@ impl Shared {
 
     /// Puts the controls of a window, and those in each ScrollView in it, into the
     /// order of the tree, which is that of Tab.
-    fn order(&self, window: NodeId) {
+    pub fn order(&self, window: NodeId) {
         let all: Vec<(HWND, Vec<HWND>)> = {
             let nodes = self.nodes.borrow();
             let mut all = Vec::new();
@@ -1191,6 +1278,11 @@ impl Shared {
                     let Some(entry) = nodes.get(&node) else {
                         continue;
                     };
+                    if let Some(group) = &entry.group {
+                        controls.push(group.handle);
+                        containers.push((group.handle, entry.children.clone()));
+                        continue;
+                    }
                     controls.extend(entry.control.as_ref().map(|control| control.handle));
                     if matches!(entry.kind, WidgetKind::ScrollView | WidgetKind::Tab) {
                         containers.extend(content(node));
@@ -1307,6 +1399,9 @@ impl Shared {
         if let Some(page) = handle.filter(|_| node.kind == WidgetKind::Tab) {
             self.names.forget_in_group(page);
         }
+        if let Some(group) = &node.group {
+            self.names.forget_group(group.handle);
+        }
         let is_group = node.kind == WidgetKind::RadioGroup;
         if let Some(group) = handle.filter(|_| is_group) {
             for button in sys::radios(group) {
@@ -1360,12 +1455,12 @@ impl Shared {
                 batch.asked.insert(node);
             }
             Op::Remove { child, .. } => {
-                self.unlink(child);
+                batch.changed.extend(self.unlink(child));
                 batch.changed.insert(child);
                 batch.removed.push(child);
             }
             Op::Destroy { node } => {
-                self.unlink(node);
+                batch.changed.extend(self.unlink(node));
                 // Else it would go with the control of the host.
                 self.release(node);
                 self.forget_dialog(node);
@@ -1380,6 +1475,9 @@ impl Shared {
                         .extend(entry.files.and_then(|files| files.shown));
                     // All that is in it goes with it, at once.
                     batch.destroyed.extend(entry.item.map(|item| item.handle));
+                    batch
+                        .destroyed
+                        .extend(entry.group.map(|group| group.handle));
                     batch.popups.extend(self.forget_entry(entry.entry));
                     let bar = entry.window.as_ref().and_then(|window| window.bar.as_ref());
                     bar.into_iter().for_each(|bar| self.forget_bar(bar));
@@ -1490,6 +1588,7 @@ impl Shared {
             column: Column::default(),
             entry: MenuEntry::new(kind, &self.theme())?,
             control: None,
+            group: None,
             image: image::Image::default(),
             window,
             question: question.transpose()?,
@@ -1601,13 +1700,22 @@ impl Shared {
         }
     }
 
-    /// Takes a node away from its parent.
-    fn unlink(&self, child: NodeId) {
+    /// Takes a node away from its parent. Returns the group that it was in, which is as
+    /// large as what is in it.
+    fn unlink(&self, child: NodeId) -> Option<NodeId> {
         let mut nodes = self.nodes.borrow_mut();
-        let parent = nodes.get_mut(&child).and_then(|entry| entry.parent.take());
-        if let Some(entry) = parent.and_then(|parent| nodes.get_mut(&parent)) {
-            entry.children.retain(|sibling| *sibling != child);
+        let parent = nodes.get_mut(&child)?.parent.take()?;
+        let entry = nodes.get_mut(&parent)?;
+        entry.children.retain(|sibling| *sibling != child);
+        if matches!(
+            entry.kind,
+            WidgetKind::ScrollView | WidgetKind::List | WidgetKind::Tab
+        ) {
+            // It has shown what is in it, and nobody else.
+            return None;
         }
+        let around = self.with_group_around(&nodes, parent);
+        nodes.get(&around)?.group.as_ref().map(|_| around)
     }
 
     fn apply(&self, ops: &[Op]) -> Result<(), BackendError> {
@@ -1626,7 +1734,7 @@ impl Shared {
         }
         self.close_lost_menu();
         self.drop_lost_focus();
-        let topmost: Vec<NodeId> = {
+        let topmost: HashSet<NodeId> = {
             let nodes = self.nodes.borrow();
             let parent = |node: &NodeId| nodes.get(node).and_then(|entry| entry.parent);
             // A row that has left its List goes as it is, with the window around it.
@@ -1639,11 +1747,11 @@ impl Shared {
             let changed = batch.changed.iter();
             let changed = changed
                 .filter(|node| nodes.contains_key(node) && !is_covered(node) && !is_left(node));
-            changed.copied().collect()
+            changed
+                .map(|node| self.with_group_around(&nodes, *node))
+                .collect()
         };
-        for node in topmost {
-            self.sync(node)?;
-        }
+        self.follow(topmost)?;
         // Also what is put somewhere: a row that was detached turns ago leaves its List then.
         let moved = batch.removed.iter().chain(&batch.inserted);
         self.leave_list(&moved.copied().collect::<Vec<_>>());
@@ -1660,11 +1768,7 @@ impl Shared {
         drop(batch.popups);
         self.hide_dialogs(&batch.destroyed, batch.files);
         self.keep_row_windows(&mut batch.destroyed);
-        for handle in batch.destroyed {
-            sys::destroy(handle);
-            self.handles.borrow_mut().remove(&(handle.0 as isize));
-            self.parts.borrow_mut().remove(&(handle.0 as isize));
-        }
+        self.end_windows(batch.destroyed)?;
         let windows: HashSet<NodeId> = {
             let nodes = self.nodes.borrow();
             let inserted = batch.inserted.iter();
@@ -1673,6 +1777,7 @@ impl Shared {
                 .collect()
         };
         windows.into_iter().for_each(|window| self.order(window));
+        self.order_groups();
         // At last, so that nobody sees a window that is not complete.
         for node in batch.toggled {
             self.toggle(node);
@@ -2210,6 +2315,7 @@ impl Shared {
             sys::post(self.hub, FLUSH);
         }
         self.follow_outdated();
+        self.follow_looks();
         result
     }
 
@@ -2664,6 +2770,7 @@ impl Backend for Win32Backend {
         self.0.is_acting.set(true);
         let result = self.0.act(node, action);
         self.0.is_acting.set(false);
+        self.0.follow_looks();
         result
     }
 

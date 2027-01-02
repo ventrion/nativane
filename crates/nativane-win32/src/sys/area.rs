@@ -433,6 +433,7 @@ pub(super) unsafe extern "system" fn area_procedure(
     id: usize,
     _: usize,
 ) -> LRESULT {
+    super::class::note_look(control, message);
     let work = || received(control, message, wparam, lparam, id);
     match message {
         wm::WM_CHAR | wm::WM_PASTE | wm::WM_UNDO | EM_UNDO | EM_REPLACESEL => {

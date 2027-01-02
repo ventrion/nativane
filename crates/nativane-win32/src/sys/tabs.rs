@@ -589,6 +589,7 @@ pub(super) unsafe extern "system" fn tabs_procedure(
     id: usize,
     _: usize,
 ) -> LRESULT {
+    super::class::note_look(tabs, message);
     // SAFETY: the calls get what this function was called with.
     unsafe {
         match message {

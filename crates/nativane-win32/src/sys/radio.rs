@@ -28,10 +28,7 @@ pub(crate) fn is_focusing_radio() -> bool {
 
 /// The buttons of a group, in their order.
 pub(crate) fn radios(group: HWND) -> Vec<HWND> {
-    // SAFETY: take handles, valid or not.
-    let first = unsafe { wm::GetWindow(group, wm::GW_CHILD) }.ok();
-    let next = |button: &HWND| unsafe { wm::GetWindow(*button, wm::GW_HWNDNEXT) }.ok();
-    std::iter::successors(first, next).collect()
+    super::children(group)
 }
 
 /// Puts a button that is new behind those that a group has. The first one begins
@@ -115,6 +112,7 @@ pub(super) unsafe extern "system" fn radio_procedure(
     id: usize,
     data: usize,
 ) -> LRESULT {
+    super::class::note_look(button, message);
     let key = wparam.0 as u16;
     let way = match message {
         wm::WM_KEYDOWN if key == VK_UP.0 || key == VK_LEFT.0 => Some(false),
