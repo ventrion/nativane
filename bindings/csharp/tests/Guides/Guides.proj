@@ -1,0 +1,15 @@
+<Project DefaultTargets="Build">
+  <!-- Builds the programs in C# of the guides in docs/guides, all into `OutDir`. -->
+  <ItemGroup>
+    <Program Include="../../../../docs/guides/*/guide_*.cs" />
+  </ItemGroup>
+  <Target Name="Restore">
+    <!-- The property makes it another project than that of `Build`, which has to read what this
+         has written. -->
+    <MSBuild Projects="Guide.csproj" Targets="Restore"
+             Properties="Program=%(Program.FullPath);IsRestoring=true" />
+  </Target>
+  <Target Name="Build">
+    <MSBuild Projects="Guide.csproj" Targets="Build" Properties="Program=%(Program.FullPath)" />
+  </Target>
+</Project>

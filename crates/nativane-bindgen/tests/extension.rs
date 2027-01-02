@@ -398,6 +398,7 @@ fn every_parameter_is_documented_in_every_language() {
         format!("python/src/{prefix}/_generated.py"),
         "go/generated.go".to_owned(),
         "typescript/src/generated.ts".to_owned(),
+        "csharp/Generated.g.cs".to_owned(),
     ] {
         assert!(made(&text, &path).contains("So many times."), "{path}");
     }
@@ -470,7 +471,7 @@ fn one_page_has_what_an_agent_needs_in_every_language() {
     has("| `on_limit(handler)` | The number cannot go on in this direction. |");
     has(
         "| strong | `Tone::Strong` | `nativane_extension_test::tone::strong` | `Tone.STRONG` \
-         | `extensiontest.ToneStrong` | `\"strong\"` | In bold. |",
+         | `extensiontest.ToneStrong` | `\"strong\"` | `Tone.Strong` | In bold. |",
     );
     assert!(text.contains("| `step(by: f64, times: f64)` | "), "{text}");
 
@@ -492,6 +493,11 @@ fn one_page_has_what_an_agent_needs_in_every_language() {
          .onChange(() => {});\n```",
     );
 
+    has_chain(
+        "```csharp\nusing Nativane.ExtensionTest;\n\nnew Stepper(ui)\n    .Id(\"stepper\")\n    \
+         .AccessibleLabel(\"Stepper\")\n    .Amount(0.0)\n    .OnChange(_ => { });\n```",
+    );
+
     let without_go: String = TRIAL
         .lines()
         .filter(|line| !line.starts_with("go = "))
@@ -510,6 +516,8 @@ fn one_page_has_what_an_agent_needs_in_every_language() {
         .collect();
     let (_, text) = page(&without_npm);
     assert!(!text.contains("TypeScript"), "{text}");
+    let (_, text) = page(&with(TRIAL, "csharp = \"Nativane.ExtensionTest\"\n", ""));
+    assert!(!text.contains("C#"), "{text}");
 }
 
 /// The description in which the event `limit` may be internal.
@@ -727,4 +735,97 @@ fn a_call_with_one_result_returns_it_without_braces_in_cpp() {
     // Clang refuses braces around a single number with -Werror.
     assert!(cpp.contains("return shapes_;"), "{cpp}");
     assert!(cpp.contains("return {at_, is_last_ != 0};"), "{cpp}");
+}
+
+#[test]
+fn the_name_for_csharp_can_be_left_out_and_then_nothing_is_made_or_refused_for_it() {
+    let code = made(TRIAL, "csharp/Generated.g.cs");
+    assert!(
+        code.contains("\nnamespace Nativane.ExtensionTest;\n"),
+        "{code}"
+    );
+
+    let without = with(TRIAL, "csharp = \"Nativane.ExtensionTest\"\n", "");
+    // A word of C# alone, which was a name before there was C#.
+    let without = with(&without, "name = \"by\"", "name = \"object\"");
+    let files = Extension::parse(&without).unwrap().files().unwrap();
+    assert!(files.iter().all(|(path, _)| !path.ends_with(".cs")));
+}
+
+#[test]
+fn a_namespace_that_csharp_cannot_have_is_refused() {
+    let named = |name: &str| {
+        error(&with(
+            TRIAL,
+            "csharp = \"Nativane.ExtensionTest\"",
+            &format!("csharp = \"{name}\""),
+        ))
+    };
+    for name in [
+        "",
+        "acme.Gauge",
+        "Acme..Gauge",
+        "Acme.Gauge-2",
+        "Acme.2",
+        "Acme Gauge",
+    ] {
+        let error = named(name);
+        assert!(error.contains("a namespace for C#"), "{name}: {error}");
+    }
+    for (name, by) in [
+        ("Nativane", "a namespace of Nativane itself"),
+        ("Nativane.Gtk", "a namespace of Nativane itself"),
+        ("System.Gauge", "a namespace of .NET itself"),
+        ("Acme.Signal", "a name that the code for C# uses"),
+    ] {
+        let error = named(name);
+        assert!(error.ends_with(by), "{name}: {error}");
+    }
+    // Code of an application would find the namespace where it names the kind: also that in
+    // `Acme.Dashboard`, if a later word is the kind.
+    for name in [
+        "Stepper",
+        "Stepper.Widgets",
+        "Acme.Stepper",
+        "Acme.Stepper.Controls",
+    ] {
+        assert_eq!(
+            named(name),
+            "kind \"Stepper\": \"Stepper\" is a word of the namespace for C#, which an \
+             application would find for it: change the key `csharp`, or leave it out"
+        );
+    }
+    let fits = with(TRIAL, "Nativane.ExtensionTest", "AcmeStepper");
+    assert!(Extension::parse(&fits).is_ok());
+}
+
+#[test]
+fn a_name_that_csharp_cannot_have_is_refused_where_there_is_one_for_it() {
+    let named = |from: &str, to: &str| {
+        error(&with(
+            TRIAL,
+            &format!("name = \"{from}\""),
+            &format!("name = \"{to}\""),
+        ))
+    };
+    assert_eq!(
+        named("by", "object"),
+        "call \"step\", parameter \"object\": \"object\" is a word of C#"
+    );
+    for (from, to) in [
+        // The place of the call, which every method takes.
+        ("by", "line"),
+        // What every object of .NET has.
+        ("step", "get_type"),
+        // A tuple has it already.
+        ("is_last", "rest"),
+        ("Tone", "ExtensionKind"),
+    ] {
+        let text = TRIAL.replace(&format!("\"{from}\""), &format!("\"{to}\""));
+        let error = error(&text);
+        assert!(
+            error.ends_with("is a name that the code for C# uses"),
+            "{to}: {error}"
+        );
+    }
 }

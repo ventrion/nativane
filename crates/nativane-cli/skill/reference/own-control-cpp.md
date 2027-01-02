@@ -1040,7 +1040,7 @@ int main()
 - **In a ScrollView** the control moves along and is cut off at the edge. Nothing is needed for that.
 - **Threads.** The control belongs to the thread of the application, like the nodes. See [Work that takes long](https://github.com/ventrion/nativane/blob/main/docs/guides/thread.md).
 - **What `follow` runs** may come at any time until the node is destroyed, also while the host is hidden. So the function must not need the control to be seen.
-- **Errors in C.** No exception of C++, panic of Go or error of TypeScript may leave a function that C has called.
+- **Errors in C.** No exception of C++ or C#, panic of Go or error of TypeScript may leave a function that C has called.
 - **Windows and Python:** `ctypes` keeps no function that you give to Windows. Keep it yourself, or the program crashes later.
 - **Tests.** Let the test press the keys and click, and compare the picture of the control before and after. `nativane screenshot stars` takes one.
 

@@ -1,0 +1,14 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- The program in C# of the suite for bindings, crates/nativane-conformance/tests/bindings.rs. -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="../examples/embedded/ObjC.cs" />
+    <ProjectReference Include="../src/Nativane/Nativane.csproj" />
+  </ItemGroup>
+</Project>

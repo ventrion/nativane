@@ -149,6 +149,16 @@ run_typescript() {
     # end: typescript
 }
 
+run_csharp() {
+    export DOTNET_CLI_TELEMETRY_OPTOUT=1 DOTNET_NOLOGO=1
+    # snippet: csharp
+    dotnet build csharp/examples/number -o build-csharp
+    # A program takes the libraries that are beside it.
+    cp ../nativane/target/debug/libnativane_ffi.so target/release/libacme_gauge.so build-csharp
+    NATIVANE_INSPECT=1 ./build-csharp/number
+    # end: csharp
+}
+
 # It writes over nothing that is there.
 mkdir ../taken && touch ../taken/Cargo.toml
 if (cd ../taken && ../nativane/scripts/extension-new.sh a-b Ab a.example/go) > log 2>&1 ||
@@ -175,3 +185,9 @@ operate run_python
 operate run_go
 export npm_config_audit=false npm_config_fund=false npm_config_ignore_scripts=true
 operate run_typescript
+# The container of scripts/check.sh has no .NET, so there extension-new.sh leaves it out.
+if [[ -d csharp ]]; then
+    operate run_csharp
+else
+    echo "run_csharp: left out"
+fi

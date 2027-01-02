@@ -7,9 +7,9 @@ use std::path::Path;
 
 use nativane_bindgen::extension::Extension;
 use nativane_bindgen::{
-    Spec, blood, blood_every, c_header, c_tests, cpp, cpp_every, go, go_every, guides, notes,
-    own_control, python, python_every, reference, rust_binding, rust_core, rust_every, rust_ffi,
-    typescript, typescript_every, update,
+    Spec, blood, blood_every, c_header, c_tests, cpp, cpp_every, csharp, csharp_every, go,
+    go_every, guides, notes, own_control, python, python_every, reference, rust_binding, rust_core,
+    rust_every, rust_ffi, typescript, typescript_every, update,
 };
 
 const SPEC: &str = "spec/nativane.toml";
@@ -35,6 +35,11 @@ const GO_EVERY: &str = "bindings/go/conformance/every.go";
 const TYPESCRIPT: &str = "bindings/typescript/src/generated.ts";
 const TYPESCRIPT_ADDON: &str = "bindings/typescript/native/generated.c";
 const TYPESCRIPT_EVERY: &str = "bindings/typescript/conformance/every.ts";
+const CSHARP_ABI: &str = "bindings/csharp/src/Nativane/Native.g.cs";
+const CSHARP: &str = "bindings/csharp/src/Nativane/Generated.g.cs";
+/// What every handle of an extension has as a NativeHost has it.
+const CSHARP_EXTENSION: &str = "bindings/csharp/src/Nativane/Extensions/Extension.g.cs";
+const CSHARP_EVERY: &str = "bindings/csharp/conformance/Every.g.cs";
 const BLOOD: &str = "bindings/blood/generated.blood";
 /// A package of Blood is fetched without what is outside of its directory.
 const BLOOD_HEADER: &str = "bindings/blood/nativane.h";
@@ -114,6 +119,10 @@ pub fn run(root: &Path, check: bool) -> Result<Vec<String>, Box<dyn Error>> {
         (TYPESCRIPT, typescript::generate(&spec)),
         (TYPESCRIPT_ADDON, typescript::generate_table(&spec)),
         (TYPESCRIPT_EVERY, typescript_every::generate(&spec)),
+        (CSHARP_ABI, csharp::generate_native(&spec)),
+        (CSHARP, csharp::generate(&spec)),
+        (CSHARP_EXTENSION, csharp::generate_extension(&spec)),
+        (CSHARP_EVERY, csharp_every::generate(&spec)),
         (BLOOD, blood::generate(&spec)),
         (BLOOD_HEADER, c_header::generate(&spec)),
         (BLOOD_EVERY, blood_every::generate(&spec)),
@@ -244,7 +253,7 @@ fn guides(
 mod tests {
     use super::*;
 
-    const ALL: [&str; 50] = [
+    const ALL: [&str; 58] = [
         CORE,
         RUST,
         FFI,
@@ -265,6 +274,10 @@ mod tests {
         TYPESCRIPT,
         TYPESCRIPT_ADDON,
         TYPESCRIPT_EVERY,
+        CSHARP_ABI,
+        CSHARP,
+        CSHARP_EXTENSION,
+        CSHARP_EVERY,
         BLOOD,
         BLOOD_HEADER,
         BLOOD_EVERY,
@@ -274,6 +287,7 @@ mod tests {
         "skills/nativane/reference/python.md",
         "skills/nativane/reference/go.md",
         "skills/nativane/reference/typescript.md",
+        "skills/nativane/reference/csharp.md",
         "docs/install-cpp.md",
         "docs/extensions.md",
         "extensions/canvas/skills/nativane-canvas/making.md",
@@ -284,17 +298,20 @@ mod tests {
         "skills/nativane/reference/own-control-python.md",
         "skills/nativane/reference/own-control-go.md",
         "skills/nativane/reference/own-control-typescript.md",
+        "skills/nativane/reference/own-control-csharp.md",
         "crates/nativane-cli/skill/SKILL.md",
         "crates/nativane-cli/skill/reference/rust.md",
         "crates/nativane-cli/skill/reference/cpp.md",
         "crates/nativane-cli/skill/reference/python.md",
         "crates/nativane-cli/skill/reference/go.md",
         "crates/nativane-cli/skill/reference/typescript.md",
+        "crates/nativane-cli/skill/reference/csharp.md",
         "crates/nativane-cli/skill/reference/own-control-rust.md",
         "crates/nativane-cli/skill/reference/own-control-cpp.md",
         "crates/nativane-cli/skill/reference/own-control-python.md",
         "crates/nativane-cli/skill/reference/own-control-go.md",
         "crates/nativane-cli/skill/reference/own-control-typescript.md",
+        "crates/nativane-cli/skill/reference/own-control-csharp.md",
     ];
 
     /// Those, and the files of our extensions.

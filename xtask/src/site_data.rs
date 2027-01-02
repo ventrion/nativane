@@ -135,7 +135,7 @@ fn commands(root: &Path) -> Result<Vec<Command>, Box<dyn Error>> {
 /// that asks.
 fn versions(root: &Path) -> Result<BTreeMap<String, String>, Box<dyn Error>> {
     // Name, file, and what stands before and after the version.
-    const ASKED: [(&str, &str, &str, &str); 8] = [
+    const ASKED: [(&str, &str, &str, &str); 9] = [
         ("rust", "Cargo.toml", "rust-version = \"", "\""),
         (
             "python",
@@ -149,6 +149,12 @@ fn versions(root: &Path) -> Result<BTreeMap<String, String>, Box<dyn Error>> {
             "bindings/typescript/package.json",
             "\"node\": \">=",
             "\"",
+        ),
+        (
+            "csharp",
+            "bindings/csharp/src/Nativane/Nativane.csproj",
+            "<TargetFramework>net",
+            "</TargetFramework>",
         ),
         (
             "cpp",
@@ -193,7 +199,7 @@ fn versions(root: &Path) -> Result<BTreeMap<String, String>, Box<dyn Error>> {
 mod tests {
     use super::*;
 
-    const LANGUAGES: [&str; 5] = ["rust", "cpp", "python", "go", "typescript"];
+    const LANGUAGES: [&str; 6] = ["rust", "cpp", "python", "go", "typescript", "csharp"];
 
     fn root() -> std::path::PathBuf {
         Path::new(env!("CARGO_MANIFEST_DIR")).join("..")
@@ -276,6 +282,7 @@ mod tests {
         assert_eq!(api["decisions"][0]["number"], 1);
         assert_eq!(api["versions"]["python"], "3.11");
         assert_eq!(api["versions"]["typescript"], "24");
+        assert_eq!(api["versions"]["csharp"], "10.0");
     }
 
     /// A cell of a table of the report, as a number, or none if it is empty.

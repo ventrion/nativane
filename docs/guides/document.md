@@ -6,7 +6,7 @@ At the end you have a small text editor. It has a File menu with New, Open, Save
 
 <!-- picture: guide_document main -->
 
-The program is `guide_document`. It is in [docs/guides/document](document) in Rust, C++, Python, Go and TypeScript. All five do the same and use the same ids. If you have not used Nativane yet, read [A form](form.md) first: it explains states and ids.
+The program is `guide_document`. It is in [docs/guides/document](document) in Rust, C++, Python, Go, TypeScript and C#. All six do the same and use the same ids. If you have not used Nativane yet, read [A form](form.md) first: it explains states and ids.
 
 ## 1. What the program knows
 
@@ -93,6 +93,22 @@ class Document {
     this.path = ui.state("");
     this.isChanged = ui.state(false);
   }
+```
+
+**C#**
+
+```csharp
+// What the application knows, and what it can do with it.
+internal sealed class Document(Ui ui)
+{
+    internal Window Window { get; } = ui.Window().Id("main").Width(480).Height(320);
+
+    internal State<string> Text { get; } = ui.State("");
+
+    // The path of the file, or empty before there is one.
+    internal State<string> Path { get; } = ui.State("");
+
+    internal State<bool> IsChanged { get; } = ui.State(false);
 ```
 
 <!-- end code -->
@@ -224,6 +240,21 @@ const content = ui.column().padding(8).align("stretch").child(text);
 doc.window.title(doc.path.combine(doc.isChanged, title)).child(content);
 ```
 
+**C#**
+
+```csharp
+var text = ui.TextArea().Id("text").AccessibleLabel("Text").Grow(1).Value(doc.Text)
+    .OnChange(text =>
+    {
+        doc.Text.Value = text;
+        doc.IsChanged.Value = true;
+    })
+    .Focus();
+var title = doc.Path.Combine(doc.IsChanged, (path, isChanged) =>
+    (path == "" ? "Untitled" : Path.GetFileName(path)) + (isChanged ? " (changed)" : ""));
+doc.Window.Title(title).Child(ui.Column().Padding(8).Align(Align.Stretch).Child(text));
+```
+
 <!-- end code -->
 
 ## 3. The menu
@@ -314,6 +345,21 @@ doc.window.child(
     .child(ui.separator())
     .child(ui.menuItem().id("menu-quit").role("quit")),
 );
+```
+
+**C#**
+
+```csharp
+doc.Window.Child(
+    ui.Menu().Text("File").Children(
+        Item("menu-new", "New", "Ctrl+N", () => doc.Leave(doc.Clear)),
+        Item("menu-open", "Open…", "Ctrl+O", () => doc.Leave(doc.Open)),
+        Item("menu-save", "Save", "Ctrl+S", () => doc.Save()),
+        ui.Separator(),
+        ui.MenuItem().Id("menu-quit").Role(MenuRole.Quit)));
+
+MenuItem Item(string id, string text, string keys, Action then) =>
+    ui.MenuItem().Id(id).Text(text).Shortcut(keys).OnClick(then);
 ```
 
 <!-- end code -->
@@ -449,6 +495,27 @@ clear(): void {
 }
 ```
 
+**C#**
+
+```csharp
+// Asks what to do with changes, if there are any, and then goes on.
+internal void Leave(Action then)
+{
+    if (!IsChanged.Value)
+    {
+        then();
+        return;
+    }
+    ui.Message().Id("unsaved").Title("Save the changes?").Text("They are lost otherwise.")
+        .Confirm("Save").OnConfirm(() => Save(then))
+        .Reject("Don't save").OnReject(then)
+        .Cancel("Cancel")
+        .Open(Window);
+}
+
+internal void Clear() => Show("", "");
+```
+
 <!-- end code -->
 
 A window with a handler for `close_requested` stays open until the program closes it. `close` closes it without asking again. "Quit" runs the same handler.
@@ -489,6 +556,13 @@ doc.window.OnCloseRequested(func() { doc.leave(doc.window.Close) })
 ```ts
 // The button of the window and "Quit" both ask here.
 doc.window.onCloseRequested(() => doc.leave(() => doc.window.close()));
+```
+
+**C#**
+
+```csharp
+// The button of the window and "Quit" both ask here.
+doc.Window.OnCloseRequested(() => doc.Leave(() => doc.Window.Close()));
 ```
 
 <!-- end code -->
@@ -634,6 +708,38 @@ write(path: string, then: () => void): void {
   this.path.set(path);
   this.isChanged.set(false);
   then();
+}
+```
+
+**C#**
+
+```csharp
+internal void Save(Action? then = null)
+{
+    if (Path.Value != "")
+    {
+        Write(Path.Value, then);
+        return;
+    }
+    ui.SaveDialog().Id("save-dialog").FileName("note.txt").Extensions("txt")
+        .OnConfirm(path => Write(path, then))
+        .Open(Window);
+}
+
+private void Write(string path, Action? then)
+{
+    try
+    {
+        File.WriteAllText(path, Text.Value);
+    }
+    catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+    {
+        Tell("Cannot save the file", e.Message);
+        return;
+    }
+    Path.Value = path;
+    IsChanged.Value = false;
+    then?.Invoke();
 }
 ```
 
@@ -803,6 +909,41 @@ show(text: string, path: string): void {
 tell(title: string, text: string): void {
   this.ui.message().id("error").title(title).text(text).open(this.window);
 }
+```
+
+**C#**
+
+```csharp
+// Refuses a file that is no text, which would be damaged when it is saved.
+private static readonly UTF8Encoding Utf8 = new(false, throwOnInvalidBytes: true);
+
+internal void Open() =>
+    ui.OpenDialog().Id("open-dialog").Extensions("txt")
+        .OnConfirm(paths => Read(paths[0]))
+        .Open(Window);
+
+private void Read(string path)
+{
+    try
+    {
+        Show(Utf8.GetString(File.ReadAllBytes(path)), path);
+    }
+    catch (Exception e) when (
+        e is IOException or UnauthorizedAccessException or DecoderFallbackException)
+    {
+        Tell("Cannot open the file", e.Message);
+    }
+}
+
+private void Show(string text, string path)
+{
+    Text.Value = text;
+    Path.Value = path;
+    IsChanged.Value = false;
+}
+
+private void Tell(string title, string text) =>
+    ui.Message().Id("error").Title(title).Text(text).Open(Window);
 ```
 
 <!-- end code -->
@@ -1549,22 +1690,155 @@ function build(ui: Ui): void {
 await run("dev.nativane.GuideDocument", build);
 ```
 
+**C#**
+
+```csharp
+// The program of the guide "A document": a small text editor.
+using System;
+using System.IO;
+using System.Text;
+using Nativane;
+
+new App("dev.nativane.GuideDocument").Run(ui =>
+{
+    var doc = new Document(ui);
+
+    var text = ui.TextArea().Id("text").AccessibleLabel("Text").Grow(1).Value(doc.Text)
+        .OnChange(text =>
+        {
+            doc.Text.Value = text;
+            doc.IsChanged.Value = true;
+        })
+        .Focus();
+    var title = doc.Path.Combine(doc.IsChanged, (path, isChanged) =>
+        (path == "" ? "Untitled" : Path.GetFileName(path)) + (isChanged ? " (changed)" : ""));
+    doc.Window.Title(title).Child(ui.Column().Padding(8).Align(Align.Stretch).Child(text));
+
+    doc.Window.Child(
+        ui.Menu().Text("File").Children(
+            Item("menu-new", "New", "Ctrl+N", () => doc.Leave(doc.Clear)),
+            Item("menu-open", "Open…", "Ctrl+O", () => doc.Leave(doc.Open)),
+            Item("menu-save", "Save", "Ctrl+S", () => doc.Save()),
+            ui.Separator(),
+            ui.MenuItem().Id("menu-quit").Role(MenuRole.Quit)));
+
+    MenuItem Item(string id, string text, string keys, Action then) =>
+        ui.MenuItem().Id(id).Text(text).Shortcut(keys).OnClick(then);
+
+    // The button of the window and "Quit" both ask here.
+    doc.Window.OnCloseRequested(() => doc.Leave(() => doc.Window.Close()));
+});
+
+// What the application knows, and what it can do with it.
+internal sealed class Document(Ui ui)
+{
+    internal Window Window { get; } = ui.Window().Id("main").Width(480).Height(320);
+
+    internal State<string> Text { get; } = ui.State("");
+
+    // The path of the file, or empty before there is one.
+    internal State<string> Path { get; } = ui.State("");
+
+    internal State<bool> IsChanged { get; } = ui.State(false);
+
+
+    // Asks what to do with changes, if there are any, and then goes on.
+    internal void Leave(Action then)
+    {
+        if (!IsChanged.Value)
+        {
+            then();
+            return;
+        }
+        ui.Message().Id("unsaved").Title("Save the changes?").Text("They are lost otherwise.")
+            .Confirm("Save").OnConfirm(() => Save(then))
+            .Reject("Don't save").OnReject(then)
+            .Cancel("Cancel")
+            .Open(Window);
+    }
+
+    internal void Clear() => Show("", "");
+
+
+    internal void Save(Action? then = null)
+    {
+        if (Path.Value != "")
+        {
+            Write(Path.Value, then);
+            return;
+        }
+        ui.SaveDialog().Id("save-dialog").FileName("note.txt").Extensions("txt")
+            .OnConfirm(path => Write(path, then))
+            .Open(Window);
+    }
+
+    private void Write(string path, Action? then)
+    {
+        try
+        {
+            File.WriteAllText(path, Text.Value);
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            Tell("Cannot save the file", e.Message);
+            return;
+        }
+        Path.Value = path;
+        IsChanged.Value = false;
+        then?.Invoke();
+    }
+
+
+    // Refuses a file that is no text, which would be damaged when it is saved.
+    private static readonly UTF8Encoding Utf8 = new(false, throwOnInvalidBytes: true);
+
+    internal void Open() =>
+        ui.OpenDialog().Id("open-dialog").Extensions("txt")
+            .OnConfirm(paths => Read(paths[0]))
+            .Open(Window);
+
+    private void Read(string path)
+    {
+        try
+        {
+            Show(Utf8.GetString(File.ReadAllBytes(path)), path);
+        }
+        catch (Exception e) when (
+            e is IOException or UnauthorizedAccessException or DecoderFallbackException)
+        {
+            Tell("Cannot open the file", e.Message);
+        }
+    }
+
+    private void Show(string text, string path)
+    {
+        Text.Value = text;
+        Path.Value = path;
+        IsChanged.Value = false;
+    }
+
+    private void Tell(string title, string text) =>
+        ui.Message().Id("error").Title(title).Text(text).Open(Window);
+
+}
+```
+
 <!-- end code -->
 
-In the Nativane repository, `cargo run -p nativane --example guide_document` starts the Rust program. The other languages are built as their bindings describe: [C++](../../bindings/cpp/README.md), [Python](../../bindings/python/README.md), [Go](../../bindings/go/README.md), [TypeScript](../../bindings/typescript/README.md).
+In the Nativane repository, `cargo run -p nativane --example guide_document` starts the Rust program. The other languages are built as their bindings describe: [C++](../../bindings/cpp/README.md), [Python](../../bindings/python/README.md), [Go](../../bindings/go/README.md), [TypeScript](../../bindings/typescript/README.md), [C#](../../skills/nativane/reference/csharp.md#install-it).
 
 ## What to look out for
 
 - A browser has no menus, and a page never learns a path. This program is for Linux, Windows and macOS.
 - A `TextArea` has a line feed between two lines, on every platform. A file with the line ends of Windows gets line feeds when the user changes the text and saves it.
-- The text must be UTF-8. The Rust, Python and TypeScript programs say so when a file is not. The C++ and Go programs do not check.
-- The program reads and writes in the handler, so the window waits. For large files, read in another thread. In TypeScript, make the handler `async` and use `node:fs/promises`. The user can then go on typing meanwhile, so mark the document as saved only if its text is still the one that you wrote.
+- The text must be UTF-8. The Rust, Python, TypeScript and C# programs say so when a file is not. The C++ and Go programs do not check.
+- The program reads and writes in the handler, so the window waits. For large files, read in another thread. In TypeScript and C#, make the handler `async`, and use `node:fs/promises` or `File.ReadAllTextAsync` and `File.WriteAllTextAsync`. The user can then go on typing meanwhile, so mark the document as saved only if its text is still the one that you wrote.
 - Only the close button and "Quit" ask. If your program ends in another way, for example with `quit` from your code, ask there too.
 - There is no "Save As" here. It is the save dialog without the check for a path.
 
 ## Where to read on
 
 - The next guide: [Work that takes long](thread.md).
-- The `Menu` and the `Message` in the reference for [Rust](../../skills/nativane/reference/rust.md#menu), [C++](../../skills/nativane/reference/cpp.md#menu), [Python](../../skills/nativane/reference/python.md#menu), [Go](../../skills/nativane/reference/go.md#menu) and [TypeScript](../../skills/nativane/reference/typescript.md#menu).
-- The dialogs for files in the reference for [Rust](../../skills/nativane/reference/rust.md#opendialog), [C++](../../skills/nativane/reference/cpp.md#opendialog), [Python](../../skills/nativane/reference/python.md#opendialog), [Go](../../skills/nativane/reference/go.md#opendialog) and [TypeScript](../../skills/nativane/reference/typescript.md#opendialog).
+- The `Menu` and the `Message` in the reference for [Rust](../../skills/nativane/reference/rust.md#menu), [C++](../../skills/nativane/reference/cpp.md#menu), [Python](../../skills/nativane/reference/python.md#menu), [Go](../../skills/nativane/reference/go.md#menu), [TypeScript](../../skills/nativane/reference/typescript.md#menu) and [C#](../../skills/nativane/reference/csharp.md#menu).
+- The dialogs for files in the reference for [Rust](../../skills/nativane/reference/rust.md#opendialog), [C++](../../skills/nativane/reference/cpp.md#opendialog), [Python](../../skills/nativane/reference/python.md#opendialog), [Go](../../skills/nativane/reference/go.md#opendialog), [TypeScript](../../skills/nativane/reference/typescript.md#opendialog) and [C#](../../skills/nativane/reference/csharp.md#opendialog).
 - The larger example [contacts.rs](../../crates/nativane/examples/contacts.rs) has a table, tabs and the same way to ask.

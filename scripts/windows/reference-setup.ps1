@@ -3,10 +3,10 @@
 # checkout, builds it, starts it, reaches it with the command `nativane` and closes
 # it. `cargo xtask gen` copies what is between the markers into the skill.
 #
-#   scripts/windows/reference-setup.ps1 cpp|python|go|typescript
+#   scripts/windows/reference-setup.ps1 cpp|python|go|typescript|csharp
 #
 # It needs the command, from `cargo build -p nativane-cli`.
-param([Parameter(Mandatory)][ValidateSet("cpp", "python", "go", "typescript")][string]$Language)
+param([Parameter(Mandatory)][ValidateSet("cpp", "python", "go", "typescript", "csharp")][string]$Language)
 $ErrorActionPreference = "Stop"
 $PSNativeCommandUseErrorActionPreference = $true
 
@@ -85,6 +85,14 @@ $build = @{
         npm install ..\nativane\bindings\typescript
         # end: typescript-build
     }
+    csharp = {
+        Copy-Item "$root\docs\reference\apps\Notes.csproj" .
+        Copy-Item "$root\bindings\csharp\examples\tasks\Program.cs" .
+        # snippet: csharp-build
+        cargo build -p nativane-ffi --manifest-path ..\nativane\Cargo.toml
+        dotnet build
+        # end: csharp-build
+    }
 }
 $run = @{
     cpp    = {
@@ -110,6 +118,12 @@ $run = @{
         $env:NATIVANE_INSPECT = 1
         node notes.ts
         # end: typescript-run
+    }
+    csharp = {
+        # snippet: csharp-run
+        $env:NATIVANE_INSPECT = 1
+        dotnet run
+        # end: csharp-run
     }
 }
 

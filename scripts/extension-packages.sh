@@ -6,7 +6,8 @@
 #
 #   scripts/extension-packages.sh
 #
-# It needs uv, CMake and Node.
+# It needs uv, CMake and Node, and for the package for C#, which it else leaves out, the SDK of
+# .NET 10.
 set -euo pipefail
 
 root=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd -P)
@@ -80,6 +81,18 @@ with tarfile.open(one("*.tgz")) as package:
     assert described["exports"]["default"] == "./dist/index.js", described
     assert described["peerDependencies"] == {"nativane": f"~{version}"}, described
     assert described["dependencies"] == {"koffi": "3.6.0"}, described
+if (packages / "nuget").is_dir():
+    with zipfile.ZipFile(one("nuget/*.nupkg")) as package:
+        names = package.namelist()
+        has(names, "lib/net10.0/AcmeGauge.dll", "lib/net10.0/AcmeGauge.xml", "LICENSE-APACHE",
+            "LICENSE-MIT")  # fmt: skip
+        assert [name for name in names if name.startswith("runtimes/")], names
+        nuspec = package.read("AcmeGauge.nuspec").decode("utf-8-sig")
+        major, minor, _ = version.split(".")
+        assert f"<version>{version}" in nuspec, nuspec
+        assert f'id="Nativane" version="[{version}' in nuspec, nuspec
+        end = f"0.{int(minor) + 1}.0-0" if major == "0" else f"{int(major) + 1}.0.0-0"
+        assert f", {end})" in nuspec, nuspec
 PYTHON
 
 # On npm there is one package with the libraries of all platforms.
