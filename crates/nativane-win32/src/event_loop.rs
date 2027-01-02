@@ -342,7 +342,7 @@ impl Shared {
         }
         if message.is_tab() {
             self.choose_tab_stops();
-            let is_taken = self.tab_in_list(message, target, sys::top(target));
+            let is_taken = self.tab_in_list(message, target, sys::top(target), false);
             sys::post(self.hub, TABBED);
             return is_taken;
         }
@@ -360,7 +360,8 @@ impl Shared {
 
     fn move_with_tab(&self, message: &sys::Taken, target: HWND, window: HWND) -> bool {
         self.choose_tab_stops();
-        let is_handled = self.tab_in_list(message, target, window) || message.is_for_dialog(window);
+        let is_handled =
+            self.tab_in_list(message, target, window, true) || message.is_for_dialog(window);
         self.forget_list_stops();
         is_handled
     }

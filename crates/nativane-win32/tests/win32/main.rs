@@ -12,6 +12,7 @@ mod clipboard;
 mod context_menu;
 mod dialog;
 mod embedded;
+mod embedded_tab;
 mod files;
 mod group_changes;
 mod groups;

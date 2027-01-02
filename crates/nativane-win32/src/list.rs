@@ -527,8 +527,10 @@ impl Shared {
     }
 
     /// Does what Tab does between a List and what is in its rows. Returns whether that
-    /// was all.
-    pub fn tab_in_list(&self, message: &Taken, target: HWND, window: HWND) -> bool {
+    /// was all. Where `window` has all that takes the focus, Tab goes around at the ends if
+    /// that is the List alone. Else it is left to the program around, as from any control:
+    /// Windows does not know of the controls that a program draws itself.
+    pub fn tab_in_list(&self, message: &Taken, target: HWND, window: HWND, has_all: bool) -> bool {
         let list = sys::find_above(target, |handle| {
             (self.kind_of(handle) == Some(WidgetKind::List)).then_some(handle)
         });
@@ -541,10 +543,12 @@ impl Shared {
         let to = match (target == list, is_back) {
             (true, false) => first,
             // Nothing else takes the focus, so it goes around.
-            (true, true) if next().is_none_or(|next| next == list) => sys::tab_stop_in(list, true),
+            (true, true) if has_all && next().is_none_or(|next| next == list) => {
+                sys::tab_stop_in(list, true)
+            }
             (true, true) => None,
             (false, true) => (first == Some(target)).then_some(list),
-            (false, false) => (first.is_some() && next() == first).then_some(list),
+            (false, false) => (has_all && first.is_some() && next() == first).then_some(list),
         };
         if let Some(to) = to {
             sys::tab_to(window, to);

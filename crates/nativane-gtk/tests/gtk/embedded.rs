@@ -11,6 +11,7 @@ use nativane_core::{
 use nativane_gtk::Running;
 
 use crate::appearance::has;
+use crate::list::fill;
 use crate::support::{gtk_test, key_presses, px, text, wait_until};
 use crate::x11::{ALT, CONTROL, ESCAPE, RETURN, SHIFT, TAB, User};
 
@@ -192,6 +193,50 @@ fn the_width_and_height_of_the_window_are_the_natural_size() {
         assert_eq!(refused, Err(ActionError::Unsupported));
         let refused = page.app.perform(page.window, &Action::Close);
         assert_eq!(refused, Err(ActionError::Unsupported));
+        window.destroy();
+    });
+}
+
+/// The rows are no trap for the keyboard where nothing else in the tree takes the focus.
+#[test]
+fn tab_leaves_a_tree_with_nothing_but_a_list() {
+    gtk_test(|| {
+        let (window, place) = around();
+        let before = gtk4::Entry::new();
+        let after = gtk4::Entry::new();
+        place.append(&before);
+        let page = page(|widget| place.append(widget));
+        place.append(&after);
+        let list = page.app.create(WidgetKind::List).unwrap();
+        page.app.set(list, PropertyId::RowHeight, px(40.0)).unwrap();
+        page.app.set(list, PropertyId::Height, px(100.0)).unwrap();
+        page.app.append(page.column, list).unwrap();
+        let records = fill(&page.app, list, 2, WidgetKind::Button, None);
+        window.present();
+        wait_until("the rows", || page.app.children(list).unwrap().len() == 2);
+        let rows = [records.row(0), records.row(1)];
+        page.wait_shown(rows[1].other);
+        let user = User::at(&window);
+        wait_until("the field before", || is_in(&window, &before));
+        let stops = [
+            list,
+            rows[0].check,
+            rows[0].other,
+            rows[1].check,
+            rows[1].other,
+        ];
+        for node in stops {
+            user.press(TAB);
+            wait_until("the next in the tree", || page.has_focus(node));
+        }
+        user.press(TAB);
+        wait_until("the one after the tree", || is_in(&window, &after));
+        for node in stops.into_iter().rev() {
+            user.shift_press(TAB);
+            wait_until("the one before in the tree", || page.has_focus(node));
+        }
+        user.shift_press(TAB);
+        wait_until("the one before the tree", || is_in(&window, &before));
         window.destroy();
     });
 }

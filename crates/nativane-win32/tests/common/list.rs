@@ -134,6 +134,17 @@ pub fn list_of(
         (PropertyId::Width, px(300.0)),
     ];
     let list = ui.node(WidgetKind::List, &size);
+    (list, fill(&ui.app, list, count, kind, align))
+}
+
+/// Gives a List `count` records, and in each row a Checkbox and a control of `kind`.
+pub fn fill(
+    app: &Application,
+    list: NodeId,
+    count: usize,
+    kind: WidgetKind,
+    align: Align,
+) -> Records {
     let (first, built): (Rc<Cell<usize>>, Rc<RefCell<_>>) = Default::default();
     let source = Source {
         first: Rc::clone(&first),
@@ -141,8 +152,8 @@ pub fn list_of(
         align,
         built: Rc::clone(&built),
     };
-    ui.app.set_list_records(list, count, source).unwrap();
-    (list, Records { first, built })
+    app.set_list_records(list, count, source).unwrap();
+    Records { first, built }
 }
 
 /// A Window with a Button, a List and a Button.
