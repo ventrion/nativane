@@ -1462,6 +1462,23 @@ fn a_drag_that_nobody_waits_for_is_carried_out() {
     assert_eq!(form.input(&hover(1.0, 1.0)), Ok(()));
 }
 
+/// Runs a loop of the program, which the control has outlived, until this is so.
+#[track_caller]
+fn outlive(logger: &Logger, is_so: impl Fn() -> bool) {
+    let since = Instant::now();
+    while !is_so() {
+        let is_late = since.elapsed() > Duration::from_secs(20);
+        assert!(!is_late, "{:?}", logger.take());
+        let mut message = wm::MSG::default();
+        // SAFETY: the message is there for the call to write into.
+        unsafe {
+            if wm::PeekMessageW(&mut message, None, 0, 0, wm::PM_REMOVE).as_bool() {
+                wm::DispatchMessageW(&message);
+            }
+        }
+    }
+}
+
 /// The end of the application, with the button down.
 #[test]
 fn an_application_that_ends_in_a_press_leaves_nothing_behind() {
@@ -1478,25 +1495,59 @@ fn an_application_that_ends_in_a_press_leaves_nothing_behind() {
     let Form { ui, logger, .. } = form;
     ui.wait_for("the end", || ui.app.is_finished());
     drop(ui);
-    logger.act(|_, _, _, _| None);
-    // A loop of the program, which its control has outlived.
-    let since = Instant::now();
-    while !logger.has("left up") {
-        assert!(
-            since.elapsed() < Duration::from_secs(20),
-            "{:?}",
-            logger.take()
-        );
-        let mut message = wm::MSG::default();
-        // SAFETY: the message is there for the call to write into.
-        unsafe {
-            if wm::PeekMessageW(&mut message, None, 0, 0, wm::PM_REMOVE).as_bool() {
-                wm::DispatchMessageW(&message);
-            }
-        }
-    }
+    outlive(&logger, || logger.has("left up"));
     assert!(begun.result().is_some());
     assert_eq!(keyboard(), before);
+}
+
+/// Also while the press or the release is still on its way: whoever has got the one gets the
+/// other, and nobody one alone.
+#[test]
+fn an_application_can_end_at_any_moment_of_a_press() {
+    let count = |logger: &Logger, start: &str| {
+        let log = logger.log.borrow();
+        log.iter().filter(|line| line.starts_with(start)).count()
+    };
+    let mut ended = [0; 2];
+    for moment in 1..40 {
+        let form = Form::new();
+        let before = keyboard();
+        let begun = form.begin(&press(10.0, 10.0)).unwrap();
+        let left = Cell::new(moment);
+        form.ui.wait_for("the moment", || {
+            left.set(left.get() - 1);
+            left.get() == 0
+        });
+        let Form { ui, logger, .. } = form;
+        drop(ui);
+        assert_eq!(keyboard(), before);
+        // All that is in the queue is before this.
+        let done = Rc::new(Cell::new(false));
+        let note = Rc::clone(&done);
+        logger.act(move |_, message, _, _| {
+            if message == wm::WM_APP {
+                note.set(true);
+            }
+            None
+        });
+        post(logger.window, wm::WM_APP, 0, 0);
+        outlive(&logger, || done.get());
+        let presses = count(&logger, "left down");
+        assert_eq!(
+            count(&logger, "left up"),
+            presses,
+            "{moment}: {:?}",
+            logger.take()
+        );
+        assert!(begun.result().is_some());
+        assert_eq!(keyboard(), before);
+        // SAFETY: takes nothing.
+        assert!(unsafe { GetCapture() }.is_invalid());
+        ended[presses] += 1;
+        // SAFETY: takes a handle.
+        unsafe { wm::DestroyWindow(logger.window) }.unwrap();
+    }
+    assert!(ended[0] > 0 && ended[1] > 0, "{ended:?}");
 }
 
 /// A host that is higher than what it is in, and a place in it that is out of view.

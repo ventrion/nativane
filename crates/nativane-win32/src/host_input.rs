@@ -391,6 +391,9 @@ struct Pointer {
     /// The modifiers, and the button once it is pressed.
     held: Held,
     pressed: Option<Pressed>,
+    /// Whether the widget has the press and not yet the release. Either may still be on its
+    /// way as the application ends, and nobody gets it then.
+    is_down: Rc<Cell<bool>>,
     /// Where it was last that the widget has heard of.
     spot: Option<Spot>,
 }
@@ -446,7 +449,7 @@ fn hears_releases(window: HWND) -> bool {
 impl Drop for Pointer {
     fn drop(&mut self) {
         // The application ends. In all other cases it is released before.
-        if let Some((event, window)) = self.receiver() {
+        if let Some((event, window)) = self.receiver().filter(|_| self.is_down.get()) {
             let held = Held {
                 button: None,
                 ..self.held
@@ -619,7 +622,12 @@ impl Giving<'_> {
             ..pointer.held
         };
         let there = target.clone();
-        let is_allowed = move || there.check_place(spot).ok() == Some((window, part));
+        let is_down = Rc::clone(&pointer.is_down);
+        let is_allowed = move || {
+            let is_there = there.check_place(spot).ok() == Some((window, part));
+            is_down.set(is_there);
+            is_there
+        };
         // Held from the moment that the widget gets it, also if its handler never returns.
         self.alone.hold(Some((target.content, held)));
         let pressed = Pressed {
@@ -651,15 +659,19 @@ impl Giving<'_> {
         }
         let receiver = pointer.receiver();
         let is_held = pointer.pressed.is_some();
-        self.let_go(pointer);
+        self.alone.hold(None);
+        pointer.held.button = None;
         if let Some((event, window)) = receiver {
             let there = self.target.clone();
+            let is_down = Rc::clone(&pointer.is_down);
             let is_allowed = move || {
+                is_down.set(false);
                 let is_waiting = hears_releases(window) || !there.is_there();
                 there.has(window) && is_waiting && !sys::has_windows_the_keys()
             };
             self.give(window, event, pointer.held, is_allowed).await;
         }
+        self.let_go(pointer);
         let Some(spot) = pointer.spot.filter(|_| is_held) else {
             return;
         };
@@ -877,6 +889,7 @@ async fn give(
         target: target.clone(),
         held: held(request.with()),
         pressed: None,
+        is_down: Rc::default(),
         spot: None,
     };
     let result = giving.give_pointer(&mut pointer).await;
