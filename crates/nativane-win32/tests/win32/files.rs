@@ -144,7 +144,7 @@ impl Scene {
     }
 
     #[track_caller]
-    pub fn wait_until_it_is_gone(&self) {
+    fn wait_until_it_is_gone(&self) {
         let since = Instant::now();
         let mut is_told = false;
         self.ui.wait_for("the dialog is gone", || {
@@ -178,7 +178,7 @@ pub fn front() -> HWND {
 }
 
 /// Whether there is a window that a thread with a dialog has, from its beginning on.
-fn is_a_thread_there() -> bool {
+pub fn is_a_thread_there() -> bool {
     // SAFETY: takes names.
     unsafe { wm::FindWindowW(w!("Nativane.Files"), None) }.is_ok()
 }

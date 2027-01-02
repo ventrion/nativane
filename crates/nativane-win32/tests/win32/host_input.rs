@@ -42,7 +42,7 @@ use nativane_win32::{attach, control};
 
 use crate::common::host_input::*;
 use crate::common::layout::rescale;
-use crate::files::{Scene, focus_in, front};
+use crate::files::{Scene, focus_in, front, is_a_thread_there};
 use crate::support::{Ui, content, is_in_menu, outer, post, send, thread};
 use crate::user;
 
@@ -67,6 +67,18 @@ fn put_into(window: HWND, around: HWND, (x, y): (i32, i32)) {
         wm::SetParent(window, Some(around)).unwrap();
         wm::SetWindowPos(window, Some(wm::HWND_TOP), x, y, 0, 0, wm::SWP_NOSIZE).unwrap();
     }
+}
+
+/// The same right over a window in it, as what the application has beside it may be.
+pub fn put_over(window: HWND, below: HWND, around: HWND) {
+    let place = outer(below);
+    let mut corner = POINT {
+        x: place.left,
+        y: place.top,
+    };
+    // SAFETY: takes a handle and a point.
+    let _ = unsafe { ScreenToClient(around, &mut corner) };
+    put_into(window, around, (corner.x, corner.y));
 }
 
 /// What a control hears of a user, who does the same once with the real mouse and keyboard and
@@ -381,8 +393,8 @@ fn nothing_is_given_while_the_person_holds_a_button_or_a_key() {
 }
 
 /// A window of another thread, until this is dropped. It gets its messages.
-struct Foreign {
-    window: HWND,
+pub struct Foreign {
+    pub window: HWND,
     end: Option<Sender<()>>,
     thread: Option<JoinHandle<String>>,
 }
@@ -390,7 +402,7 @@ struct Foreign {
 impl Foreign {
     /// `make` is called on that thread.
     #[track_caller]
-    fn new(ui: &Ui, make: impl FnOnce() -> HWND + Send + 'static) -> Foreign {
+    pub fn new(ui: &Ui, make: impl FnOnce() -> HWND + Send + 'static) -> Foreign {
         let (tell, told) = channel();
         let (end, ended) = channel::<()>();
         let thread = std::thread::spawn(move || {
@@ -426,7 +438,7 @@ impl Foreign {
 
     /// What has been typed into it.
     #[track_caller]
-    fn end(mut self, ui: &Ui) -> String {
+    pub fn end(mut self, ui: &Ui) -> String {
         self.end.take().unwrap().send(()).unwrap();
         let thread = self.thread.take().unwrap();
         ui.wait_for("the other thread", || thread.is_finished());
@@ -435,7 +447,7 @@ impl Foreign {
 }
 
 /// A text field in or over a window, or in none.
-fn foreign_field(around: isize, style: WINDOW_STYLE) -> HWND {
+pub fn foreign_field(around: isize, style: WINDOW_STYLE) -> HWND {
     let around = (around != 0).then_some(HWND(around as *mut _));
     // SAFETY: takes handles and numbers, and the names are static.
     unsafe {
@@ -524,8 +536,7 @@ fn a_dialog_for_files_over_another_window_keeps_the_keyboard() {
     assert_eq!(logger.take(), Vec::<String>::new());
     assert_eq!(content(field), before);
     app.destroy(node).unwrap();
-    scene.wait_until_it_is_gone();
-    ui.settle();
+    ui.wait_for("its thread is gone", || !is_a_thread_there());
     give(ui, host, &press(5.0, 5.0)).unwrap();
     assert!(logger.has("left up"));
 }
@@ -536,15 +547,8 @@ fn a_dialog_for_files_over_another_window_keeps_the_keyboard() {
 fn only_what_a_user_reaches_gets_the_pointer() {
     let form = Form::new();
     let around = form.ui.handle(form.window);
-    let host = outer(form.ui.handle(form.host));
-    let mut corner = POINT {
-        x: host.left,
-        y: host.top,
-    };
-    // SAFETY: takes a handle and a point.
-    let _ = unsafe { ScreenToClient(around, &mut corner) };
     let neighbour = Logger::new(40.0, 40.0);
-    put_into(neighbour.window, around, (corner.x, corner.y));
+    put_over(neighbour.window, form.logger.window, around);
     let shown = |is_shown| {
         let how = if is_shown { wm::SW_SHOW } else { wm::SW_HIDE };
         // SAFETY: takes a handle.
@@ -662,7 +666,7 @@ fn keys_stop_when_the_focus_goes_elsewhere_in_the_middle() {
     assert!(!form.logger.has("key down 23"));
 }
 
-fn field(text: &str, style: i32) -> HWND {
+pub fn field(text: &str, style: i32) -> HWND {
     let style = WS_TABSTOP | WS_BORDER | WINDOW_STYLE(style as u32);
     control("Edit", text, style, 90.0, 24.0).unwrap()
 }
@@ -1505,14 +1509,19 @@ fn keys_take_no_window_to_the_front() {
 /// when the person comes back.
 #[test]
 fn the_focus_stays_when_the_window_comes_to_the_front() {
+    // The window comes up behind it, and was never in front.
+    let other = Other::start();
     let form = Form::new();
+    assert_ne!(front(), form.ui.handle(form.window));
     form.ui.app.focus(form.after).unwrap();
     form.ui.settle();
     form.input(&press(1.0, 1.0)).unwrap();
     assert_eq!(focus(), form.logger.window);
+    assert_ne!(front(), form.ui.handle(form.window));
     user::bring_to_front(&form.ui, form.window);
     assert_eq!(focus(), form.logger.window);
     assert!(form.ui.is_focused(form.host));
+    assert!(other.heard().contains("heard"));
 }
 
 /// Nobody waits for the answer any more. What has begun goes on to the release.

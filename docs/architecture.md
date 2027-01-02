@@ -872,7 +872,7 @@ Every action but `scroll_to` on a node in a window behind a Dialog or a Message 
   - A drag goes on outside of the widget if that has taken the pointer with `SetCapture`, as for a user. If it has not, the error says so.
   - A widget that begins to drag something out of itself (`DoDragDrop`) gets Escape at once, and the action fails. No window hears of it. The same goes for one that moves or sizes a window (`WM_NCLBUTTONDOWN`, `WM_SYSCOMMAND`), which goes back to its place.
   - A window that the widget opens with the press and gives the pointer to (`SetCapture`) gets the release, as from a user, but not the rest of a drag.
-  - A widget may wait for the release in a loop of its own, whichever messages that takes.
+  - A widget may wait for the release in a loop of its own, also in one that takes only some messages. One that takes real input alone (`PM_QS_INPUT`) gets none from here, and the error says that the release has not arrived.
   - Some things are not as from a user. `GetCursorPos`, `GetAsyncKeyState`, `GetMessagePos` and `DragDetect` tell of the real devices, so a control takes the place and the keys from the message, and from `GetKeyState`. There is no `WM_SETCURSOR`, as that would change the shape of the real pointer, and no `WM_MOUSEHOVER`. The keys that are held with `press` and `drag` are in the state of the keyboard, without messages of their own.
 
 A host that is out of view is scrolled to first, and so is the place in one that is larger than its view. The answer comes when the widget has everything and the application has settled. Refused is, with -32003 and its reasons:

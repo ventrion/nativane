@@ -46,6 +46,8 @@ thread_local! {
     static STATES: RefCell<HashMap<isize, State>> = RefCell::default();
     /// The windows that the loop asks `IsDialogMessage` for.
     static DIALOGS: RefCell<Vec<HWND>> = const { RefCell::new(Vec::new()) };
+    /// What the loop asks for with `PM_REMOVE`.
+    static MORE: Cell<wm::PEEK_MESSAGE_REMOVE_TYPE> = const { Cell::new(wm::PM_NOREMOVE) };
 }
 
 unsafe extern "system" fn procedure(
@@ -201,6 +203,11 @@ impl Around {
         DIALOGS.with_borrow_mut(|all| all.retain(|one| *one != self.window));
     }
 
+    /// Has the loop of the program ask for its messages with this as well.
+    pub fn take_with(&self, more: wm::PEEK_MESSAGE_REMOVE_TYPE) {
+        MORE.set(more);
+    }
+
     pub fn paint(&self, color: u32) {
         self.state.color.set(color);
         let flags = RDW_INVALIDATE | RDW_ERASE | RDW_ALLCHILDREN;
@@ -226,7 +233,7 @@ pub fn step() -> Option<bool> {
     let mut message = wm::MSG::default();
     // SAFETY: the message is there for the calls.
     unsafe {
-        if !wm::PeekMessageW(&mut message, None, 0, 0, wm::PM_REMOVE).as_bool() {
+        if !wm::PeekMessageW(&mut message, None, 0, 0, wm::PM_REMOVE | MORE.get()).as_bool() {
             return Some(false);
         }
         if message.message == wm::WM_QUIT {

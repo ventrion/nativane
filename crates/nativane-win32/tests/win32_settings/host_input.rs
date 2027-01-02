@@ -46,6 +46,20 @@ fn no_layout_has_a_key_for_the_clipboard() {
     }
 }
 
+/// No letter, but on the key of C.
+#[test]
+fn a_sign_on_the_key_of_a_letter_is_no_way_to_copy() {
+    let form = Form::new();
+    let field = control("Edit", "selected", WS_TABSTOP, 200.0, 60.0).unwrap();
+    form.attach(field);
+    form.input(&press(20.0, 10.0)).unwrap();
+    // That of the United States with AltGr.
+    let _keyboard = Keyboard::of(w!("00020409"));
+    form.input(&text("©")).unwrap();
+    let why = form.refusal(&keys(&["Ctrl+©"]));
+    assert!(why.contains("clipboard"), "{why}");
+}
+
 /// A key that types with AltGr, one that waits for another, and letters of another script.
 #[test]
 fn a_text_is_typed_with_every_layout() {

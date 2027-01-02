@@ -223,7 +223,18 @@ fn enter_and_the_arrows_stay_in_the_tree_and_escape_leaves_it() {
 
 #[test]
 fn a_loop_that_knows_no_dialogs_has_the_keys_of_the_tree() {
+    knows_no_dialogs(wm::PM_NOREMOVE);
+}
+
+/// A loop may ask for more than that the message is removed.
+#[test]
+fn a_loop_with_other_flags_has_the_keys_of_the_tree() {
+    knows_no_dialogs(wm::PM_NOYIELD);
+}
+
+fn knows_no_dialogs(more: wm::PEEK_MESSAGE_REMOVE_TYPE) {
     let scene = Scene::new();
+    scene.around.take_with(more);
     let (page, around) = (&scene.page, &scene.around);
     around.is_no_dialog();
     let input = page.add(WidgetKind::TextInput, "");

@@ -238,14 +238,10 @@ pub(crate) fn joined(root: HWND) -> Option<Joined> {
     if is_foreign(root) || own.iter().any(has_foreign) {
         return Some(Joined::Otherwise);
     }
-    let others: Vec<HWND> = windows_of_all()
-        .into_iter()
-        .filter(|w| is_foreign(*w))
-        .collect();
-    if others
-        .iter()
-        .any(|window| owners(*window).any(is_own_window))
-    {
+    let mut others = windows_of_all();
+    others.retain(|window| is_foreign(*window));
+    let is_over = |window: &HWND| owners(*window).any(is_own_window);
+    if others.iter().any(is_over) {
         return Some(Joined::Over);
     }
     // SAFETY: takes nothing.
