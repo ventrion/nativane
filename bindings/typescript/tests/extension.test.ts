@@ -4,7 +4,14 @@
 
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { copyFileSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import {
+  copyFileSync,
+  mkdirSync,
+  mkdtempSync,
+  realpathSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, test } from "node:test";
@@ -504,7 +511,8 @@ describe("an extension", () => {
   });
 
   test("has errors that name the application, from every module of the binding", async () => {
-    const directory = mkdtempSync(join(tmpdir(), "nativane-"));
+    // As `import.meta.url` has it, without links, one of which leads there on macOS.
+    const directory = realpathSync(mkdtempSync(join(tmpdir(), "nativane-")));
     try {
       // A package `nobody`, whose module `binding` declares the library and whose module
       // `helper` was written by hand.
