@@ -1,17 +1,21 @@
 //! The guides in `docs/guides`: Markdown written by hand, into which the
 //! generator copies code from programs that the checks build and test.
 //!
-//! Each guide `<name>.md` has its program in the four languages of the
+//! Each guide `<name>.md` has its program in the five languages of the
 //! bindings, `<name>/guide_<name>.<extension>`. Between a line `<!-- code -->`
 //! or `<!-- code: NAME -->` and the line `<!-- end code -->` the generator puts
 //! that code in each language, one block after the other under the name of the
 //! language: the whole program, or the lines between `snippet: NAME` and
 //! `end: NAME`. Code of these languages is nowhere else in a guide.
 //!
+//! A guide that cannot have a language yet says so with a line
+//! `<!-- without: TypeScript -->`, and then has the others. Without that line a
+//! missing program is an error.
+//!
 //! With `<!-- code from first -->` or `<!-- code: NAME from first -->` the code
 //! is that of a second program, `guide_<name>_first`. With `<!-- code: NAME of
-//! PATH PATH PATH PATH -->` the code is that of four files of the repository,
-//! one for each language in the order above, such as an example that the checks
+//! PATH PATH PATH PATH PATH -->` the code is that of files of the repository,
+//! one for each language of the guide in the order above, such as an example that the checks
 //! test already; a guide whose code comes from there has no program of its own.
 //! Between `<!-- file: NAME
 //! -->` and `<!-- end file -->` the generator puts the whole file
@@ -48,11 +52,12 @@ pub const GUIDES: &str = "docs/guides";
 
 /// The languages in the order in which a guide shows them: the name, the
 /// extension of the program, and the language of its blocks.
-const LANGUAGES: [(&str, &str, &str); 4] = [
+const LANGUAGES: [(&str, &str, &str); 5] = [
     ("Rust", "rs", "rust"),
     ("C++", "cpp", "cpp"),
     ("Python", "py", "python"),
     ("Go", "go", "go"),
+    ("TypeScript", "ts", "ts"),
 ];
 
 /// A platform: its name, that in the names of files, and its languages, each with
@@ -102,6 +107,7 @@ pub const CONTENTS: &str = "README.md";
 const BEGIN_CONTENTS: &str = "<!-- contents -->";
 const END_CONTENTS: &str = "<!-- end contents -->";
 const SUMMARY: &str = "<!-- summary:";
+const WITHOUT: &str = "<!-- without:";
 const BEGIN_FILE: &str = "<!-- file:";
 const END_FILE: &str = "<!-- end file -->";
 
@@ -140,8 +146,9 @@ pub fn fill(
         .next()
         .and_then(|file| file.strip_suffix(".md"))
         .ok_or_else(|| error(path, "a guide is a file <name>.md"))?;
+    let languages = languages(path, text)?;
     let programs = |suffix: &str| -> Result<Vec<(String, String)>, GuideError> {
-        LANGUAGES
+        languages
             .iter()
             .map(|(language, extension, _)| {
                 let program = name.replace('-', "_");
@@ -216,7 +223,7 @@ pub fn fill(
         };
         has_program |= of.is_some() || part.is_none() && from.is_none();
         let programs = match (of, from) {
-            (Some(of), None) => files(path, of, read)?,
+            (Some(of), None) => files(path, of, &languages, read)?,
             (None, Some(from)) => programs(&format!("_{from}"))?,
             (None, None) => programs("")?,
             (Some(_), Some(_)) => return Err(unknown()),
@@ -226,7 +233,7 @@ pub fn fill(
         if !lines.by_ref().any(|line| line == END) {
             return Err(error(path, format!("`{line}` has no `{END}`")));
         }
-        for ((language, _, _), (program, code)) in LANGUAGES.iter().zip(&programs) {
+        for ((language, _, _), (program, code)) in languages.iter().zip(&programs) {
             let code = snippet(code, part).ok_or_else(|| {
                 let part = part.unwrap_or_default();
                 error(
@@ -251,18 +258,39 @@ pub fn fill(
     Ok(out)
 }
 
-/// The files of a mark with `of`, one for each language.
+/// The languages that a guide has: all but those that it says it is without.
+fn languages(
+    path: &str,
+    text: &str,
+) -> Result<Vec<(&'static str, &'static str, &'static str)>, GuideError> {
+    let mut languages = LANGUAGES.to_vec();
+    for line in text.lines() {
+        let Some(mark) = line.strip_prefix(WITHOUT) else {
+            continue;
+        };
+        let without = mark.strip_suffix("-->").map(str::trim);
+        let place = languages
+            .iter()
+            .position(|(language, _, _)| Some(*language) == without)
+            .ok_or_else(|| error(path, format!("unknown line `{line}`")))?;
+        languages.remove(place);
+    }
+    Ok(languages)
+}
+
+/// The files of a mark with `of`, one for each of the `languages`.
 fn files(
     path: &str,
     of: &str,
+    languages: &[(&str, &str, &str)],
     read: &dyn Fn(&str) -> io::Result<String>,
 ) -> Result<Vec<(String, String)>, GuideError> {
     let files: Vec<&str> = of.split_whitespace().collect();
-    if files.len() != LANGUAGES.len() {
+    if files.len() != languages.len() {
         let message = format!("`of {of}` does not name one file for each language");
         return Err(error(path, message));
     }
-    LANGUAGES
+    languages
         .iter()
         .zip(files)
         .map(|((language, _, _), file)| {
@@ -514,10 +542,17 @@ mod tests {
     fn each_mark_gets_the_code_of_all_languages() {
         let filled = fill(PATH, GUIDE, &program).unwrap();
         assert!(!filled.contains("old"), "{filled}");
-        let order = ["**Rust**", "**C++**", "**Python**", "**Go**"];
+        let order = [
+            "**Rust**",
+            "**C++**",
+            "**Python**",
+            "**Go**",
+            "**TypeScript**",
+        ];
         let found: Vec<_> = order.map(|name| filled.find(name)).into();
         assert!(found.is_sorted() && found[0].is_some(), "{filled}");
         assert!(filled.contains("```go\nx in docs/guides/form/guide_form.go\n```"));
+        assert!(filled.contains("```ts\nx in docs/guides/form/guide_form.ts\n```"));
         assert!(filled.contains("```python\nx in docs/guides/form/guide_form.py\nrest\n```"));
         assert_eq!(fill(PATH, &filled, &program).unwrap(), filled);
     }
@@ -557,6 +592,34 @@ mod tests {
     }
 
     #[test]
+    fn a_guide_is_without_a_language_only_if_it_says_so() {
+        let without_typescript = |path: &str| match path.ends_with(".ts") {
+            true => Err(io::ErrorKind::NotFound.into()),
+            false => program(path),
+        };
+        let message = fill(PATH, GUIDE, &without_typescript)
+            .unwrap_err()
+            .to_string();
+        assert!(message.contains("lacks TypeScript"), "{message}");
+
+        let guide = format!("<!-- without: TypeScript -->\n{GUIDE}");
+        let filled = fill(PATH, &guide, &without_typescript).unwrap();
+        assert!(filled.contains("**Go**"), "{filled}");
+        assert!(!filled.contains("**TypeScript**"), "{filled}");
+        assert_eq!(fill(PATH, &filled, &without_typescript).unwrap(), filled);
+
+        // Files from elsewhere are one for each language that is left.
+        let of = "<!-- without: TypeScript -->\n\
+                  <!-- code: a of one.rs two.cpp three.py four.go -->\n<!-- end code -->\n";
+        let filled = fill(PATH, of, &program).unwrap();
+        assert!(filled.contains("```go\nx in four.go\n```"), "{filled}");
+
+        let unknown = guide.replace("TypeScript", "Blood");
+        let message = fill(PATH, &unknown, &program).unwrap_err().to_string();
+        assert!(message.contains("unknown line"), "{message}");
+    }
+
+    #[test]
     fn a_mark_takes_a_second_program_or_a_whole_file() {
         let guide = "<!-- code -->\n<!-- end code -->\n<!-- code: a from first -->\n\
                      <!-- end code -->\n<!-- file: run.txt -->\nold\n<!-- end file -->\n\
@@ -579,7 +642,7 @@ mod tests {
 
     #[test]
     fn a_mark_takes_files_from_elsewhere_instead_of_a_program() {
-        let guide = "<!-- code: a of one.rs two.cpp three.py four.go -->\nold\n\
+        let guide = "<!-- code: a of one.rs two.cpp three.py four.go five.ts -->\nold\n\
                      <!-- end code -->\n";
         let only = |path: &str| match path.contains("guide_") {
             true => Err(io::ErrorKind::NotFound.into()),
@@ -591,10 +654,10 @@ mod tests {
         assert_eq!(fill(PATH, &filled, &only).unwrap(), filled);
         assert_eq!(
             sources(guide).collect::<Vec<_>>(),
-            ["one.rs", "two.cpp", "three.py", "four.go"]
+            ["one.rs", "two.cpp", "three.py", "four.go", "five.ts"]
         );
 
-        let short = guide.replace(" four.go", "");
+        let short = guide.replace(" five.ts", "");
         let message = fill(PATH, &short, &only).unwrap_err().to_string();
         assert!(message.contains("one file for each language"), "{message}");
     }

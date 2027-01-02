@@ -16,7 +16,7 @@ pub const NOTES: &str = "docs/reference/kinds";
 pub const STATE: &str = "docs/state.md";
 
 /// The languages of the references.
-pub const LANGUAGES: [&str; 4] = ["rust", "cpp", "python", "go"];
+pub const LANGUAGES: [&str; 5] = ["rust", "cpp", "python", "go", "typescript"];
 
 /// The platforms, each with the languages that have it.
 pub const PLATFORMS: [(&str, &[&str]); 4] = [

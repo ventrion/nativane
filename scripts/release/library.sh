@@ -1,15 +1,18 @@
 #!/usr/bin/env bash
 # The shared library of Nativane for those who do not build it: an archive for C, C++
-# and Go, and a wheel for Python, for the platform on which this runs.
+# and Go, a wheel for Python and two packages of npm for TypeScript, for the platform on
+# which this runs.
 #
-#   scripts/release/library.sh build    into target/dist
-#   scripts/release/library.sh archive  the archive alone, without the wheel
-#   scripts/release/library.sh test     uses these files, and nothing else of the
-#                                       checkout but the examples and what operates them
+#   scripts/release/library.sh build           into target/dist
+#   scripts/release/library.sh archive         the archive alone
+#   scripts/release/library.sh test [node...]  uses these files, and nothing else of the
+#                                              checkout but the examples and what operates
+#                                              them. With each of these programs `node`, or
+#                                              with the one of the PATH
 #
 # On Linux it needs GTK 4.14 or later, and `test` a display. The files work on every
 # system that has the C library and the GTK of this one or newer. On macOS they are for
-# both processors, on Windows for x86_64. It needs CMake, uv, and for `test` Go.
+# both processors, on Windows for x86_64. It needs CMake, uv, Node, and for `test` Go.
 #
 # It has to work with the Bash of macOS, version 3.2, and with Git Bash.
 set -euo pipefail
@@ -52,6 +55,23 @@ archive() {
 wheel() {
     export NATIVANE_LIBRARY=$work/lib/$library NATIVANE_THIRD_PARTY=$work/THIRD-PARTY.txt
     build_wheel bindings/python "$dist"
+}
+
+npm_packages() {
+    local flags=() library_and_addon=$work/npm
+    [[ ! $is_macos ]] || flags=(-arch arm64 -arch x86_64)
+    rm -rf "$library_and_addon"
+    mkdir "$library_and_addon"
+    cp "$work/lib/$library"* "$work/THIRD-PARTY.txt" "$library_and_addon"
+    scripts/typescript-addon.sh "$library_and_addon" ${flags[@]+"${flags[@]}"}
+    without_build_paths "$library_and_addon/nativane.node"
+    install_typescript
+    node scripts/release/npm.mts pack "$version" "$library_and_addon" "$dist"
+}
+
+# The compiler of TypeScript, in the version of the lock file.
+install_typescript() {
+    (cd bindings/typescript && npm ci --no-audit --no-fund)
 }
 
 test_archive() {
@@ -105,11 +125,23 @@ assert os.path.samefile(os.path.dirname(os.path.dirname(nativane.__file__)), sys
     )
 }
 
+# test_npm <node>: an empty project into which npm installs the packages.
+test_npm() {
+    local node=$1 project
+    project="$work/test/npm with $("$node" -p process.version)"
+    "$node" scripts/release/npm.mts try "$version" "$dist" "$project"
+    (
+        unset NATIVANE_ADDON
+        NATIVANE_NODE=$node operate "$project"
+    )
+}
+
 case ${1:-} in
     build)
         compile
         archive
         wheel
+        npm_packages
         ls -l "$dist"
         ;;
     archive)
@@ -122,9 +154,13 @@ case ${1:-} in
         cargo test --locked -p nativane --features inspect --test examples --no-run
         test_archive
         test_wheel
+        install_typescript
+        shift
+        (($#)) || set -- "$(command -v node)"
+        for node in "$@"; do test_npm "$node"; done
         ;;
     *)
-        echo "usage: scripts/release/library.sh build|archive|test" >&2
+        echo "usage: scripts/release/library.sh build|archive|test [node...]" >&2
         exit 2
         ;;
 esac

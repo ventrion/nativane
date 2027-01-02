@@ -321,7 +321,7 @@ jobs:
         if: "!cancelled()"
         run: |
           cargo build --locked -p nativane-cli
-          for language in cpp python go; do
+          for language in cpp python go typescript; do
             pwsh scripts/windows/reference-setup.ps1 "$language"
           done
       # As scripts/extension-setup.sh does it on Linux.

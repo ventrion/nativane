@@ -602,7 +602,7 @@ fn class(out: &mut String, spec: &Spec, of: &Kind) {
 }
 
 /// The default of a property, as TypeScript writes it.
-fn default_value(property: &Property) -> String {
+pub(crate) fn default_value(property: &Property) -> String {
     match &property.default {
         Default::Bool(value) => format!("`{value}`"),
         Default::F64(value) => value.to_string(),
@@ -633,6 +633,30 @@ fn ts_type(ty: &Type) -> &str {
     }
 }
 
+/// The method of a property, as it is declared without what it returns.
+pub(crate) fn setter_signature(property: &Property) -> String {
+    let ty = ts_type(&property.ty);
+    let value = match property.ty.can_be_bound() {
+        true => format!("Property<{ty}>"),
+        false => ty.to_owned(),
+    };
+    format!("{}(value: {value})", name(&property.name))
+}
+
+/// The method of an event, such as `onClick`.
+pub(crate) fn handler_name(event: &str) -> String {
+    format!("on{}", pascal(event))
+}
+
+/// The type of the handler of an event.
+pub(crate) fn handler_type(event: &KindEvent) -> String {
+    match event.payload.as_ref().map(|payload| &payload.ty) {
+        None => "Handler".to_owned(),
+        Some(Type::Strings) => "Handler<string[]>".to_owned(),
+        Some(ty) => format!("Handler<{}>", ts_type(ty)),
+    }
+}
+
 fn setter(out: &mut String, of: &Kind, property: &Property) {
     let method_name = name(&property.name);
     let what = format!("\"{}.{method_name}\"", of.name);
@@ -640,7 +664,6 @@ fn setter(out: &mut String, of: &Kind, property: &Property) {
         "native.{}",
         name(&format!("{}_set_{}", of.name, property.name))
     );
-    let ty = ts_type(&property.ty);
     let doc = format!(
         "{}\n\n{}",
         property.doc,
@@ -650,7 +673,7 @@ fn setter(out: &mut String, of: &Kind, property: &Property) {
         method(
             out,
             &doc,
-            &format!("{method_name}(value: {ty}): this"),
+            &format!("{}: this", setter_signature(property)),
             &format!("return this.with_({what}, {set}, value);"),
         );
         return;
@@ -675,13 +698,13 @@ fn setter(out: &mut String, of: &Kind, property: &Property) {
         out,
         &doc,
         // One name for all: that of the property may be a reserved word, such as `default`.
-        &format!("{method_name}(value: Property<{ty}>): this"),
+        &format!("{}: this", setter_signature(property)),
         &format!("return this.property_({what}, value, {takes}, {set}, {bind});"),
     );
 }
 
 fn handler(out: &mut String, of: &Kind, event: &KindEvent, doc: &str) {
-    let method_name = format!("on{}", pascal(&event.name));
+    let method_name = handler_name(&event.name);
     let payload = event.payload.as_ref();
     let gets = payload.map(|payload| {
         format!(
@@ -690,11 +713,7 @@ fn handler(out: &mut String, of: &Kind, event: &KindEvent, doc: &str) {
             lower_first(&payload.doc)
         )
     });
-    let ty = match payload.map(|payload| &payload.ty) {
-        None => "Handler".to_owned(),
-        Some(Type::Strings) => "Handler<string[]>".to_owned(),
-        Some(ty) => format!("Handler<{}>", ts_type(ty)),
-    };
+    let ty = handler_type(event);
     let register = name(&format!("{}_on_{}", of.name, event.name));
     method(
         out,

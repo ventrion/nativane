@@ -10,7 +10,7 @@
 
 **Older and newer.** The record has the version of the command. A higher one is not replaced without `--force`. Between two releases every build has the version of the last one, so an installation of the same version that differs from what the command carries is called older: nearly always it is, and it was not changed by anybody, so replacing it loses nothing.
 
-**Only the references in use.** `--language`, else what was asked for the last time, else what `Cargo.toml`, `CMakeLists.txt`, `pyproject.toml` and `go.mod` in the present folder and those above it, up to the root, show, else all four. `SKILL.md` loses the lines that link to the others.
+**Only the references in use.** `--language`, else what was asked for the last time, else what `Cargo.toml`, `CMakeLists.txt`, `pyproject.toml`, `go.mod`, `tsconfig.json` and `package.json` in the present folder and those above it, up to the root, show, else all. A `package.json` counts only if nothing else shows a language, as projects in other languages have one for their tools. `SKILL.md` loses the lines that link to the others.
 
 **The guide on own controls comes with each reference**, as `reference/own-control-<language>.md`, because an agent that has only the skill may have no network, and what it needs is the code for its platform. `cargo xtask gen` makes it from `docs/guides/own-control.md`: the text once, the code of this language for all platforms, and at the end what the files of the control have around the parts that the text shows. A line of the guide that ends in `<!-- for: … -->` or `<!-- guide only -->` says who reads it. The reference of the language links to it where it speaks of a NativeHost, and it is installed and removed with that reference. It adds 40 to 55 KB for each language.
 

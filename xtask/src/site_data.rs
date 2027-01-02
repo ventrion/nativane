@@ -135,7 +135,7 @@ fn commands(root: &Path) -> Result<Vec<Command>, Box<dyn Error>> {
 /// that asks.
 fn versions(root: &Path) -> Result<BTreeMap<String, String>, Box<dyn Error>> {
     // Name, file, and what stands before and after the version.
-    const ASKED: [(&str, &str, &str, &str); 7] = [
+    const ASKED: [(&str, &str, &str, &str); 8] = [
         ("rust", "Cargo.toml", "rust-version = \"", "\""),
         (
             "python",
@@ -144,6 +144,12 @@ fn versions(root: &Path) -> Result<BTreeMap<String, String>, Box<dyn Error>> {
             "\"",
         ),
         ("go", "bindings/go/go.mod", "\ngo ", "\n"),
+        (
+            "typescript",
+            "bindings/typescript/package.json",
+            "\"node\": \">=",
+            "\"",
+        ),
         (
             "cpp",
             "bindings/cpp/cmake/nativane-targets.cmake",
@@ -187,7 +193,7 @@ fn versions(root: &Path) -> Result<BTreeMap<String, String>, Box<dyn Error>> {
 mod tests {
     use super::*;
 
-    const LANGUAGES: [&str; 4] = ["rust", "cpp", "python", "go"];
+    const LANGUAGES: [&str; 5] = ["rust", "cpp", "python", "go", "typescript"];
 
     fn root() -> std::path::PathBuf {
         Path::new(env!("CARGO_MANIFEST_DIR")).join("..")
@@ -260,7 +266,16 @@ mod tests {
         let methods = api["methods"].as_array().unwrap();
         assert!(!methods.is_empty());
         for method in methods {
-            in_all_languages(&method["languages"], "a method");
+            let mut languages = method["languages"].clone();
+            // It has no function for a widget of the platform yet.
+            if ["content", "remove_content"]
+                .iter()
+                .any(|name| method["name"] == *name)
+            {
+                assert!(languages["typescript"].is_null());
+                languages["typescript"] = true.into();
+            }
+            in_all_languages(&languages, "a method");
         }
         for record in api["records"].as_array().unwrap() {
             in_all_languages(&record["languages"], "a record method");
@@ -269,6 +284,7 @@ mod tests {
         entry(&api["issues"], "type", "text_clipped");
         assert_eq!(api["decisions"][0]["number"], 1);
         assert_eq!(api["versions"]["python"], "3.11");
+        assert_eq!(api["versions"]["typescript"], "24");
     }
 
     /// A cell of a table of the report, as a number, or none if it is empty.
