@@ -1,6 +1,6 @@
 # Guides
 
-Each guide shows how to get one task done. Each has the same program in Rust, C++, Python, Go and TypeScript, and the checks build and operate each of them. The guides on embedding, on a control of your own and on 3D have none in TypeScript yet. Start with the first one: it explains states and ids.
+Each guide shows how to get one task done. Each has the same program in Rust, C++, Python, Go and TypeScript, and the checks build and operate each of them. The guide on embedding has none in TypeScript yet. Start with the first one: it explains states and ids.
 
 <!-- contents -->
 

@@ -368,7 +368,6 @@ pub fn api(
                 .collect(),
             languages: SPELLINGS
                 .iter()
-                .filter(|language| language.has(name))
                 .map(|language| (language.id(), language.method(name)))
                 .collect(),
         })

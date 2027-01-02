@@ -1,14 +1,12 @@
 # A control of your own
 
-<!-- without: TypeScript -->
-
 <!-- summary: A rating with stars that the application draws itself, on each platform with its own means. -->
 
 At the end you have a window that rates a film with stars. No kind of node has stars, so the application draws them. They work with the mouse and the keys, screen readers know them, and they have the colours of the platform, light and dark.
 
 <!-- picture: guide_own_control main -->
 
-The program is `guide_own_control`. It is in [docs/guides/own-control](own-control) in Rust, C++, Python and Go. All four do the same and use the same ids. TypeScript cannot do this yet: its binding has no function that puts a widget of the platform into a `NativeHost`. <!-- guide only -->
+The program is `guide_own_control`. It is in [docs/guides/own-control](own-control) in Rust, C++, Python, Go and TypeScript. All five do the same and use the same ids. <!-- guide only -->
 
 If you have not used Nativane yet, read [A form](form.md) first. <!-- guide only -->
 
@@ -24,10 +22,11 @@ Which language can write the control? <!-- guide only -->
 - **C++** takes the widget from a file in C, or in Objective-C on macOS. GTK and Windows are C, so C++ gains nothing by a file of its own. <!-- for: cpp -->
 - **Python** can on Linux with PyGObject, on macOS with PyObjC (`pip install pyobjc-framework-Cocoa`), and on Windows with `ctypes`. <!-- for: python -->
 - **Go** is no reasonable choice for writing a widget: all that the platform calls would have to go through C. It uses the same files in C as C++. Go compiles them itself, as they are in the directory of the program. <!-- for: go -->
+- **TypeScript** uses the same files in C as C++, as JavaScript has no way of its own to call C. They are built as a library beside the program, and the package [koffi](https://koffi.dev/) calls it (`npm install koffi`). <!-- for: typescript -->
 
-Below, open the platform that you need. Where it says "C++ and Go", the code is in C or Objective-C. <!-- guide only -->
+Below, open the platform that you need. Where it says "C++ and Go", the code is in C or Objective-C, and TypeScript uses it too. <!-- guide only -->
 
-Below, each part has the code of each platform. That of the control is in C, on macOS in Objective-C. <!-- for: cpp go -->
+Below, each part has the code of each platform. That of the control is in C, on macOS in Objective-C. <!-- for: cpp go typescript -->
 
 ## 2. The value
 
@@ -65,6 +64,14 @@ stars = Stars("Rating", rating.set)
 rating := nativane.NewState(ui, 3)
 // The control has changed by itself when it calls this.
 stars := NewStars("Rating", rating.Set)
+```
+
+**TypeScript**
+
+```ts
+const rating = ui.state(3);
+// The control has changed by itself when it calls this.
+const stars = new Stars("Rating", (value) => rating.set(value));
 ```
 
 <!-- end code -->
@@ -127,6 +134,19 @@ content(host, stars)
 // Every change gets to the control through these, wherever it comes from.
 nativane.Follow(host, rating, stars.Show)
 nativane.Follow(host, isLocked, func(isLocked bool) { stars.Enable(!isLocked) })
+```
+
+**TypeScript**
+
+```ts
+const isLocked = ui.state(false);
+const host = ui.nativeHost()
+  .id("stars")
+  .enabled(isLocked.map((isLocked) => !isLocked))
+  .content(stars.widget)
+  // Every change gets to the control through these, wherever it comes from.
+  .follow(rating, (value) => stars.show(value))
+  .follow(isLocked, (isLocked) => stars.enable(!isLocked));
 ```
 
 <!-- end code -->
@@ -1107,6 +1127,21 @@ export function makeStars(name, onChange) {
 <!-- end platforms -->
 
 C++ and Go need a few lines around the functions in C, so that a function of the language can be the handler: `make_stars` in the C++ program, and the file [stars.go](own-control/stars.go). The handler lives as long as the control, which says at its end that it is gone. <!-- for: cpp go -->
+
+TypeScript needs a wrapper that calls the functions in C: the file [stars.ts](own-control/stars.ts). koffi keeps a function that C has got until it is released, and releasing one that C may still call is not defined. So there is one of each for all ratings, which are told apart by a number. Install koffi with `npm install koffi`, and compile the library once, in the directory of the program: <!-- for: typescript -->
+
+**TypeScript**
+
+```text
+# Linux
+cc -shared -fPIC -O2 stars_gtk.c -o libstars.so $(pkg-config --cflags --libs gtk4) -lm
+
+# Windows, in the prompt of Visual Studio
+cl /LD /O2 stars_win32.c /link /EXPORT:stars_new /EXPORT:stars_show /EXPORT:stars_enable /OUT:stars.dll comctl32.lib gdi32.lib gdiplus.lib ole32.lib oleacc.lib uuid.lib uxtheme.lib user32.lib
+
+# macOS
+clang -dynamiclib -fobjc-arc -O2 stars_appkit.m -o libstars.dylib -framework AppKit
+```
 
 ## 4. Mouse, keys and focus
 
@@ -2912,6 +2947,27 @@ host.KindName("Rating").
 	OnClickPart(choose)
 ```
 
+**TypeScript**
+
+```ts
+// What the user can do with the mouse and the keys, an agent does with these.
+const choose = (value: string) => {
+  if (/^[0-5]$/.test(value)) rating.set(Number(value));
+};
+
+const star = (value: number): Part => ({
+  name: String(value),
+  text: inWords(value),
+  frame: { x: (value - 1) * 28, y: 0, width: 24, height: 24 },
+});
+
+host.kindName("Rating")
+  .value(rating.map(String))
+  .onSetValue(choose)
+  .parts(() => [1, 2, 3, 4, 5].map(star))
+  .onClickPart(choose);
+```
+
 <!-- end code -->
 
 <!-- file: session.txt -->
@@ -3329,9 +3385,77 @@ func build(ui nativane.UI) error {
 }
 ```
 
+**TypeScript**
+
+```ts
+// The program of the guide "A control of your own": a rating with stars that the
+// application draws itself. The control is in C, in a file for each platform.
+
+import { run, type Part, type Ui } from "nativane";
+
+import { Stars } from "./stars.ts";
+
+/** What a number of stars is called. */
+function inWords(stars: number): string {
+  if (stars === 0) return "No stars";
+  return stars === 1 ? "1 star" : `${stars} stars`;
+}
+
+function build(ui: Ui): void {
+  const rating = ui.state(3);
+  // The control has changed by itself when it calls this.
+  const stars = new Stars("Rating", (value) => rating.set(value));
+
+  const isLocked = ui.state(false);
+  const host = ui.nativeHost()
+    .id("stars")
+    .enabled(isLocked.map((isLocked) => !isLocked))
+    .content(stars.widget)
+    // Every change gets to the control through these, wherever it comes from.
+    .follow(rating, (value) => stars.show(value))
+    .follow(isLocked, (isLocked) => stars.enable(!isLocked));
+
+  // What the user can do with the mouse and the keys, an agent does with these.
+  const choose = (value: string) => {
+    if (/^[0-5]$/.test(value)) rating.set(Number(value));
+  };
+
+  const star = (value: number): Part => ({
+    name: String(value),
+    text: inWords(value),
+    frame: { x: (value - 1) * 28, y: 0, width: 24, height: 24 },
+  });
+
+  host.kindName("Rating")
+    .value(rating.map(String))
+    .onSetValue(choose)
+    .parts(() => [1, 2, 3, 4, 5].map(star))
+    .onClickPart(choose);
+
+  const lock = ui.checkbox()
+    .id("locked")
+    .text("Keep this rating")
+    .checked(isLocked)
+    .onChange((on) => isLocked.set(on));
+  const clear = ui.button().id("clear").text("Clear").onClick(() => rating.set(0));
+  const words = ui.label().id("rating").text(rating.map(inWords));
+  ui.window().id("main").title("Rate a film").width(320).child(
+    ui.column()
+      .padding(16)
+      .gap(12)
+      .child(ui.label().text("Metropolis (1927)"))
+      .child(ui.row().gap(12).align("center").child(host).child(words))
+      .child(lock)
+      .child(clear),
+  );
+}
+
+await run("dev.nativane.GuideOwnControl", build);
+```
+
 <!-- end code -->
 
-In the Nativane repository, `cargo run -p nativane --example guide_own_control` starts the Rust program. The other languages are built as their bindings describe: [C++](../../bindings/cpp/README.md), [Python](../../bindings/python/README.md), [Go](../../bindings/go/README.md). <!-- guide only -->
+In the Nativane repository, `cargo run -p nativane --example guide_own_control` starts the Rust program. The other languages are built as their bindings describe: [C++](../../bindings/cpp/README.md), [Python](../../bindings/python/README.md), [Go](../../bindings/go/README.md), [TypeScript](../../bindings/typescript/README.md). <!-- guide only -->
 
 ## What to look out for
 
@@ -3340,12 +3464,12 @@ In the Nativane repository, `cargo run -p nativane --example guide_own_control` 
 - **In a ScrollView** the control moves along and is cut off at the edge. Nothing is needed for that.
 - **Threads.** The control belongs to the thread of the application, like the nodes. See [Work that takes long](thread.md).
 - **What `follow` runs** may come at any time until the node is destroyed, also while the host is hidden. So the function must not need the control to be seen.
-- **Errors in C.** Neither an exception of C++ nor a panic of Go may leave a function that C has called.
+- **Errors in C.** No exception of C++, panic of Go or error of TypeScript may leave a function that C has called.
 - **Windows and Python:** `ctypes` keeps no function that you give to Windows. Keep it yourself, or the program crashes later.
 - **Tests.** Let the test press the keys and click, and compare the picture of the control before and after. `nativane screenshot stars` takes one.
 
 ## Where to read on
 
 - The next guide: [Show 3D](3d.md), which has the graphics card draw what is in the host.
-- Widgets of the platform in the reference for [Rust](../../skills/nativane/reference/rust.md#widgets-of-the-platform), [C++](../../skills/nativane/reference/cpp.md#widgets-of-the-platform), [Python](../../skills/nativane/reference/python.md#widgets-of-the-platform) and [Go](../../skills/nativane/reference/go.md#widgets-of-the-platform).
+- Widgets of the platform in the reference for [Rust](../../skills/nativane/reference/rust.md#widgets-of-the-platform), [C++](../../skills/nativane/reference/cpp.md#widgets-of-the-platform), [Python](../../skills/nativane/reference/python.md#widgets-of-the-platform), [Go](../../skills/nativane/reference/go.md#widgets-of-the-platform) and [TypeScript](../../skills/nativane/reference/typescript.md#widgets-of-the-platform).
 - What holds for a `NativeHost` on each platform: [section 6 of the architecture document](../architecture.md#6-native-hosting).

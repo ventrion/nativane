@@ -59,7 +59,6 @@ usage() {
 [[ $language-$backend != blood-win32 ]] || usage
 # The browser view has an engine only for these, and its stand-in has no programs.
 [[ $language != browser || $backend == gtk || $backend == appkit ]] || usage
-# The binding for TypeScript is not whole yet: it has no examples and no program for the suite.
 case $language-$sanitizer in
     *- | cpp-address | go-race | typescript-address | blood-address) ;;
     *) usage ;;
@@ -807,9 +806,9 @@ END
 }
 
 # typescript_guides <binding>: copies the programs of the guides to $out/guides, beside a
-# `node_modules` from which Node finds the package by its name, as the programs import it.
-# The link has to lead out of `node_modules`, where Node does not run TypeScript. On Windows
-# it is a junction, which needs no right that a symbolic link does.
+# `node_modules` from which Node finds the package by its name, as the programs import it,
+# and koffi. The links have to lead out of `node_modules`, where Node does not run
+# TypeScript. On Windows they are junctions, which need no right that a symbolic link does.
 typescript_guides() {
     node -e '
         const fs = require("node:fs"), path = require("node:path");
@@ -818,14 +817,52 @@ typescript_guides() {
         fs.rmSync(to, { recursive: true, force: true });
         fs.mkdirSync(path.join(to, "node_modules"), { recursive: true });
         fs.symlinkSync(binding, path.join(to, "node_modules", "nativane"), "junction");
+        const koffi = path.join(binding, "node_modules", "koffi");
+        fs.symlinkSync(koffi, path.join(to, "node_modules", "koffi"), "junction");
         fs.copyFileSync(path.join(from, "package.json"), path.join(to, "package.json"));
         for (const guide of guides) {
             fs.cpSync(path.join(from, guide), path.join(to, guide), {
                 recursive: true,
-                filter: (file) => fs.statSync(file).isDirectory() || file.endsWith(".ts"),
+                filter: (file) => fs.statSync(file).isDirectory() || /\.(ts|c|h|m)$/.test(file),
             });
         }
-    ' "$1" "$root/docs/guides" "$out/guides" "${guides[@]}"
+    ' "$1" "$root/docs/guides" "$out/guides" "${guides[@]}" "${drawn[@]}"
+}
+
+# The libraries with the controls of the guides, beside the copies of their programs, built
+# as the comments in stars.ts and solid.ts say.
+typescript_libraries() {
+    local stars=$out/guides/own-control solid=$out/guides/3d
+    if [[ $is_macos ]]; then
+        clang -dynamiclib -fobjc-arc -O2 "$stars/stars_appkit.m" -o "$stars/libstars.dylib" \
+            -framework AppKit
+        clang -dynamiclib -fobjc-arc -O2 "$solid/solid_appkit.m" -o "$solid/libsolid.dylib" \
+            -framework AppKit -framework Metal -framework MetalKit
+    elif [[ $is_windows ]]; then
+        (
+            # shellcheck source=scripts/windows/msvc.sh
+            source scripts/windows/msvc.sh
+            use_msvc
+            cd "$stars"
+            cl -nologo -LD -O2 stars_win32.c -link -EXPORT:stars_new -EXPORT:stars_show \
+                -EXPORT:stars_enable -OUT:stars.dll comctl32.lib gdi32.lib gdiplus.lib \
+                ole32.lib oleacc.lib uuid.lib uxtheme.lib user32.lib
+            cd "$solid"
+            cl -nologo -LD -O2 solid_win32.c -link -EXPORT:solid_new -EXPORT:solid_show \
+                -EXPORT:solid_paint -EXPORT:solid_turn -OUT:solid.dll \
+                d3d11.lib d3dcompiler.lib dxgi.lib dxguid.lib gdi32.lib user32.lib
+        )
+    else
+        # They are many words.
+        local of_gtk of_epoxy flags=()
+        read -ra of_gtk <<< "$(pkg-config --cflags --libs gtk4)"
+        read -ra of_epoxy <<< "$(pkg-config --cflags --libs epoxy)"
+        [[ $sanitizer != address ]] || flags+=(-fsanitize=address -fno-omit-frame-pointer)
+        "${CC:-cc}" -shared -fPIC -O2 "$stars/stars_gtk.c" -o "$stars/libstars.so" \
+            "${of_gtk[@]}" -lm ${flags[@]+"${flags[@]}"}
+        "${CC:-cc}" -shared -fPIC -O2 "$solid/solid_gtk.c" -o "$solid/libsolid.so" \
+            "${of_gtk[@]}" "${of_epoxy[@]}" -lm ${flags[@]+"${flags[@]}"}
+    fi
 }
 
 # The packages that the binding for TypeScript is tested with.
@@ -912,6 +949,12 @@ test_typescript() {
         NATIVANE_NODE=$node examples "$out/guides/${guides[i]}" "${guide_tests[i]}"
     done
     [[ $backend == headless ]] || typescript_canvas "$node"
+    if [[ $backend != headless ]]; then
+        typescript_libraries
+        for i in "${!drawn[@]}"; do
+            NATIVANE_NODE=$node examples "$out/guides/${drawn[i]}" "${drawn_tests[i]}"
+        done
+    fi
     build_sample
     NATIVANE_SAMPLE_LIBRARY=$sample sample_program "$node" "$typescript_hooks" \
         "$root/extensions/sample/typescript/examples/number.ts"

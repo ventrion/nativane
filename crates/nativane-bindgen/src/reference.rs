@@ -211,7 +211,7 @@ fn spell(spec: &Spec, language: &dyn Spelling, text: &str) -> Result<String, Str
             Some(("do", method)) if METHODS.iter().any(|(m, _)| *m == method) => {
                 let call = language.method(method);
                 let call = call.split('(').next().unwrap_or(call);
-                language.has(method).then(|| call.to_owned())
+                Some(call.to_owned())
             }
             _ => None,
         };
@@ -358,8 +358,7 @@ impl Page<'_> {
                 .collect();
             let _ = writeln!(out, "Shared properties: {}.\n", shared.join(", "));
             self.events(out, language, &kind.events)?;
-            let mut methods = methods_of(kind);
-            methods.retain(|method| language.has(method));
+            let methods = methods_of(kind);
             if !methods.is_empty() {
                 let names: Vec<_> = methods
                     .iter()
@@ -495,7 +494,7 @@ impl Page<'_> {
     fn methods(&self, out: &mut String) -> Result<(), ReferenceError> {
         let language = self.language()?;
         out.push_str("| Method | Kinds | What it does |\n|---|---|---|\n");
-        for (method, doc) in METHODS.iter().filter(|(method, _)| language.has(method)) {
+        for (method, doc) in METHODS {
             let kinds: Vec<_> = self
                 .spec
                 .kinds
@@ -782,10 +781,6 @@ trait Spelling {
     fn value(&self, of: &Enum, value: &EnumValue) -> String;
     /// A method of [`METHODS`], as a call of it looks.
     fn method(&self, name: &str) -> &'static str;
-    /// Whether the binding has that method at all.
-    fn has(&self, _method: &str) -> bool {
-        true
-    }
 }
 
 struct Rust;
@@ -1138,14 +1133,11 @@ impl Spelling for TypeScript {
             "close" => "close()",
             "detach" => "detach()",
             "destroy" => "destroy()",
+            "content" => "content(widget)",
             "follow" => "follow(signal, show)",
-            _ => "parts(tell)",
+            "parts" => "parts(tell)",
+            _ => "removeContent()",
         }
-    }
-
-    // No widget of the platform can be in a NativeHost yet.
-    fn has(&self, method: &str) -> bool {
-        !matches!(method, "content" | "remove_content")
     }
 }
 
@@ -1206,9 +1198,10 @@ mod tests {
                 assert!(binding.contains(&declared), "{declared}");
             }
         }
-        for method in ["content", "remove_content"] {
-            assert!(!TypeScript.has(method));
-            assert!(spell(&spec, &TypeScript, &format!("{{do:{method}}}")).is_err());
+        // These are written by hand, so the generated binding does not declare them.
+        for (method, call) in [("content", "content"), ("remove_content", "removeContent")] {
+            let spelled = spell(&spec, &TypeScript, &format!("{{do:{method}}}")).unwrap();
+            assert_eq!(spelled, call);
         }
     }
 
