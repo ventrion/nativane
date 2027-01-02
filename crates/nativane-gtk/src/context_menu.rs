@@ -19,8 +19,8 @@ use crate::table::Table;
 use crate::tabs;
 use crate::text_area::TextArea;
 
-/// Names the controllers of a node that has one.
-const NAME: &str = "nativane-context-menu";
+/// Names the controllers of a node that has one, and the style of one that is open.
+pub(crate) const NAME: &str = "nativane-context-menu";
 
 /// One that is open.
 pub(crate) struct Open {
@@ -320,6 +320,7 @@ impl Shared {
         };
         let popover = gtk4::PopoverMenu::from_model_full(&model, gtk4::PopoverMenuFlags::NESTED);
         popover.insert_action_group(GROUP, Some(&self.menus.actions));
+        popover.add_css_class(NAME);
         popover.set_has_arrow(false);
         popover.set_halign(gtk4::Align::Start);
         popover.set_position(gtk4::PositionType::Bottom);

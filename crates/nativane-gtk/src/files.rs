@@ -6,6 +6,7 @@
 
 use std::path::Path;
 use std::rc::Weak;
+use std::time::Duration;
 
 use gtk4::prelude::*;
 use gtk4::{gio, glib};
@@ -25,6 +26,34 @@ pub(crate) fn name_program() {
     if glib::prgname().is_none() {
         glib::set_prgname(Some(&*name));
     }
+}
+
+/// Keeps the bar with the path in the dialog of GTK for a while after the dialog has gone,
+/// whoever has closed it.
+///
+/// GTK reads the folders of the path one after the other. When the bar goes meanwhile, it
+/// stops, and then takes the buttons that it has made so far out of a box that is no longer
+/// there (4.18, `gtk_path_bar_set_file_finish`): it reads memory that it has given back, and
+/// the program may end with that. A bar that is still there is not told to stop, and GTK
+/// reads the rest and is done. It does not say when, so the time is one that no folder needs
+/// which answers at all.
+fn keep_path_bar(window: &gtk4::Window) {
+    const LONG_ENOUGH: Duration = Duration::from_secs(60);
+    let Some(bar) = path_bar(window.upcast_ref()) else {
+        return;
+    };
+    window.connect_destroy(move |_| {
+        let bar = bar.clone();
+        glib::timeout_add_local_once(LONG_ENOUGH, move || drop(bar));
+    });
+}
+
+fn path_bar(widget: &gtk4::Widget) -> Option<gtk4::Widget> {
+    if widget.type_().name() == "GtkPathBar" {
+        return Some(widget.clone());
+    }
+    let mut children = std::iter::successors(widget.first_child(), WidgetExt::next_sibling);
+    children.find_map(|child| path_bar(&child))
 }
 
 /// An OpenDialog or a SaveDialog.
@@ -146,6 +175,7 @@ impl Shared {
             .filter(|window| !before.contains(window))
             .filter_map(|window| window.downcast::<gtk4::Window>().ok())
             .find(|window| window.transient_for().as_ref() == Some(&owner));
+        window.iter().for_each(keep_path_bar);
         let mut dialogs = self.file_dialogs.borrow_mut();
         let shown = dialogs
             .get_mut(&node)

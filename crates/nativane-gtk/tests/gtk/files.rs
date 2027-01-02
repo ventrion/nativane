@@ -552,3 +552,47 @@ fn a_dialog_comes_back_with_its_properties_after_its_owner_was_hidden() {
         }
     });
 }
+
+/// The bar with the path in the dialog of GTK.
+fn path_bar(widget: &gtk4::Widget) -> Option<gtk4::Widget> {
+    if widget.type_().name() == "GtkPathBar" {
+        return Some(widget.clone());
+    }
+    let mut children = std::iter::successors(widget.first_child(), WidgetExt::next_sibling);
+    children.find_map(|child| path_bar(&child))
+}
+
+/// GTK reads the folders of the path one after the other, and has done so after about ten
+/// rounds of the loop. A dialog that goes in between leaves the rest to come, which GTK
+/// then complains about, or ends the program.
+#[test]
+fn a_dialog_can_go_while_gtk_reads_its_folder() {
+    gtk_test(|| {
+        let scene = Scene::new();
+        let ui = &scene.ui;
+        for rounds in 0..15 {
+            let title = format!("reads {rounds}");
+            let set = [(PropertyId::Title, text(&title))];
+            let node = scene.open(WidgetKind::SaveDialog, &set);
+            // At once, as the loop runs a turn only when there is nothing else to do.
+            ui.app.run_turn().unwrap();
+            let bar = path_bar(titled_window(&title).upcast_ref());
+            let bar = bar.unwrap().downgrade();
+            let mut left = rounds;
+            wait_until("the loop to go round", || {
+                left -= 1;
+                left < 0
+            });
+            ui.app.destroy(node).unwrap();
+            ui.app.run_turn().unwrap();
+            // GTK goes on with the bar, and puts the buttons for the folders into it.
+            wait_until("GTK to have read a folder", || {
+                let bar = bar.upgrade().expect("the bar is still in use");
+                let scrolled = bar.first_child().and_downcast::<gtk4::ScrolledWindow>();
+                let buttons = scrolled.unwrap().child().unwrap().first_child().unwrap();
+                buttons.first_child().is_some()
+            });
+        }
+        assert_eq!(ui.take_events(), []);
+    });
+}
