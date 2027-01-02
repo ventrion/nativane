@@ -1,0 +1,11 @@
+$ nativane node degrees
+degrees  Label  "Turned by 20°"  0,0 103x18
+$ nativane drag solid 100,100 140,110
+solid  NativeHost  content="GtkGLArea"  16,16 240x240  focused
+$ nativane node degrees
+degrees  Label  "Turned by 40°"  0,0 103x18
+$ nativane key solid Right
+solid  NativeHost  content="GtkGLArea"  16,16 240x240  focused
+$ nativane node degrees
+degrees  Label  "Turned by 45°"  0,0 103x18
+$ nativane screenshot solid --output solid.png

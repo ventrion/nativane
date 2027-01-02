@@ -36,7 +36,7 @@ use nativane_win32::windows::Win32::UI::TextServices::{
 use nativane_win32::windows::Win32::UI::WindowsAndMessaging as wm;
 
 use common::list::scene;
-use support::{Ui, content, handled, select, selection};
+use support::{Ui, content, desktop, handled, select, selection};
 use user::{bring_to_front, press};
 
 const PINYIN: u16 = 0x804;
@@ -239,10 +239,20 @@ impl Typist<'_> {
                 self.wait("the end", || has(last));
             }
             ui.settle();
+            // After a long wait some have typed the letter twice, and it was not taken back.
+            let typed = (
+                ui.value(self.input, PropertyId::Value),
+                content(self.control()),
+            );
             ui.set(self.input, PropertyId::Value, before.clone());
             ui.settle();
-            ui.take_events();
-            assert_eq!(content(self.control()), text, "{:#?}", LOG.take());
+            let events = ui.take_events();
+            assert_eq!(
+                content(self.control()),
+                text,
+                "value and text before: {typed:?}, {events:?}, {:#?}",
+                LOG.take()
+            );
             if is_ready {
                 return;
             }
@@ -259,10 +269,15 @@ impl Typist<'_> {
 
     #[track_caller]
     fn wait(&self, what: &str, mut is_done: impl FnMut() -> bool) {
-        let started = Instant::now();
+        // An input method that is loaded for the first time holds up the loop, for seconds on a
+        // slow machine, and what it makes of the key comes after that. So only the time counts
+        // in which the loop runs.
+        let (mut waited, mut last) = (Duration::ZERO, Instant::now());
         self.ui.wait_for(what, || {
-            let is_late = started.elapsed().as_secs() > 10;
-            assert!(!is_late, "never: {what}\n{:#?}", LOG.take());
+            waited += last.elapsed().min(Duration::from_millis(100));
+            last = Instant::now();
+            let is_late = waited.as_secs() >= 10;
+            assert!(!is_late, "never: {what}, {}\n{:#?}", desktop(), LOG.take());
             is_done()
         });
     }

@@ -43,7 +43,7 @@ use windows::Win32::UI::WindowsAndMessaging as wm;
 use windows::core::{BOOL, PCWSTR, w};
 
 use super::host::{has_style, is_own_window};
-use super::{class_name, contains, is_visible, owner};
+use super::{active_window, class_name, contains, is_visible, owner, top};
 
 // ------------------------------------------------------ what is there -----
 
@@ -290,11 +290,37 @@ pub(crate) fn capture() -> Option<HWND> {
     (!window.is_invalid()).then_some(window)
 }
 
-/// Whether the window in front of all others is one of this thread, so that the person may be
-/// typing in it.
-pub(crate) fn is_in_front() -> bool {
+/// Who has the keyboard, in the eyes of a window of this thread.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) enum KeyboardAt {
+    /// This window has it, or gets it once the person comes back to the application.
+    Here,
+    /// Another window of this thread, in which the person may be typing.
+    Beside,
+    /// Another program or thread.
+    Away,
+    /// A window of this thread is in front and is not the active one yet: Windows is in the
+    /// middle of bringing it there, and it may be this one.
+    Changing,
+}
+
+pub(crate) fn keyboard_at(window: HWND) -> KeyboardAt {
+    // Each is asked once, as other programs can change it at any time, also between the two.
     // SAFETY: takes nothing.
-    is_own_window(unsafe { wm::GetForegroundWindow() })
+    let front = unsafe { wm::GetForegroundWindow() };
+    keyboard_with(top(window), active_window(), front, is_own_window(front))
+}
+
+fn keyboard_with(window: HWND, active: HWND, front: HWND, is_front_ours: bool) -> KeyboardAt {
+    if active == window && !active.is_invalid() {
+        KeyboardAt::Here
+    } else if !is_front_ours {
+        KeyboardAt::Away
+    } else if front == active {
+        KeyboardAt::Beside
+    } else {
+        KeyboardAt::Changing
+    }
 }
 
 /// Whether the person holds a button of the mouse or a key, of whatever program.
@@ -1732,6 +1758,28 @@ unsafe extern "system" fn begun(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Seen once in 810 inputs, while another thread took the front and gave it back 991 times:
+    /// the window is in front already, and the thread has no active one.
+    #[test]
+    fn only_another_window_that_has_the_keyboard_is_beside() {
+        let [this, other, foreign] = [1, 2, 3].map(|number| HWND(number as *mut c_void));
+        let none = HWND::default();
+        for (active, front, is_ours, expected) in [
+            (none, this, true, KeyboardAt::Changing),
+            (none, other, true, KeyboardAt::Changing),
+            (other, this, true, KeyboardAt::Changing),
+            (other, other, true, KeyboardAt::Beside),
+            (this, this, true, KeyboardAt::Here),
+            (this, foreign, false, KeyboardAt::Here),
+            (none, foreign, false, KeyboardAt::Away),
+            (other, foreign, false, KeyboardAt::Away),
+            (none, none, false, KeyboardAt::Away),
+        ] {
+            let found = keyboard_with(this, active, front, is_ours);
+            assert_eq!(found, expected, "active {active:?}, front {front:?}");
+        }
+    }
 
     /// As with an application in C whose thread ends before it: nobody drops this one.
     #[test]

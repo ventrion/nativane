@@ -241,7 +241,7 @@ fn an_agent_operates_the_stars() {
 }
 
 /// As a user would, and not as the application is asked above.
-#[cfg(all(any(target_os = "macos", windows), feature = "widget"))]
+#[cfg(feature = "widget")]
 #[test]
 fn an_agent_has_the_pointer_and_the_keys_for_the_chart() {
     let _alone = alone();
@@ -267,6 +267,30 @@ fn an_agent_has_the_pointer_and_the_keys_for_the_chart() {
         chart.shows("sales", &chosen[..3], chosen);
     }
     chart.close();
+}
+
+#[cfg(feature = "widget")]
+#[test]
+fn an_agent_has_the_pointer_and_the_keys_for_the_stars() {
+    let _alone = alone();
+    let mut stars = Program::start("stars", "NATIVANE_CANVAS_STARS");
+    stars.shows("rating", "3", "3 stars");
+    soon("a drawing", || {
+        (!stars.parts("rating").is_empty()).then_some(())
+    });
+    if cfg!(target_os = "macos") {
+        stars.act("rating", ActionKind::Focus, None).unwrap();
+    }
+    for (action, value, number) in [
+        (ActionKind::Press, "5", "5"),
+        (ActionKind::Key, "Left", "4"),
+        (ActionKind::Hover, "1", "4"),
+        (ActionKind::Press, "2", "2"),
+    ] {
+        stars.act("rating", action, Some(value)).unwrap();
+        stars.shows("rating", number, &format!("{number} stars"));
+    }
+    stars.close();
 }
 
 #[cfg(all(any(target_os = "linux", windows), feature = "widget"))]

@@ -228,7 +228,7 @@ func draw(pen *canvas.Pen, months []Month) {
 
 ## In C#
 
-The package is `Nativane.Canvas`, with the namespace `Nativane.Drawing`, and `Canvas.Of(ui, value, draw)` makes one. In a file that also uses `System.Drawing`, `Color` is ambiguous: `Nativane.Drawing.Color` says which.
+The package and the namespace are `Nativane.Drawing`, and `Canvas.Of(ui, value, draw)` makes one. In a file that also uses `System.Drawing`, `Color` is ambiguous: `Nativane.Drawing.Color` says which.
 
 ```csharp
 using Nativane.Drawing;

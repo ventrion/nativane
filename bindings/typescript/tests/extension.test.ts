@@ -1284,7 +1284,7 @@ describe("the ffi of a package", () => {
 });
 
 // koffi runs C on a stack of its own, on which the library calls the addon only if C runs a loop
-// of the platform there, as a modal dialog does. A step stands for that.
+// of the platform there, as a modal dialog does. Steps stand for that.
 describe("a loop of the platform within koffi", () => {
   const library = fileURLToPath(
     new URL(
@@ -1294,6 +1294,26 @@ describe("a loop of the platform within koffi", () => {
     ),
   );
   const step = koffi.load(library).func("nva_app_step", "int32_t", ["uint64_t", "double"]);
+  const post = koffi.load(library).func("nva_app_post", "int32_t",
+    ["uint64_t", koffi.pointer(koffi.proto("void NativaneTestTask(void *data)")), "void *", "void *"]);
+
+  /**
+   * Runs the loop within koffi until the functions posted so far have come due there. A step is
+   * one iteration of the loop, which may do something else than a turn, such as a picture. So a
+   * function of koffi is posted after them, which koffi, unlike the addon, calls there.
+   */
+  function turnWithinKoffi(app: Application): void {
+    let isOver = false;
+    const last = koffi.register(() => void (isOver = true), "NativaneTestTask *");
+    try {
+      assert.equal(post(app.handle, last, null, null), 0, native.lastError());
+      const end = performance.now() + 10_000;
+      while (!isOver && performance.now() < end) assert.equal(step(app.handle, 0), 1);
+      assert.ok(isOver, "no turn within koffi");
+    } finally {
+      koffi.unregister(last);
+    }
+  }
 
   test("is an error once JavaScript can run again", async () => {
     const errors: NativaneError[] = [];
@@ -1303,7 +1323,7 @@ describe("a loop of the platform within koffi", () => {
     acts.testStep(app.handle);
     native.appPost(app.handle, () => ran.push("first"));
     native.appPost(app.handle, () => ran.push("second"));
-    step(app.handle, 0);
+    turnWithinKoffi(app);
     assert.deepEqual([ran, errors.length], [[], 0]);
     native.appPost(app.handle, () => ran.push("third"));
     while (ran.length === 0) acts.testStep(app.handle);
@@ -1332,6 +1352,14 @@ describe("a loop of the platform within koffi", () => {
 });
 
 describe("a worker with an extension", () => {
+  // WebKit has threads that run until the process ends. With the library they would lose their
+  // code, as Node gives up what koffi has loaded at the end of a worker, and of the program.
+  test("leaves the library loaded at its end", () => {
+    const program = fileURLToPath(new URL("extension-stays.ts", import.meta.url));
+    const output = execFileSync(process.execPath, [program], { encoding: "utf8", timeout: 30_000 });
+    assert.equal(output, "false\ntrue\ntrue\n");
+  });
+
   // On macOS only the main thread can have an application.
   const skip = hasPlatform && process.platform === "darwin";
   test("leaves the process intact when it is terminated", { skip }, () => {

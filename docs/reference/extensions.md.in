@@ -118,7 +118,7 @@ The library is called with [koffi](https://koffi.dev), which npm installs with i
 
 ## 10. Show it in C#
 
-The binding for C# is experimental, and needs the SDK of .NET 10. `csharp/Nativane.Sample.csproj` is the project of the package, with the class of each kind in `csharp/Generated.g.cs`, and `csharp/examples/number` its program:
+The binding for C# is experimental, and needs the SDK of .NET 10. `csharp/Nativane.Sample.csproj` is the project of the package, with the class of each kind in `csharp/Generated.g.cs`, and `csharp/examples/number` its program. The file of the project has the name of the namespace, and so has the package: if you change the key `csharp`, rename the file too. The program:
 
 {{snippet extensions/sample/csharp/examples/number/Program.cs program}}
 

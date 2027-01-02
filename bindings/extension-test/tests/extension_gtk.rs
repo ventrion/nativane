@@ -36,8 +36,8 @@ fn main() -> Result<(), nativane::RunError> {
             let sender = ui.sender(move |step| {
                 let button = platform::MADE.with_borrow(|made| made.upgrade());
                 match step {
-                    // The interface may not be shown yet.
-                    0 if button.as_ref().is_some_and(|b| !b.is_mapped()) => {
+                    // GTK gives it a size with the first picture, some time after it is shown.
+                    0 if button.as_ref().is_some_and(|b| b.width() == 0) => {
                         assert!(steps.get().is_some_and(|s| s.send(0).is_ok()));
                         return;
                     }

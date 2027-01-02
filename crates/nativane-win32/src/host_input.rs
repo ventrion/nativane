@@ -30,7 +30,9 @@ use crate::event_loop::{BEAT, INPUT};
 use crate::scale::Scale;
 use crate::sys::{
     self,
-    host_input::{self as calls, Alone, Beat, Button, Event, Found, Held, Joined, Press},
+    host_input::{
+        self as calls, Alone, Beat, Button, Event, Found, Held, Joined, KeyboardAt, Press,
+    },
 };
 
 /// How long Windows may take to pass an event on and to draw the window, the application for
@@ -397,16 +399,35 @@ impl Target {
     }
 
     /// Gives the widget the focus that it has once the user comes back to the window. Only
-    /// while another program is in front, as the person may be typing otherwise.
-    fn take_keyboard(&self, focus: HWND) -> Result<(), ActionError> {
-        if sys::has_keyboard(self.root) {
-            return Ok(());
-        }
-        if calls::is_in_front() {
-            let reason = "another window of the application has the keyboard, and the person at \
-                          the computer may be typing there; a \"press\" in the widget brings \
-                          this one in front of it";
-            return Err(failed(reason));
+    /// while another program is in front, as the person may be typing otherwise. A moment is
+    /// waited while Windows brings a window to the front, as it may be this one.
+    async fn take_keyboard(
+        &self,
+        request: &InputRequest,
+        is_closing: bool,
+    ) -> Result<(), ActionError> {
+        let mut keyboard = KeyboardAt::Changing;
+        until(|| {
+            keyboard = calls::keyboard_at(self.root);
+            keyboard != KeyboardAt::Changing
+        })
+        .await;
+        // The window may have given the focus to something else as it came.
+        let focus = self.check_focus(request, is_closing)?;
+        match keyboard {
+            KeyboardAt::Here => return Ok(()),
+            KeyboardAt::Away => {}
+            KeyboardAt::Beside => {
+                let reason = "another window of the application has the keyboard, and the person \
+                              at the computer may be typing there; a \"press\" in the widget \
+                              brings this one in front of it";
+                return Err(failed(reason));
+            }
+            KeyboardAt::Changing => {
+                let reason = "a window of the application is coming to the front, and Windows \
+                              does not say yet that it has the keyboard";
+                return Err(failed(reason));
+            }
         }
         sys::set_focus(focus);
         match self.focus() {
@@ -978,8 +999,7 @@ impl Giving<'_> {
         for (step, strokes) in &keys {
             let is_closing = is_closing(step);
             check_person().await?;
-            let focus = target.check_focus(request, is_closing)?;
-            target.take_keyboard(focus)?;
+            target.take_keyboard(request, is_closing).await?;
             let mut is_given = false;
             for stroke in strokes {
                 is_given |= self.give_stroke(stroke, is_closing).await?;

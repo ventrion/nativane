@@ -185,12 +185,17 @@ build_canvas() {
 canvas_programs() {
     local features=(--features c-abi) expected=2
     local names=(an_agent_operates_the_chart an_agent_operates_the_stars)
+    if [[ $backend != headless ]]; then
+        names+=(an_agent_has_the_pointer_and_the_keys_for_the_chart
+            an_agent_has_the_pointer_and_the_keys_for_the_stars)
+        expected=4
+    fi
     if [[ $backend == headless ]]; then
         features=(--no-default-features --features "nativane c-abi")
     elif [[ $backend != appkit ]]; then
         names+=(a_user_operates_both_with_the_mouse_and_the_keys
             a_screen_reader_gets_the_parts_and_chooses_one)
-        expected=4
+        expected=6
     fi
     # Cargo puts another library of the canvas where `build_shared` takes one from.
     [[ $is_windows ]] || lock_builds "$target"
