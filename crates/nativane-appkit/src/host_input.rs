@@ -19,7 +19,8 @@ use nativane_core::{
     ActionError, HostKey, InputRequest, InputStep, Key, KeyPress, Modifiers, NodeId, PointerButton,
     Rect, clipboard_refused,
 };
-use objc2::rc::{Retained, Weak as WeakView};
+use objc2::MainThreadMarker;
+use objc2::rc::{Retained, Weak as WeakView, autoreleasepool};
 use objc2_app_kit::{
     NSApplication, NSEvent, NSEventModifierFlags as Flags, NSEventType, NSSecureTextField,
     NSTextField, NSTextInputContext, NSTextView, NSTrackingArea, NSTrackingAreaOptions, NSView,
@@ -28,7 +29,7 @@ use objc2_app_kit::{
 use objc2_foundation::{NSIntersectsRect, NSPoint, NSPointInRect, NSRect};
 
 use crate::backend::Shared;
-use crate::sys::events::{self, Begun, ButtonDown, FirstClick, Popovers, Watch};
+use crate::sys::events::{self, Begun, ButtonDown, FirstClick, Popovers, Pulse, Watch};
 use crate::sys::{self, Alarm};
 
 /// How long AppKit may take to hand an event on, and the application for its turns. A handler
@@ -70,19 +71,72 @@ struct Inside {
 
 thread_local! {
     static NEXT: Cell<isize> = const { Cell::new(NUMBERS.start) };
-    /// The event that is on its way through the queue, and whether it may go on.
-    static AWAITED: RefCell<Option<(isize, Allowed)>> = const { RefCell::new(None) };
-    /// The one that has come last, and whether it could go on.
-    static COME: Cell<Option<(isize, bool)>> = const { Cell::new(None) };
-    /// A press that has not come in time, and is to reach nobody any more.
-    static LATE: Cell<Option<isize>> = const { Cell::new(None) };
+    /// What was posted and has not come, the last one at the end.
+    static SENT: RefCell<VecDeque<(Sent, Allowed)>> = const { RefCell::new(VecDeque::new()) };
+    /// The one that has come last, and why it could not go on.
+    static COME: RefCell<Option<(Sent, Result<(), ActionError>)>> = const { RefCell::new(None) };
     /// The button that is held here.
     static HELD: RefCell<Option<Held>> = const { RefCell::new(None) };
-    /// Whether an application of this thread gives something to a widget.
-    static IS_GIVING: Cell<bool> = const { Cell::new(false) };
+    /// Whether something in the application handles what was made here, or the application has a
+    /// turn for that.
+    static IS_IN_HAND: Cell<bool> = const { Cell::new(false) };
+    /// The application of this thread that gives something to a widget.
+    static GIVES: RefCell<Weak<Shared>> = const { RefCell::new(Weak::new()) };
 }
 
-type Allowed = Rc<dyn Fn() -> bool>;
+/// Whether an event may still go on, or nothing if it reaches nobody any more.
+type Allowed = Option<Rc<dyn Fn() -> Result<(), ActionError>>>;
+
+/// How an event is known again that was posted here.
+#[derive(Clone, Copy, PartialEq)]
+struct Sent {
+    number: isize,
+    time: f64,
+}
+
+impl Sent {
+    /// Only one that [`is_of_pointer`] has a number.
+    fn of(event: &NSEvent) -> Sent {
+        Sent {
+            number: event.eventNumber(),
+            time: event.timestamp(),
+        }
+    }
+
+    /// One of the person may have the same number. The queue rounds the time, and takes the number
+    /// of those that come and go.
+    fn is(&self, event: &NSEvent) -> bool {
+        let other = Sent::of(event);
+        let is_crossing = matches!(
+            event.r#type(),
+            NSEventType::MouseEntered | NSEventType::MouseExited
+        );
+        (is_crossing || self.number == other.number) && (self.time - other.time).abs() < 1e-6
+    }
+
+    /// Whether the program has taken it out of the queue last, be it in a loop of a control,
+    /// which takes it past the watch.
+    fn is_current(&self) -> bool {
+        let app = MainThreadMarker::new().map(NSApplication::sharedApplication);
+        let current = app.and_then(|app| app.currentEvent());
+        current.is_some_and(|event| is_of_pointer(&event) && self.is(&event))
+    }
+}
+
+fn is_of_pointer(event: &NSEvent) -> bool {
+    matches!(
+        event.r#type(),
+        NSEventType::LeftMouseDown
+            | NSEventType::LeftMouseDragged
+            | NSEventType::LeftMouseUp
+            | NSEventType::RightMouseDown
+            | NSEventType::RightMouseDragged
+            | NSEventType::RightMouseUp
+            | NSEventType::MouseMoved
+            | NSEventType::MouseEntered
+            | NSEventType::MouseExited
+    )
+}
 
 /// A button that is down in the eyes of this program.
 struct Held {
@@ -93,13 +147,31 @@ struct Held {
     count: isize,
     /// Until AppKit has asked.
     first: Option<FirstClick>,
-    _buttons: ButtonDown,
+    /// Until the person has pressed one too.
+    buttons: Option<ButtonDown>,
+    /// The number of the window in which something has got a press of the person since.
+    of_person: Option<isize>,
 }
 
 /// Releases what is held here, if anything is. A control that follows the pointer takes it out
 /// of the queue, whatever else has happened.
-pub(crate) fn let_go() -> Option<isize> {
+pub(crate) fn let_go() {
+    release();
+}
+
+fn release() -> Option<Sent> {
     let held = HELD.try_with(RefCell::take).ok().flatten()?;
+    let is_person_pressing = events::real_buttons() != 0;
+    if held.of_person.is_some() && is_person_pressing {
+        // What follows their pointer would take it for its end.
+        return None;
+    }
+    if held.of_person == Some(held.window.windowNumber()) {
+        // AppKit gives it to the view that was pressed last in the window, which is theirs.
+        return None;
+    }
+    // What the control has left in the queue until now is not for it any more.
+    give_all_up();
     let kind = match held.is_right {
         true => NSEventType::RightMouseUp,
         false => NSEventType::LeftMouseUp,
@@ -107,8 +179,53 @@ pub(crate) fn let_go() -> Option<isize> {
     let number = next_number();
     let (window, place, flags) = (&held.window, held.place, held.flags);
     let event = events::pointer_event(kind, window, place, flags, number, held.count)?;
-    post(window, &event);
-    Some(number)
+    // Before their press, should that be in the queue.
+    post(window, &event, is_person_pressing);
+    Some(Sent::of(&event))
+}
+
+/// The same, once the person holds no button that something else has got the press of.
+async fn release_in_time(request: &InputRequest) {
+    let of_person = HELD.with_borrow(|held| held.as_ref().and_then(|held| held.of_person));
+    if of_person.is_some() {
+        // Theirs is a real one, and may drag something out.
+        drop(HELD.with_borrow_mut(|held| held.as_mut().and_then(|held| held.buttons.take())));
+        while events::real_buttons() != 0 {
+            round().await;
+        }
+    }
+    if let Some(sent) = release() {
+        arrived(sent, true, || Ok(()), request).await;
+        // The widget waits for it, also if it comes late.
+        forget(&sent);
+    }
+}
+
+/// Goes on in a loop that does not fall asleep, or not where the turns are.
+fn beat() {
+    let shared = GIVES.with_borrow(Weak::upgrade);
+    // Not in the middle of what is under way.
+    if let Some(shared) = shared.filter(|shared| !shared.is_following.get()) {
+        autoreleasepool(|_| shared.go_on_with_input());
+    }
+}
+
+/// Whether what happens now is what a widget does with the input.
+pub(crate) fn is_in_hand() -> bool {
+    IS_IN_HAND.get()
+}
+
+/// It has come, or is not looked at any more.
+fn forget(sent: &Sent) {
+    SENT.with_borrow_mut(|all| all.retain(|(one, _)| one != sent));
+}
+
+/// What has not come until now is too late.
+fn give_all_up() {
+    SENT.with_borrow_mut(|all| {
+        all.iter_mut()
+            .for_each(|(_, is_allowed)| *is_allowed = None)
+    });
 }
 
 fn next_number() -> isize {
@@ -122,29 +239,34 @@ fn next_number() -> isize {
     number
 }
 
-fn post(window: &NSWindow, event: &NSEvent) {
+fn post(window: &NSWindow, event: &NSEvent, at_start: bool) {
     use objc2::MainThreadOnly as _;
-    NSApplication::sharedApplication(window.mtm()).postEvent_atStart(event, false);
+    NSApplication::sharedApplication(window.mtm()).postEvent_atStart(event, at_start);
 }
 
 /// The one input that is under way in this thread. Lets go however it ends.
-struct Giving;
+struct Giving {
+    _pulse: Pulse,
+}
 
 impl Giving {
     /// Waits for that of another application, as there is one pointer.
-    async fn begin() -> Giving {
-        while IS_GIVING.replace(true) {
+    async fn begin(shared: &Rc<Shared>) -> Giving {
+        while GIVES.with_borrow(|one| one.strong_count() > 0) {
             round().await;
         }
-        Giving
+        GIVES.set(Rc::downgrade(shared));
+        let _pulse = Pulse::new(beat);
+        Giving { _pulse }
     }
 }
 
 impl Drop for Giving {
     fn drop(&mut self) {
         let_go();
-        AWAITED.set(None);
-        IS_GIVING.set(false);
+        give_all_up();
+        IS_IN_HAND.set(false);
+        GIVES.take();
     }
 }
 
@@ -167,25 +289,38 @@ impl HostInput {
                 }
                 return false;
             }
-            let number = event.eventNumber();
-            if LATE.get() == Some(number) {
-                LATE.set(None);
-                return true;
-            }
-            let awaited = AWAITED.with_borrow(|awaited| {
-                let found = awaited.as_ref().filter(|(one, _)| *one == number);
-                found.map(|(_, is_allowed)| Rc::clone(is_allowed))
+            let sent = SENT.with_borrow_mut(|all| {
+                let found = all.iter().position(|(one, _)| one.is(event))?;
+                all.remove(found)
             });
-            match awaited {
-                Some(is_allowed) => {
-                    AWAITED.set(None);
-                    let is_allowed = is_allowed();
-                    COME.set(Some((number, is_allowed)));
-                    !is_allowed
-                }
-                // One of a person, or of another backend.
-                None => false,
+            let has_come =
+                || COME.with_borrow(|come| come.as_ref().is_some_and(|(one, _)| one.is(event)));
+            if sent.is_none() && has_come() {
+                // The watch of another backend has just let it through.
+                return false;
             }
+            let Some((sent, is_allowed)) = sent else {
+                // One of a person, or a release that nobody waits for.
+                let is_press = matches!(
+                    event.r#type(),
+                    NSEventType::LeftMouseDown | NSEventType::RightMouseDown
+                );
+                IS_IN_HAND.set(false);
+                HELD.with_borrow_mut(|held| {
+                    if let Some(held) = held.as_mut().filter(|_| is_press) {
+                        held.of_person = Some(event.windowNumber());
+                    }
+                });
+                return false;
+            };
+            let Some(is_allowed) = is_allowed else {
+                return true;
+            };
+            let result = is_allowed();
+            let is_refused = result.is_err();
+            IS_IN_HAND.set(!is_refused);
+            COME.set(Some((sent, result)));
+            is_refused
         };
         HostInput {
             waiting: RefCell::default(),
@@ -239,6 +374,10 @@ impl Shared {
         let Some(mut running) = self.host_input.running.take() else {
             return;
         };
+        events::note_going_on();
+        if sys::is_outermost() {
+            IS_IN_HAND.set(false);
+        }
         let mut context = Context::from_waker(Waker::noop());
         let is_over = running.as_mut().poll(&mut context) == Poll::Ready(());
         if !is_over && !self.host_input.has_ended.get() {
@@ -331,7 +470,7 @@ impl Target {
     /// Whether the user can do something to the widget at all now.
     fn check_window(&self) -> Result<(), ActionError> {
         if !self.is_there() {
-            return Err(failed("the widget is no longer in the NativeHost"));
+            return Err(failed(GONE));
         }
         if self.content.isHiddenOrHasHiddenAncestor() || !self.window.isVisible() {
             return Err(ActionError::Hidden);
@@ -358,7 +497,8 @@ impl Target {
         Ok(())
     }
 
-    fn popovers(&self) -> Vec<Retained<NSWindow>> {
+    /// Those that are open over the window, and whether the widget has opened each one.
+    fn popovers(&self) -> Vec<(Retained<NSWindow>, bool)> {
         self.shared.host_input.popovers.over(&self.window)
     }
 
@@ -376,13 +516,34 @@ impl Target {
         found
     }
 
-    fn check_popovers(&self) -> Result<(), ActionError> {
-        if sys::open_menu().is_none() && self.popovers().is_empty() {
-            return Ok(());
+    /// The same while the widget holds the pointer, which then goes on over a popover.
+    fn check_menu(&self) -> Result<(), ActionError> {
+        match sys::open_menu() {
+            Some(_) => self.check_popovers(false),
+            None => Ok(()),
         }
-        let reason = "a menu or a popover is open in the window, and has to be closed first; the \
-                      key Escape closes one of the widget in the NativeHost";
-        Err(ActionError::Behind(reason.into()))
+    }
+
+    /// Whether a menu or a popover is open. Of its own, the widget may get the key that closes it.
+    /// Any other one may be of the person.
+    fn check_popovers(&self, is_closing: bool) -> Result<(), ActionError> {
+        let menu = sys::open_menu().map(|_| ("menu", sys::is_menu_of_input()));
+        let popovers = self.popovers();
+        let popovers = popovers.iter().map(|(_, is_own)| ("popover", *is_own));
+        let all: Vec<_> = menu.into_iter().chain(popovers).collect();
+        let reason = match all.iter().find(|(_, is_own)| !is_own).or(all.first()) {
+            None => return Ok(()),
+            Some((_, true)) if is_closing => return Ok(()),
+            Some((what, true)) => format!(
+                "a {what} is open, and has to be closed first; the key Escape closes this one, \
+                 which the widget in the NativeHost has opened"
+            ),
+            Some((what, false)) => format!(
+                "a {what} is open that does not come from the widget in the NativeHost; it may be \
+                 one of the person at the computer, and has to be closed first"
+            ),
+        };
+        Err(ActionError::Behind(reason))
     }
 
     /// Nobody knows what a window over the host is for that is neither a popover nor one of the
@@ -394,7 +555,7 @@ impl Target {
         let is_known = |window: &NSWindow| {
             window.ignoresMouseEvents()
                 || events::is_of_backend(window)
-                || popovers.iter().any(|one| std::ptr::eq(&**one, window))
+                || popovers.iter().any(|(one, _)| std::ptr::eq(&**one, window))
         };
         let app = NSApplication::sharedApplication(self.shared.main);
         let above = app.windows().into_iter().filter(|one| {
@@ -413,7 +574,7 @@ impl Target {
     /// Whether the widget is what is at the place.
     fn check_place(&self, spot: Spot) -> Result<Retained<NSView>, ActionError> {
         self.check_window()?;
-        self.check_popovers()?;
+        self.check_popovers(false)?;
         self.check_strangers()?;
         let Spot { x, y, in_window } = spot;
         let on_screen = self.window.convertPointToScreen(in_window);
@@ -498,19 +659,23 @@ impl Target {
         let focus = self.window.firstResponder();
         let focus = focus.and_then(|focus| focus.downcast::<NSView>().ok()?.window());
         let popovers = self.popovers();
-        focus.is_some_and(|focus| popovers.iter().any(|one| std::ptr::eq(&**one, &*focus)))
+        focus.is_some_and(|focus| {
+            popovers
+                .iter()
+                .any(|(one, _)| std::ptr::eq(&**one, &*focus))
+        })
     }
 
-    fn check_focus(&self, request: &InputRequest, is_closing: bool) -> Result<(), ActionError> {
+    /// Whether a key may go to what has the focus now. `elsewhere` is the error if that is not
+    /// the widget.
+    fn check_focus(&self, elsewhere: &ActionError, is_closing: bool) -> Result<(), ActionError> {
         self.check_window()?;
         let is_in_popover = self.is_focus_in_popover();
         let focus = self.focus();
         if focus.is_none() && !is_in_popover {
-            return Err(request.focus_is_elsewhere());
+            return Err(elsewhere.clone());
         }
-        if !is_closing {
-            self.check_popovers()?;
-        }
+        self.check_popovers(is_closing)?;
         if sys::open_menu().is_none() {
             self.check_strangers()?;
         }
@@ -574,6 +739,17 @@ fn check_person(shared: &Shared) -> Result<(), ActionError> {
     Ok(())
 }
 
+/// Whether the widget still has the pointer since the button went down here. If the person has
+/// pressed something else meanwhile, AppKit gives the rest to that.
+fn check_hold() -> Result<(), ActionError> {
+    match HELD.with_borrow(|held| held.as_ref().and_then(|held| held.of_person)) {
+        Some(_) => Err(failed(
+            "the person at the computer has pressed a button meanwhile",
+        )),
+        None => Ok(()),
+    }
+}
+
 /// Whether the widget has begun what macOS does with the real pointer. It has not come to that.
 fn check_begun() -> Result<(), ActionError> {
     let reason = match events::take_begun() {
@@ -598,6 +774,7 @@ async fn pictures() {
     }
 }
 
+const GONE: &str = "the widget is no longer in the NativeHost";
 const NOT_TAKEN: &str = "AppKit has not handed the event on: something in the application has \
                          taken the pointer or the keys";
 
@@ -618,7 +795,7 @@ async fn give(
     node: NodeId,
     request: &InputRequest,
 ) -> Result<(), ActionError> {
-    let _giving = Giving::begin().await;
+    let _giving = Giving::begin(shared).await;
     let target = Target::of(shared, node)?;
     target.check_window()?;
     check_person(shared)?;
@@ -626,35 +803,55 @@ async fn give(
         return give_keys(&target, request).await;
     }
     let result = give_pointer(&target, request).await;
-    if let Some(number) = let_go() {
-        // Before the next request.
-        arrived(number, || true, request).await;
-    }
+    // Before the next request.
+    release_in_time(request).await;
     result
 }
 
-/// Waits until the event with this number is taken, and then for the turns that it has asked
-/// for. Returns whether it could go on, or nothing if it has not come.
+/// Waits until this event is taken, and then for the turns that it has asked for. Returns
+/// whether it could go on, or nothing if it has not come. One that `may_stay` in the queue, as
+/// a control follows the pointer that has no use for it, counts as taken then.
 async fn arrived(
-    number: isize,
-    is_allowed: impl Fn() -> bool + 'static,
+    sent: Sent,
+    may_stay: bool,
+    is_allowed: impl Fn() -> Result<(), ActionError> + 'static,
     request: &InputRequest,
-) -> Option<bool> {
-    AWAITED.set(Some((number, Rc::new(is_allowed))));
-    // A control that follows the pointer takes it out of the queue, past the watch. When the
-    // loop falls asleep in its mode the second time, it has had it.
-    let mut rounds = 0;
-    let come = || COME.get().filter(|(one, _)| *one == number);
+) -> Option<Result<(), ActionError>> {
+    SENT.with_borrow_mut(|all| {
+        all.push_back((sent, Some(Rc::new(is_allowed))));
+        if all.len() > NUMBERS.len() {
+            all.pop_front();
+        }
+    });
+    let come = || {
+        let come = COME.with_borrow_mut(|come| come.take_if(|(one, _)| *one == sent));
+        come.map(|(_, result)| result)
+    };
+    let mut result = None;
+    // A control that follows the pointer may take it out of the queue, past the watch. One that
+    // wants the release alone leaves the rest there, as with a user. If it is taken before that
+    // all the same, it is still looked at.
+    const LEFT: Duration = Duration::from_millis(100);
+    let (since, mut rounds) = (Instant::now(), 0);
     until(|| {
+        result = come();
+        if result.is_none() && sent.is_current() {
+            forget(&sent);
+            result = Some(Ok(()));
+        }
         rounds = if sys::is_outermost() { 0 } else { rounds + 1 };
-        come().is_some() || rounds > 2
+        if may_stay && rounds > 2 && since.elapsed() > LEFT {
+            result.get_or_insert(Ok(()));
+        }
+        result.is_some()
     })
     .await;
-    let result = match come() {
-        Some((_, is_allowed)) => Some(is_allowed),
-        None => (rounds > 2).then_some(true),
-    };
-    AWAITED.set(None);
+    if result.is_none() {
+        SENT.with_borrow_mut(|all| {
+            let found = all.iter_mut().find(|(one, _)| *one == sent);
+            found.map(|(_, is_allowed)| is_allowed.take())
+        });
+    }
     // An application that always has more to do is not waited for.
     until(|| !request.is_turn_wanted()).await;
     result
@@ -662,26 +859,29 @@ async fn arrived(
 
 fn check_arrived(
     target: &Target,
-    arrived: Option<bool>,
+    arrived: Option<Result<(), ActionError>>,
     request: &InputRequest,
     step: InputStep,
 ) -> Result<(), ActionError> {
     match arrived {
-        Some(true) => {
+        Some(Ok(())) => {
             request.given(step);
             Ok(())
         }
-        Some(false) => {
-            let reason =
-                "something else has come to this place, and the widget has not got the event";
-            Err(ActionError::Behind(reason.into()))
-        }
+        Some(Err(error)) => Err(error),
         None => {
             target.check_window()?;
-            target.check_popovers()?;
+            target.check_popovers(false)?;
             Err(failed(NOT_TAKEN))
         }
     }
+}
+
+/// The widget is not at the place any more when the event comes there.
+fn has_changed(error: ActionError) -> ActionError {
+    ActionError::Behind(format!(
+        "something else has come to this place, and the widget has not got the event: {error}"
+    ))
 }
 
 async fn give_pointer(target: &Target, request: &InputRequest) -> Result<(), ActionError> {
@@ -715,6 +915,11 @@ async fn give_pointer(target: &Target, request: &InputRequest) -> Result<(), Act
                 target.check_window()?;
                 let to = target.spot(x, y);
                 let from = spot.replace(to).unwrap_or(to).in_window;
+                if HELD.with_borrow(Option::is_some) {
+                    check_hold()?;
+                    // It follows the pointer too, and may choose an item at the release.
+                    target.check_menu()?;
+                }
                 let held = HELD.with_borrow_mut(|held| {
                     held.as_mut().map(|held| {
                         held.place = to.in_window;
@@ -750,13 +955,17 @@ async fn give_pointer(target: &Target, request: &InputRequest) -> Result<(), Act
                     let down = from.y.round() - to.in_window.y.round();
                     event = events::with_way(&event, right, down).unwrap_or(event);
                 }
-                post(&target.window, &event);
+                post(&target.window, &event, false);
                 let there = target.clone();
-                let is_allowed = move || match held {
-                    Some(_) => there.is_there(),
-                    None => there.check_place(to).is_ok(),
+                let is_allowed = move || {
+                    check_person(&there.shared)?;
+                    match held {
+                        Some(_) if there.is_there() => check_hold(),
+                        Some(_) => Err(failed(GONE)),
+                        None => there.check_place(to).map(drop).map_err(has_changed),
+                    }
                 };
-                let arrived = arrived(number, is_allowed, request).await;
+                let arrived = arrived(Sent::of(&event), held.is_some(), is_allowed, request).await;
                 check_arrived(target, arrived, request, *step)?;
                 if held.is_some() {
                     pictures().await;
@@ -775,6 +984,8 @@ async fn give_pointer(target: &Target, request: &InputRequest) -> Result<(), Act
                         round().await;
                     }
                 }
+                // All that was waited for takes time.
+                check_person(shared)?;
                 let found = target.check_place(spot)?;
                 target.check_press(&found, is_drag)?;
                 count += 1;
@@ -794,29 +1005,30 @@ async fn give_pointer(target: &Target, request: &InputRequest) -> Result<(), Act
                     is_right,
                     count,
                     first: Some(FirstClick::on(&found)),
-                    _buttons: ButtonDown::new(is_right),
+                    buttons: Some(ButtonDown::new(is_right)),
+                    of_person: None,
                 }));
                 shared.host_input.pressed.set(Some(Instant::now()));
-                post(window, &event);
+                post(window, &event, false);
                 let there = target.clone();
-                let is_allowed = move || there.check_place(spot).is_ok();
-                let arrived = arrived(number, is_allowed, request).await;
+                let is_allowed = move || {
+                    check_person(&there.shared)?;
+                    let found = there.check_place(spot).map_err(has_changed)?;
+                    there.check_press(&found, is_drag)
+                };
+                let arrived = arrived(Sent::of(&event), false, is_allowed, request).await;
                 HELD.with_borrow_mut(|held| held.as_mut().and_then(|held| held.first.take()));
-                if arrived != Some(true) {
+                if arrived != Some(Ok(())) {
                     // Nobody has it, so nobody waits for its end.
                     HELD.take();
-                }
-                if arrived.is_none() {
-                    LATE.set(Some(number));
                 }
                 check_arrived(target, arrived, request, *step)?;
                 check_begun()?;
             }
             InputStep::Up(_) => {
-                if let Some(number) = let_go() {
-                    arrived(number, || true, request).await;
-                    pictures().await;
-                }
+                check_hold()?;
+                release_in_time(request).await;
+                pictures().await;
                 if target.is_there() {
                     // While a button was held, AppKit tells of no area.
                     cross(target, spot, request).await?;
@@ -830,8 +1042,13 @@ async fn give_pointer(target: &Target, request: &InputRequest) -> Result<(), Act
                     let there = target.clone();
                     let main = shared.main;
                     let is_given = on_the_loop(move || {
-                        there.check_place(spot).is_ok()
-                            && events::give_wheel(main, &there.window, spot.in_window, notches > 0)
+                        check_person(&there.shared)?;
+                        there.check_place(spot).map_err(has_changed)?;
+                        let (window, place) = (&there.window, spot.in_window);
+                        match events::give_wheel(main, window, place, notches > 0) {
+                            true => Ok(()),
+                            false => Err(failed(NOT_TAKEN)),
+                        }
                     });
                     check_arrived(target, is_given.await, request, *step)?;
                     until(|| !request.is_turn_wanted()).await;
@@ -843,21 +1060,35 @@ async fn give_pointer(target: &Target, request: &InputRequest) -> Result<(), Act
     Ok(())
 }
 
-/// Does this when the loop goes on, and not in the middle of a turn. It may run a loop of its
-/// own, which is not waited for: then it has begun.
-async fn on_the_loop(work: impl FnOnce() -> bool + 'static) -> Option<bool> {
-    let state: Rc<Cell<(bool, Option<bool>)>> = Rc::default();
-    let own = Rc::clone(&state);
+/// Does this when the loop goes on, and not in the middle of a turn. It looks itself whether it
+/// still may, as other things happen before. It may run a loop of its own, which is not waited
+/// for: then it has begun. What has not begun in time never does.
+async fn on_the_loop(
+    work: impl FnOnce() -> Result<(), ActionError> + 'static,
+) -> Option<Result<(), ActionError>> {
+    let result: Rc<RefCell<Option<Result<(), ActionError>>>> = Rc::default();
+    let has_begun = Rc::new(Cell::new(false));
+    // This holds it alone, and goes with the wait.
+    let is_wanted = Rc::new(());
+    let (own, begins, wanted) = (
+        Rc::clone(&result),
+        Rc::clone(&has_begun),
+        Rc::downgrade(&is_wanted),
+    );
     sys::later(move || {
-        own.set((true, None));
-        own.set((true, Some(work())));
+        if wanted.strong_count() == 0 {
+            return;
+        }
+        begins.set(true);
+        IS_IN_HAND.set(true);
+        let result = work();
+        own.replace(Some(result));
     });
     sys::wake();
-    until(|| state.get().1.is_some() || state.get().0 && !sys::is_outermost()).await;
-    match state.get() {
-        (true, result) => Some(result.unwrap_or(true)),
-        (false, _) => None,
-    }
+    until(|| result.borrow().is_some() || has_begun.get() && !sys::is_outermost()).await;
+    drop(is_wanted);
+    let result = result.take();
+    result.or_else(|| has_begun.get().then_some(Ok(())))
 }
 
 /// The areas of the views in the host in which the pointer is. AppKit looks where the real one
@@ -936,9 +1167,11 @@ async fn cross(
                           the process (NSTrackingArea), so a widget cannot be hovered";
             return Err(ActionError::NotPossible(reason.into()));
         };
-        post(&window, &event);
-        arrived(number, || true, request).await;
-        if is_in {
+        post(&window, &event, false);
+        let there = target.clone();
+        let is_allowed = move || if is_in { there.check_window() } else { Ok(()) };
+        let arrived = arrived(Sent::of(&event), true, is_allowed, request).await;
+        if is_in && arrived == Some(Ok(())) {
             let window = WeakView::new(&*window);
             inside.borrow_mut().push(Inside { area, window });
         }
@@ -1058,13 +1291,46 @@ fn check_input_method(target: &Target) -> Result<(), ActionError> {
     }
 }
 
+/// Whether the widget may get a key with Command, which others would take if it does not.
+fn check_command(target: &Target) -> Result<(), ActionError> {
+    if target.focus().is_some_and(|focus| is_in_page(&focus)) {
+        let reason = "the menu bar gets a key with Ctrl (Command) that a page does not take";
+        return Err(ActionError::NotPossible(reason.into()));
+    }
+    if !events::is_of_backend(&target.window) {
+        let reason = "the window is one of the program around, whose menu bar would get a key \
+                      with Ctrl (Command) that the widget does not take";
+        return Err(ActionError::NotPossible(reason.into()));
+    }
+    Ok(())
+}
+
+/// Whether this key may go to what has the focus now.
+fn check_key(
+    target: &Target,
+    found: &Found,
+    is_closing: bool,
+    elsewhere: &ActionError,
+) -> Result<(), ActionError> {
+    check_person(&target.shared)?;
+    target.check_focus(elsewhere, is_closing)?;
+    if !is_closing {
+        check_input_method(target)?;
+    }
+    if found.flags.contains(Flags::Command) {
+        check_command(target)?;
+    }
+    Ok(())
+}
+
 async fn give_keys(target: &Target, request: &InputRequest) -> Result<(), ActionError> {
     let is_closing = |step: &InputStep| {
         let with = Modifiers::default();
         let key = HostKey::Escape;
         *step == InputStep::Key(KeyPress { with, key })
     };
-    target.check_focus(request, request.steps().first().is_some_and(is_closing))?;
+    let is_first = request.steps().first().is_some_and(is_closing);
+    target.check_focus(&request.focus_is_elsewhere(), is_first)?;
     // All of them first: nothing is typed of a text that cannot be typed.
     let mut keys = Vec::new();
     for step in request.steps() {
@@ -1072,56 +1338,59 @@ async fn give_keys(target: &Target, request: &InputRequest) -> Result<(), Action
             return Err(ActionError::Unsupported);
         };
         let found = find_key(*press)?;
-        let has_command = found.flags.contains(Flags::Command);
-        if has_command && target.focus().is_some_and(|focus| is_in_page(&focus)) {
-            let reason = "the menu bar gets a key with Ctrl (Command) that a page does not take";
-            return Err(ActionError::NotPossible(reason.into()));
-        }
-        if has_command && !events::is_of_backend(&target.window) {
-            let reason = "the window is one of the program around, whose menu bar would get a key \
-                          with Ctrl (Command) that the widget does not take";
-            return Err(ActionError::NotPossible(reason.into()));
+        if found.flags.contains(Flags::Command) {
+            check_command(target)?;
         }
         keys.push((step, found));
     }
     for (step, found) in keys {
         let is_closing = is_closing(step);
-        check_person(&target.shared)?;
-        target.check_focus(request, is_closing)?;
-        if !is_closing {
-            check_input_method(target)?;
-        }
+        let elsewhere = request.focus_is_elsewhere();
+        check_key(target, &found, is_closing, &elsewhere)?;
         if is_closing && sys::open_menu().is_some() {
             // Its loop takes the keys of the program out of the queue.
             for kind in [NSEventType::KeyDown, NSEventType::KeyUp] {
                 let none = Flags::empty();
                 let (own, plain) = (&found.characters, &found.unmodified);
                 if let Some(event) = events::key_event(kind, 0, none, own, plain, found.code) {
-                    post(&target.window, &event);
+                    // What the menu leaves there is for nobody else.
+                    events::note_made(&event);
+                    post(&target.window, &event, false);
                 }
             }
             until(|| sys::open_menu().is_none()).await;
             request.given(*step);
             continue;
         }
-        let window = target.popovers().pop();
-        let window = window.unwrap_or_else(|| target.window.clone());
         let there = target.clone();
-        let is_given = on_the_loop(move || give_key(&there, &window, &found));
-        match is_given.await {
-            Some(true) => request.given(*step),
-            arrived => {
-                target.check_focus(request, is_closing)?;
-                check_arrived(target, arrived, request, *step)?;
-            }
+        let has_begun = Rc::new(Cell::new(false));
+        let begins = Rc::clone(&has_begun);
+        let is_given = on_the_loop(move || {
+            let check = || check_key(&there, &found, is_closing, &elsewhere);
+            give_key(&there, &found, check, &begins)
+        });
+        let is_given = is_given.await;
+        if has_begun.get() {
+            request.begun();
         }
+        check_arrived(target, is_given, request, *step)?;
         until(|| !request.is_turn_wanted()).await;
     }
     Ok(())
 }
 
-/// Presses and releases a key in this window, with what has to be held for it.
-fn give_key(target: &Target, window: &NSWindow, found: &Found) -> bool {
+/// Presses and releases a key in the window, or in the popover that it closes, with what has to
+/// be held for it. Before each event that may type `check` says whether it still can, as the
+/// widget may move the focus when it hears of the one before. `has_begun` if it has got any.
+fn give_key(
+    target: &Target,
+    found: &Found,
+    check: impl Fn() -> Result<(), ActionError>,
+    has_begun: &Cell<bool>,
+) -> Result<(), ActionError> {
+    check()?;
+    let window = target.popovers().pop().map(|(window, _)| window);
+    let window = window.unwrap_or_else(|| target.window.clone());
     let number = window.windowNumber();
     let modifiers = Flags::Shift | Flags::Control | Flags::Option | Flags::Command;
     let held = found.flags & modifiers;
@@ -1135,9 +1404,12 @@ fn give_key(target: &Target, window: &NSWindow, found: &Found) -> bool {
         .filter(|(flag, _)| held.contains(*flag))
         .collect();
     let has_command = held.contains(Flags::Command);
+    // The release after a Tab is nobody's business.
+    let is_ours = || target.is_there() && target.focus().is_some_and(|focus| !is_password(&focus));
     let changes = |flags: Flags, code: u16| {
         let event = events::key_event(NSEventType::FlagsChanged, number, flags, "", "", code);
-        if let Some(event) = event {
+        if let Some(event) = event.filter(|_| is_ours()) {
+            has_begun.set(true);
             window.sendEvent(&event);
         }
     };
@@ -1151,24 +1423,28 @@ fn give_key(target: &Target, window: &NSWindow, found: &Found) -> bool {
         events::key_event(kind, number, found.flags, own, plain, found.code)
             .inspect(|event| events::note_made(event))
     };
-    if let Some(event) = of(NSEventType::KeyDown) {
+    let mut result = if codes.is_empty() { Ok(()) } else { check() };
+    if result.is_ok()
+        && let Some(event) = of(NSEventType::KeyDown)
+    {
         // AppKit asks the views for a key with Command first, here those of the host alone.
-        if !(has_command && target.host.performKeyEquivalent(&event)) {
-            events::give_key(window, &event, has_command);
+        let is_taken = has_command && target.host.performKeyEquivalent(&event);
+        if has_command && !is_taken {
+            result = check();
+        }
+        if !is_taken && result.is_ok() {
+            events::give_key(&window, &event, has_command);
         }
     }
-    // The release after a Tab is nobody's business.
-    let is_ours = || target.is_there() && target.focus().is_some_and(|focus| !is_password(&focus));
-    if is_ours()
+    if result.is_ok()
+        && is_ours()
         && let Some(event) = of(NSEventType::KeyUp)
     {
         window.sendEvent(&event);
     }
     for (flag, code) in codes.iter().rev() {
         flags &= !*flag;
-        if is_ours() {
-            changes(flags, *code);
-        }
+        changes(flags, *code);
     }
-    true
+    result
 }

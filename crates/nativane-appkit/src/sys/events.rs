@@ -7,8 +7,9 @@ use std::ffi::c_void;
 use std::mem::ManuallyDrop;
 use std::ptr::{NonNull, null, null_mut};
 use std::rc::Rc;
-use std::sync::Mutex;
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
+use std::time::Duration;
 
 use block2::RcBlock;
 use objc2::encode::{Encoding, RefEncode};
@@ -210,7 +211,9 @@ pub(crate) fn note_made(key: &NSEvent) {
 
 /// Whether this is a key that was made here, and not one of the person.
 pub(crate) fn is_made_here(key: &NSEvent) -> bool {
-    MADE.with_borrow(|made| made.contains(&key.timestamp()))
+    // The queue rounds the time.
+    let is_it = |made: &f64| (made - key.timestamp()).abs() < 1e-6;
+    MADE.with_borrow(|made| made.iter().any(is_it))
 }
 
 /// An event of a key, or with [`NSEventType::FlagsChanged`] of a modifier.
@@ -256,17 +259,22 @@ pub(crate) enum Given {
 }
 
 thread_local! {
-    static GIVEN: Cell<Given> = const { Cell::new(Given::No) };
+    /// The one that is under way, by its time, and how.
+    static GIVEN: Cell<(Given, f64)> = const { Cell::new((Given::No, 0.0)) };
 }
 
-pub(super) fn given() -> Given {
-    GIVEN.get()
+/// How this key is given. A loop that a view runs for it may bring others, of the person.
+pub(super) fn given(key: &NSEvent) -> Given {
+    match GIVEN.get() {
+        (given, time) if key.timestamp() == time => given,
+        _ => Given::No,
+    }
 }
 
 /// Gives a key to what has the focus, as the window does, but without the menus: `NSWindow`
 /// would ask the bar before.
 pub(crate) fn give_key(window: &NSWindow, event: &NSEvent, has_command: bool) {
-    struct Before(Given);
+    struct Before((Given, f64));
     impl Drop for Before {
         fn drop(&mut self) {
             GIVEN.set(self.0);
@@ -276,7 +284,7 @@ pub(crate) fn give_key(window: &NSWindow, event: &NSEvent, has_command: bool) {
         true => Given::Command,
         false => Given::Plain,
     };
-    let _before = Before(GIVEN.replace(given));
+    let _before = Before(GIVEN.replace((given, event.timestamp())));
     window.sendEvent(event);
 }
 
@@ -295,31 +303,77 @@ pub(crate) fn is_kind_of(object: &AnyObject, name: &std::ffi::CStr) -> bool {
 
 // ------------------------------------------------------ the held button -----
 
-/// Another implementation of a method of AppKit, for as long as this is there.
-struct Instead {
+/// What takes the place of a method here. It is a block, as it has to know what it hands on to.
+#[derive(Clone, Copy)]
+struct Answer {
     method: *const Method,
-    own: Option<Imp>,
+    /// What it has found there, and hands on to whenever nothing is held.
+    own: Imp,
+    new: Imp,
 }
 
+thread_local! {
+    /// All that were made. None ever goes, as somebody who replaces the method as well keeps
+    /// what was there and calls it, and no method has the same one twice. So there are as many
+    /// as others have put something there.
+    static ANSWERS: RefCell<Vec<Answer>> = const { RefCell::new(Vec::new()) };
+}
+
+/// Makes the answer that hands on to this.
+type Make = fn(Imp) -> Imp;
+
+/// Another implementation of a method of AppKit, for as long as this is there.
+struct Instead(Answer);
+
 impl Instead {
+    /// `make` is given what the method has.
+    ///
     /// # Safety
     ///
-    /// `new` has the signature of the method.
-    unsafe fn new(class: &AnyClass, name: Sel, new: Imp) -> Option<Instead> {
-        let method: *const Method = class.instance_method(name)?;
-        // SAFETY: the method is there, and the caller sees to its signature.
-        let own = unsafe { objc2::ffi::method_setImplementation(method.cast_mut(), new) };
-        Some(Instead { method, own })
+    /// The implementation that `make` returns has the signature of the method.
+    unsafe fn new(class: &AnyClass, name: Sel, make: Make) -> Option<Instead> {
+        let method = class.instance_method(name)?;
+        let now = method.implementation();
+        let answer = ANSWERS.with_borrow_mut(|all| {
+            let of_it = || all.iter().filter(|one| std::ptr::eq(one.method, method));
+            // One that is there already was put back by somebody who had found it.
+            let found = of_it().find(|one| is_same(one.new, now));
+            let found = found.or_else(|| of_it().find(|one| is_same(one.own, now)));
+            found.copied().unwrap_or_else(|| {
+                let (own, new) = (now, make(now));
+                let answer = Answer { method, own, new };
+                all.push(answer);
+                answer
+            })
+        });
+        // SAFETY: the method is there, and the caller sees to the signature.
+        unsafe { objc2::ffi::method_setImplementation(answer.method.cast_mut(), answer.new) };
+        Some(Instead(answer))
     }
 }
 
 impl Drop for Instead {
     fn drop(&mut self) {
-        if let Some(own) = self.own {
+        let Answer { method, own, new } = self.0;
+        // SAFETY: a method of a class, which never goes.
+        let now = unsafe { &*method }.implementation();
+        // What somebody else has put there meanwhile stays, and the answer hands on from there.
+        if is_same(now, new) {
             // SAFETY: what the method had before.
-            unsafe { objc2::ffi::method_setImplementation(self.method.cast_mut(), own) };
+            unsafe { objc2::ffi::method_setImplementation(method.cast_mut(), own) };
         }
     }
+}
+
+fn is_same(one: Imp, other: Imp) -> bool {
+    one as usize == other as usize
+}
+
+/// A block for the place of a method. It is called with the object and the arguments, without
+/// the name of the method.
+fn implementation<F: ?Sized>(block: &RcBlock<F>) -> Imp {
+    // SAFETY: a block, of which the runtime keeps a copy for ever.
+    unsafe { objc2::ffi::imp_implementationWithBlock(RcBlock::as_ptr(block).cast()) }
 }
 
 /// Has a view take the click that comes next, also in a window that is not in front. AppKit
@@ -330,58 +384,37 @@ pub(crate) struct FirstClick {
     _answer: Option<Instead>,
 }
 
-/// Who is to take the first click, until it was asked, and what its class says itself.
-struct Asked {
-    view: Option<*const AnyObject>,
-    own: Imp,
-}
-
 thread_local! {
-    static FIRST: RefCell<Option<Asked>> = const { RefCell::new(None) };
+    /// Who is to take the first click, until it was asked.
+    static FIRST: Cell<Option<*const NSView>> = const { Cell::new(None) };
 }
-
-type TakesFirst = extern "C-unwind" fn(*mut AnyObject, Sel, *mut AnyObject) -> Bool;
 
 impl FirstClick {
     pub fn on(view: &NSView) -> FirstClick {
-        extern "C-unwind" fn takes_first(
-            view: *mut AnyObject,
-            name: Sel,
-            event: *mut AnyObject,
-        ) -> Bool {
-            let own = FIRST.with_borrow_mut(|first| {
-                let first = first.as_mut()?;
-                let is_it = first.view.is_some_and(|one| std::ptr::eq(one, view));
-                if is_it {
-                    first.view = None;
+        fn answer(own: Imp) -> Imp {
+            type TakesFirst = extern "C-unwind" fn(Object, Sel, Object) -> Bool;
+            implementation(&RcBlock::new(move |view: Object, event: Object| {
+                let is_it = |one: *const NSView| std::ptr::eq(one.cast(), view);
+                if FIRST.get().is_some_and(is_it) {
+                    FIRST.set(None);
+                    return Bool::YES;
                 }
-                Some((is_it, first.own))
-            });
-            match own {
-                Some((true, _)) => Bool::YES,
                 // SAFETY: what the method had before, called as this was.
-                Some((false, own)) => unsafe {
-                    std::mem::transmute::<Imp, TakesFirst>(own)(view, name, event)
-                },
-                None => Bool::NO,
-            }
+                let own = unsafe { std::mem::transmute::<Imp, TakesFirst>(own) };
+                own(view, sel!(acceptsFirstMouse:), event)
+            }))
         }
-        let (class, name) = (view.class(), sel!(acceptsFirstMouse:));
-        let Some(method) = class.instance_method(name) else {
-            return FirstClick { _answer: None };
-        };
-        let view: *const NSView = view;
-        FIRST.set(Some(Asked {
-            view: Some(view.cast()),
-            own: method.implementation(),
-        }));
-        // SAFETY: a pointer to a function, which the method has with this signature. It is
-        // called on the main thread, where this is.
-        let answer = unsafe {
-            let new = std::mem::transmute::<TakesFirst, Imp>(takes_first);
-            Instead::new(class, name, new)
-        };
+        FIRST.set(Some(view));
+        // SAFETY: the block takes an event, and returns what the method does. It is called on
+        // the main thread, where this is.
+        let answer = unsafe { Instead::new(view.class(), sel!(acceptsFirstMouse:), answer) };
         FirstClick { _answer: answer }
+    }
+}
+
+impl Drop for FirstClick {
+    fn drop(&mut self) {
+        FIRST.set(None);
     }
 }
 
@@ -389,36 +422,43 @@ impl FirstClick {
 /// for that, and ends a drag that nobody makes with a real mouse. What would follow the real
 /// pointer with it, a drag out of the window or one of the window itself, does not begin.
 pub(crate) struct ButtonDown {
-    answers: Vec<Option<Instead>>,
+    _answers: Vec<Option<Instead>>,
 }
 
 /// Those that are held here, as AppKit counts them. Any thread may ask.
 static BUTTONS: AtomicUsize = AtomicUsize::new(0);
-/// What AppKit has for the question, while another answer has its place.
-static OWN_BUTTONS: Mutex<Option<Imp>> = Mutex::new(None);
+/// When the input has gone on last, in the time of the system.
+static WENT_ON: AtomicU64 = AtomicU64::new(0);
+/// How long a button stays down without a word of whoever holds it. A control may do nothing
+/// else than to ask for it, and the input waits for that control.
+const HELD_ALONE: f64 = 3.0;
 
-type Pressed = extern "C-unwind" fn(*const AnyClass, Sel) -> usize;
+thread_local! {
+    /// Whether those of the person are asked for.
+    static IS_REAL: Cell<bool> = const { Cell::new(false) };
+}
+
+/// The input goes on.
+pub(crate) fn note_going_on() {
+    WENT_ON.store(now().to_bits(), Ordering::Relaxed);
+}
+
+/// For how many seconds the input has not gone on.
+fn waiting_since() -> f64 {
+    now() - f64::from_bits(WENT_ON.load(Ordering::Relaxed))
+}
 
 /// The buttons that the person holds.
 pub(crate) fn real_buttons() -> usize {
-    let own = match OWN_BUTTONS.lock() {
-        Ok(own) => *own,
-        Err(own) => *own.into_inner(),
-    };
-    match own {
-        // SAFETY: the method of AppKit has this signature, and does not look at its class.
-        Some(own) => unsafe {
-            std::mem::transmute::<Imp, Pressed>(own)(NSEvent::class(), sel!(pressedMouseButtons))
-        },
-        None => NSEvent::pressedMouseButtons(),
-    }
+    let before = IS_REAL.replace(true);
+    let buttons = NSEvent::pressedMouseButtons();
+    IS_REAL.set(before);
+    buttons
 }
 
-fn set_own_buttons(own: Option<Imp>) {
-    match OWN_BUTTONS.lock() {
-        Ok(mut before) => *before = own,
-        Err(before) => *before.into_inner() = own,
-    }
+/// Whether a button is held here.
+fn is_held() -> bool {
+    BUTTONS.load(Ordering::Relaxed) != 0
 }
 
 /// What a widget has begun while a button was held here, and macOS would do with the real
@@ -444,16 +484,9 @@ pub(crate) fn take_begun() -> Option<Begun> {
 
 type Object = *mut AnyObject;
 
-/// Takes the place of `beginDraggingSessionWithItems:event:source:`. The session that it
-/// returns never begins, and its source hears that it has ended with nothing, as of one that
-/// the user has given up.
-extern "C-unwind" fn begin_session(
-    _: Object,
-    _: Sel,
-    _: Object,
-    _: Object,
-    source: Object,
-) -> Object {
+/// For `beginDraggingSessionWithItems:event:source:`. The session that it returns never begins,
+/// and its source hears that it has ended with nothing, as of one that the user has given up.
+fn begin_session(source: Object) -> Object {
     BEGUN.set(Some(Begun::Drag));
     guard(|| {
         let class = AnyClass::get(c"NSDraggingSession")?;
@@ -483,96 +516,148 @@ extern "C-unwind" fn begin_session(
     .map_or(null_mut(), NonNull::as_ptr)
 }
 
-/// Takes the place of `dragImage:at:offset:event:pasteboard:source:slideBack:`.
-#[allow(clippy::too_many_arguments)]
-extern "C-unwind" fn drag_image(
-    _: Object,
-    _: Sel,
-    _: Object,
-    _: NSPoint,
-    _: NSSize,
-    _: Object,
-    _: Object,
-    _: Object,
-    _: Bool,
-) {
-    BEGUN.set(Some(Begun::Drag));
+/// The answers for the methods that begin what follows the real pointer.
+mod begins {
+    use super::*;
+
+    pub fn session(own: Imp) -> Imp {
+        type Own = extern "C-unwind" fn(Object, Sel, Object, Object, Object) -> Object;
+        implementation(&RcBlock::new(
+            move |this: Object, items: Object, event: Object, source: Object| {
+                if is_held() {
+                    return begin_session(source);
+                }
+                let name = sel!(beginDraggingSessionWithItems:event:source:);
+                // SAFETY: what the method had before, called as this was.
+                let own = unsafe { std::mem::transmute::<Imp, Own>(own) };
+                own(this, name, items, event, source)
+            },
+        ))
+    }
+
+    pub fn image(own: Imp) -> Imp {
+        type Own = extern "C-unwind" fn(
+            Object,
+            Sel,
+            Object,
+            NSPoint,
+            NSSize,
+            Object,
+            Object,
+            Object,
+            Bool,
+        );
+        implementation(&RcBlock::new(
+            move |this: Object,
+                  image: Object,
+                  at: NSPoint,
+                  offset: NSSize,
+                  event: Object,
+                  board: Object,
+                  source: Object,
+                  slides: Bool| {
+                if is_held() {
+                    return BEGUN.set(Some(Begun::Drag));
+                }
+                let name = sel!(dragImage:at:offset:event:pasteboard:source:slideBack:);
+                // SAFETY: as above.
+                let own = unsafe { std::mem::transmute::<Imp, Own>(own) };
+                own(this, name, image, at, offset, event, board, source, slides);
+            },
+        ))
+    }
+
+    pub fn file(own: Imp) -> Imp {
+        type Own = extern "C-unwind" fn(Object, Sel, Object, NSRect, Bool, Object) -> Bool;
+        implementation(&RcBlock::new(
+            move |this: Object, file: Object, from: NSRect, slides: Bool, event: Object| {
+                if is_held() {
+                    BEGUN.set(Some(Begun::Drag));
+                    return Bool::NO;
+                }
+                let name = sel!(dragFile:fromRect:slideBack:event:);
+                // SAFETY: as above.
+                let own = unsafe { std::mem::transmute::<Imp, Own>(own) };
+                own(this, name, file, from, slides, event)
+            },
+        ))
+    }
+
+    pub fn promised(own: Imp) -> Imp {
+        type Own = extern "C-unwind" fn(Object, Sel, Object, NSRect, Object, Bool, Object) -> Bool;
+        implementation(&RcBlock::new(
+            move |this: Object,
+                  types: Object,
+                  from: NSRect,
+                  source: Object,
+                  slides: Bool,
+                  event: Object| {
+                if is_held() {
+                    BEGUN.set(Some(Begun::Drag));
+                    return Bool::NO;
+                }
+                let name = sel!(dragPromisedFilesOfTypes:fromRect:source:slideBack:event:);
+                // SAFETY: as above.
+                let own = unsafe { std::mem::transmute::<Imp, Own>(own) };
+                own(this, name, types, from, source, slides, event)
+            },
+        ))
+    }
+
+    pub fn window(own: Imp) -> Imp {
+        type Own = extern "C-unwind" fn(Object, Sel, Object);
+        implementation(&RcBlock::new(move |this: Object, event: Object| {
+            if is_held() {
+                return BEGUN.set(Some(Begun::Window));
+            }
+            // SAFETY: as above.
+            let own = unsafe { std::mem::transmute::<Imp, Own>(own) };
+            own(this, sel!(performWindowDragWithEvent:), event);
+        }))
+    }
 }
 
-/// Takes the place of `dragFile:fromRect:slideBack:event:`.
-extern "C-unwind" fn drag_file(
-    _: Object,
-    _: Sel,
-    _: Object,
-    _: NSRect,
-    _: Bool,
-    _: Object,
-) -> Bool {
-    BEGUN.set(Some(Begun::Drag));
-    Bool::NO
-}
-
-/// Takes the place of `dragPromisedFilesOfTypes:fromRect:source:slideBack:event:`.
-extern "C-unwind" fn drag_promised(
-    _: Object,
-    _: Sel,
-    _: Object,
-    _: NSRect,
-    _: Object,
-    _: Bool,
-    _: Object,
-) -> Bool {
-    BEGUN.set(Some(Begun::Drag));
-    Bool::NO
-}
-
-/// Takes the place of `performWindowDragWithEvent:`.
-extern "C-unwind" fn drag_window(_: Object, _: Sel, _: Object) {
-    BEGUN.set(Some(Begun::Window));
+/// For `pressedMouseButtons`. Any thread may ask, so the block has nothing but a function.
+fn pressed(own: Imp) -> Imp {
+    type Own = extern "C-unwind" fn(*const AnyClass, Sel) -> usize;
+    implementation(&RcBlock::new(move |class: *const AnyClass| {
+        // SAFETY: what the method had before, called as this was.
+        let own = unsafe { std::mem::transmute::<Imp, Own>(own) };
+        let real = own(class, sel!(pressedMouseButtons));
+        let is_alone = || waiting_since() > HELD_ALONE;
+        match !is_held() || IS_REAL.get() || is_alone() {
+            true => real,
+            false => real | BUTTONS.load(Ordering::Relaxed),
+        }
+    }))
 }
 
 impl ButtonDown {
     pub fn new(is_right: bool) -> ButtonDown {
-        extern "C-unwind" fn pressed(_: *const AnyClass, _: Sel) -> usize {
-            real_buttons() | BUTTONS.load(Ordering::Relaxed)
-        }
-        let events = NSEvent::class().metaclass();
-        let name = sel!(pressedMouseButtons);
-        let own = events.instance_method(name);
-        set_own_buttons(own.map(|own| own.implementation()));
+        note_going_on();
         BUTTONS.store(if is_right { 2 } else { 1 }, Ordering::Relaxed);
         BEGUN.set(None);
-        // SAFETY: pointers to functions, which are only called as what they are: each of the
-        // methods below has the signature of its function.
-        let (pressed, session, image, file, promised, move_window) = unsafe {
-            (
-                std::mem::transmute::<Pressed, Imp>(pressed),
-                std::mem::transmute::<*const (), Imp>(begin_session as *const ()),
-                std::mem::transmute::<*const (), Imp>(drag_image as *const ()),
-                std::mem::transmute::<*const (), Imp>(drag_file as *const ()),
-                std::mem::transmute::<*const (), Imp>(drag_promised as *const ()),
-                std::mem::transmute::<*const (), Imp>(drag_window as *const ()),
-            )
-        };
+        let events = NSEvent::class().metaclass();
         let (view, window) = (NSView::class(), NSWindow::class());
         let begin = sel!(beginDraggingSessionWithItems:event:source:);
         let drag = sel!(dragImage:at:offset:event:pasteboard:source:slideBack:);
         let of_types = sel!(dragPromisedFilesOfTypes:fromRect:source:slideBack:event:);
-        let all = [
-            (events, name, pressed),
-            (view, begin, session),
+        let all: [(&AnyClass, Sel, Make); 8] = [
+            (events, sel!(pressedMouseButtons), pressed),
+            (view, begin, begins::session),
             // Only newer ones of macOS have it.
-            (window, begin, session),
-            (view, drag, image),
-            (window, drag, image),
-            (view, sel!(dragFile:fromRect:slideBack:event:), file),
-            (view, of_types, promised),
-            (window, sel!(performWindowDragWithEvent:), move_window),
+            (window, begin, begins::session),
+            (view, drag, begins::image),
+            (window, drag, begins::image),
+            (view, sel!(dragFile:fromRect:slideBack:event:), begins::file),
+            (view, of_types, begins::promised),
+            (window, sel!(performWindowDragWithEvent:), begins::window),
         ];
-        // SAFETY: as above. All but the first are called on the main thread, where this is.
-        let answers = all.map(|(class, name, new)| unsafe { Instead::new(class, name, new) });
+        // SAFETY: each block takes the arguments of its method, and returns what that does. All
+        // but the first are called on the main thread, where this is.
+        let answers = all.map(|(class, name, make)| unsafe { Instead::new(class, name, make) });
         ButtonDown {
-            answers: answers.into(),
+            _answers: answers.into(),
         }
     }
 }
@@ -580,9 +665,52 @@ impl ButtonDown {
 impl Drop for ButtonDown {
     fn drop(&mut self) {
         BUTTONS.store(0, Ordering::Relaxed);
-        self.answers.clear();
-        // Who asks now has the method itself again.
-        set_own_buttons(None);
+    }
+}
+
+// ------------------------------------------------------------ the pulse -----
+
+/// Has the input go on, whatever loop a control runs until the release. One may ask for events
+/// again and again, and never sleep, or have a mode of its own, in which no observer and no
+/// timer is. So another thread looks whether it goes on, and if it does not, gives the loop a
+/// block for the mode that it is in.
+pub(crate) struct Pulse {
+    is_over: Arc<AtomicBool>,
+    thread: Option<std::thread::Thread>,
+}
+
+impl Pulse {
+    /// `beat` is called on the main thread, which this is, and maybe once more when this is
+    /// gone.
+    pub fn new(beat: fn()) -> Pulse {
+        const PACE: Duration = Duration::from_millis(10);
+        /// In a loop that sleeps it goes on each millisecond.
+        const LONG: f64 = 0.03;
+        note_going_on();
+        let is_over = Arc::new(AtomicBool::new(false));
+        let ends = Arc::clone(&is_over);
+        let run = move || {
+            while !ends.load(Ordering::Relaxed) {
+                std::thread::park_timeout(PACE);
+                if waiting_since() > LONG && !ends.load(Ordering::Relaxed) {
+                    super::run_loop::call_in_any_mode(beat);
+                }
+            }
+        };
+        let name = "nativane-input".to_owned();
+        // Without it only a control with a loop like those above would wait for ever.
+        let thread = std::thread::Builder::new().name(name).spawn(run).ok();
+        let thread = thread.map(|thread| thread.thread().clone());
+        Pulse { is_over, thread }
+    }
+}
+
+impl Drop for Pulse {
+    fn drop(&mut self) {
+        self.is_over.store(true, Ordering::Relaxed);
+        if let Some(thread) = &self.thread {
+            thread.unpark();
+        }
     }
 }
 
@@ -641,15 +769,18 @@ pub(crate) fn is_source_of_drags(view: &NSView) -> bool {
 
 // ---------------------------------------------------------- the popovers -----
 
+/// A popover, and whether it was shown while something had the input of [`crate::host_input`].
+type Shown = (Weak<NSPopover>, bool);
+
 /// Knows the popovers of the program since this is there.
 pub(crate) struct Popovers {
-    all: Rc<RefCell<Vec<Weak<NSPopover>>>>,
+    all: Rc<RefCell<Vec<Shown>>>,
     token: Retained<ProtocolObject<dyn NSObjectProtocol>>,
 }
 
 impl Popovers {
     pub fn new() -> Popovers {
-        let all: Rc<RefCell<Vec<Weak<NSPopover>>>> = Rc::default();
+        let all: Rc<RefCell<Vec<Shown>>> = Rc::default();
         let own = Rc::clone(&all);
         let handler = RcBlock::new(move |notification: NonNull<NSNotification>| {
             guard(|| {
@@ -659,11 +790,11 @@ impl Popovers {
                     return;
                 };
                 let mut all = own.borrow_mut();
-                all.retain(|one| {
+                all.retain(|(one, _)| {
                     one.load()
                         .is_some_and(|one| !std::ptr::eq(&*one, &*popover))
                 });
-                all.push(Weak::new(&*popover));
+                all.push((Weak::new(&*popover), crate::host_input::is_in_hand()));
             });
         });
         let center = NSNotificationCenter::defaultCenter();
@@ -676,15 +807,16 @@ impl Popovers {
         Popovers { all, token }
     }
 
-    /// The windows of those that are open over this one.
-    pub fn over(&self, window: &NSWindow) -> Vec<Retained<NSWindow>> {
+    /// The windows of those that are open over this one, and whether each has come from what was
+    /// made here, and not from the person.
+    pub fn over(&self, window: &NSWindow) -> Vec<(Retained<NSWindow>, bool)> {
         let shown = self.all.borrow();
-        let shown = shown
-            .iter()
-            .filter_map(Weak::load)
-            .filter(|one| one.isShown());
-        let windows = shown.filter_map(|one| one.contentViewController()?.view().window());
-        let is_over = |one: &Retained<NSWindow>| {
+        let shown = (shown.iter()).filter_map(|(one, is_own)| Some((one.load()?, *is_own)));
+        let windows = shown.filter_map(|(one, is_own)| {
+            let content = one.isShown().then(|| one.contentViewController())??;
+            Some((content.view().window()?, is_own))
+        });
+        let is_over = |(one, _): &(Retained<NSWindow>, bool)| {
             let mut below = std::iter::successors(one.parentWindow(), |one| one.parentWindow());
             below.any(|below| std::ptr::eq(&*below, window))
         };

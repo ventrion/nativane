@@ -51,7 +51,7 @@ enum Given {
 }
 
 #[cfg(not(feature = "host-input"))]
-fn given() -> Given {
+fn given(_: &NSEvent) -> Given {
     Given::No
 }
 
@@ -204,7 +204,7 @@ define_class!(
             let takes = |shared: &Shared| {
                 root.is_some_and(|root| shared.is_key_taken(root, self, event))
             };
-            if given() != Given::No
+            if given(event) != Given::No
                 && event.r#type() == NSEventType::KeyDown
                 && let Some(focus) = self.firstResponder()
             {
@@ -239,7 +239,7 @@ define_class!(
         /// window first.
         #[unsafe(method(performKeyEquivalent:))]
         fn perform_key_equivalent(&self, event: &NSEvent) -> bool {
-            given() == Given::No && self.takes_equivalent(event)
+            given(event) == Given::No && self.takes_equivalent(event)
         }
 
         /// A key that no view has taken.
@@ -250,9 +250,9 @@ define_class!(
                 return;
             }
             // Without Tab, all that it has left is the bar.
-            if given() == Given::Command || given() == Given::Plain && !super::is_tab(event) {
+            if given(event) == Given::Command || given(event) == Given::Plain && !super::is_tab(event) {
                 let is_escape = Key::of(event) == Some(Key::Escape);
-                if is_escape && given() == Given::Plain {
+                if is_escape && given(event) == Given::Plain {
                     self.asks(|shared| shared.is_escape_taken(self));
                 }
                 return;
@@ -763,6 +763,18 @@ thread_local! {
     static OPEN_MENU: RefCell<Option<Retained<NSMenu>>> = const { RefCell::new(None) };
 }
 
+#[cfg(feature = "host-input")]
+thread_local! {
+    /// Whether that one was opened while a widget had the input of [`crate::host_input`].
+    static IS_MENU_OF_INPUT: Cell<bool> = const { Cell::new(false) };
+}
+
+/// Whether the open menu has come from what was made here, and not from the person.
+#[cfg(feature = "host-input")]
+pub(crate) fn is_menu_of_input() -> bool {
+    IS_MENU_OF_INPUT.get()
+}
+
 /// The menu that the user has open.
 pub(crate) fn open_menu() -> Option<Retained<NSMenu>> {
     OPEN_MENU.with(|menu| menu.borrow().clone())
@@ -781,6 +793,8 @@ define_class!(
         fn menu_opened(&self, notification: &NSNotification) {
             let menu = notification.object().and_then(|menu| menu.downcast().ok());
             OPEN_MENU.set(menu);
+            #[cfg(feature = "host-input")]
+            IS_MENU_OF_INPUT.set(crate::host_input::is_in_hand());
         }
 
         #[unsafe(method(menuClosed:))]

@@ -12,6 +12,8 @@ use objc2_core_foundation::{
     CFAbsoluteTimeGetCurrent, CFIndex, CFRetained, CFRunLoop, CFRunLoopActivity, CFRunLoopObserver,
     CFRunLoopTimer, kCFRunLoopCommonModes, kCFRunLoopDefaultMode,
 };
+#[cfg(feature = "host-input")]
+use objc2_core_foundation::{CFArray, CFString};
 use objc2_foundation::NSPoint;
 
 /// The place of the turns among those who are called before the loop sleeps. Core
@@ -151,6 +153,46 @@ pub(crate) fn later(work: impl FnOnce() + 'static) {
         }
         main.wake_up();
     }
+}
+
+/// Has the loop of the main thread call this, from any thread, whichever mode it is in. That may
+/// be one of a control, and a loop that only polls is in none most of the time.
+#[cfg(feature = "host-input")]
+pub(crate) fn call_in_any_mode(call: fn()) {
+    use std::sync::{Mutex, PoisonError};
+    /// The modes in which a block waits. Only the loop takes one away again, when it runs in
+    /// that mode, which may be never. So there is one for each at most.
+    static WAITING: Mutex<Vec<String>> = Mutex::new(Vec::new());
+    fn with<T>(work: impl FnOnce(&mut Vec<String>) -> T) -> T {
+        work(&mut WAITING.lock().unwrap_or_else(PoisonError::into_inner))
+    }
+    let Some(main) = CFRunLoop::main() else {
+        return;
+    };
+    let all = main.all_modes();
+    // SAFETY: it has the names of the modes.
+    let all = all.map(|all| unsafe { CFRetained::cast_unchecked::<CFArray<CFString>>(all) });
+    for mode in all.iter().flat_map(|all| all.iter()) {
+        let name = mode.to_string();
+        let is_new = with(|waiting| {
+            let is_new = !waiting.contains(&name);
+            if is_new {
+                waiting.push(name.clone());
+            }
+            is_new
+        });
+        if !is_new {
+            continue;
+        }
+        let block = RcBlock::new(move || {
+            with(|waiting| waiting.retain(|one| *one != name));
+            super::classes::guard(call);
+        });
+        // SAFETY: the mode is a string, and all that the block has may go to another thread. The
+        // loop holds a copy of it, which it calls on its own.
+        unsafe { main.perform_block(Some(mode.as_ref()), Some(&block)) };
+    }
+    main.wake_up();
 }
 
 /// Wakes the loop of the main thread, from any thread. If it is not asleep, it does

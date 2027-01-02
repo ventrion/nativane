@@ -47,6 +47,8 @@ use objc2_foundation::{NSCopying as _, NSDictionary, NSPoint, NSRect, NSSize, NS
 
 pub(crate) use app_icon::show_application_icon;
 pub(crate) use area::{AreaFrame, AreaView, area_height};
+#[cfg(feature = "host-input")]
+pub(crate) use classes::is_menu_of_input;
 use classes::{Button, TabWindow};
 pub(crate) use classes::{Listener, ProcessListener, new_content_view, open_menu, take_panic};
 pub(crate) use clipboard::{Board, Clipboard};
