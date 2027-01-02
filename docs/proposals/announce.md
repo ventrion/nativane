@@ -1,6 +1,6 @@
 # Say what has changed
 
-A proposal for version 0.4.0. Nothing of it is decided or built. It is a plan, not a contract: each slice moves its part into [architecture.md](../architecture.md) and `spec/nativane.toml`. Terms are those of [CONTEXT.md](../../CONTEXT.md). Written on 2027-01-02 against the branch `extensions`.
+A proposal for version 0.4.0. The owner has said yes to all seven questions on 2027-01-02. Nothing of it is built yet. It is a plan, not a contract: each slice moves its part into [architecture.md](../architecture.md) and `spec/nativane.toml`. Terms are those of [CONTEXT.md](../../CONTEXT.md). Written on 2027-01-02 against the branch `extensions`.
 
 ## In short
 
