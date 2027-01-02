@@ -47,6 +47,11 @@ operate() {
     ((status == 0)) && grep -q '^test result: ok. 1 passed' "$work/operate.log"
 }
 
+# The compiler of TypeScript, in the version of the lock file.
+install_typescript() {
+    (cd "$root/bindings/typescript" && npm ci --no-audit --no-fund --ignore-scripts)
+}
+
 # Has CMake find the compiler of Visual Studio.
 cmake_compiler() {
     [[ $is_windows ]] || return 0

@@ -1,5 +1,5 @@
-// Work from another thread: a worker of Node, whose messages arrive on the thread of the
-// application. What each has to do says `platform.rs` of the program in Rust.
+// What comes from outside the binding: widgets of the platform, and work from another thread,
+// a worker of Node, whose messages arrive on the thread of the application. What each has to do says `platform.rs` of the program in Rust.
 
 import { MessageChannel, receiveMessageOnPort, Worker } from "node:worker_threads";
 
@@ -7,7 +7,22 @@ import type { Ui } from "nativane";
 
 import { Log } from "./log.ts";
 import { button } from "./scenarios.ts";
+import { widgets } from "./widgets.ts";
 import type { Task } from "./worker.ts";
+
+export function content(ui: Ui): void {
+  const { drawing, field } = widgets();
+  const log = new Log(ui);
+  const host = ui.nativeHost().id("host").content(drawing(ui));
+  ui.window().id("main").child(
+    ui.column()
+      .child(host)
+      .child(button(ui, log, "replace", () => host.content(field(ui))))
+      .child(button(ui, log, "focus", () => host.focus()))
+      .child(button(ui, log, "remove", () => host.removeContent()))
+      .child(log.label()),
+  );
+}
 
 function startWorker(task: Task): void {
   const worker = new Worker(new URL("./worker.ts", import.meta.url), {

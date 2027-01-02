@@ -16,8 +16,8 @@
 # with a GCC for Windows, such as MinGW-w64. On macOS all are built with the command
 # line tools of Xcode.
 #
-# `browser` is no language: it is the program of extensions/browser in C++, Python and Go,
-# with the engine, which the part `browser` of scripts/check.sh runs.
+# `browser` is no language: it is the program of extensions/browser in C++, Python, Go and
+# TypeScript, with the engine, which the part `browser` of scripts/check.sh runs.
 #
 # The binding for Blood is experimental, so no part of scripts/check.sh and no job runs it.
 # It needs `blood` in the version of bindings/blood/workspace.blood, and Clang.
@@ -59,7 +59,6 @@ usage() {
 [[ $language-$backend != blood-win32 ]] || usage
 # The browser view has an engine only for these, and its stand-in has no programs.
 [[ $language != browser || $backend == gtk || $backend == appkit ]] || usage
-# The binding for TypeScript is not whole yet: it has no examples and no program for the suite.
 case $language-$sanitizer in
     *- | cpp-address | go-race | typescript-address | blood-address) ;;
     *) usage ;;
@@ -112,7 +111,7 @@ build_shared() {
     [[ $is_windows ]] || unlock_builds
 }
 
-# The library of the extension that the tests of Python and Go have a handle of: with
+# The library of the extension that the tests of the bindings have a handle of: with
 # `gtk` it shows a widget, and else it is a stand-in without one.
 extension_test=$out/libnativane_extension_test.so
 [[ ! $is_windows ]] || extension_test=$out/nativane_extension_test.dll
@@ -136,7 +135,8 @@ build_extension_test() {
             # They are many words.
             read -ra flags <<< "-DEXTENSION_TEST_GTK $of_gtk"
         fi
-        "${CC:-cc}" -shared -fPIC -O2 "$source" -o "$extension_test" ${flags[@]+"${flags[@]}"}
+        [[ $sanitizer != address ]] || flags+=(-fsanitize=address -fno-omit-frame-pointer)
+        "${CC:-cc}" -shared -fPIC -O2 -pthread "$source" -o "$extension_test" ${flags[@]+"${flags[@]}"}
     fi
 }
 
@@ -461,6 +461,11 @@ test_browser() {
     export CGO_LDFLAGS="'-L$out' '-Wl,-rpath,$out'"
     go -C extensions/browser/go build -o "$out/programs/browser" ./examples/browser
     browser_program "$out/programs/browser"
+
+    scripts/typescript-addon.sh "$out"
+    typescript_packages
+    NATIVANE_ADDON=$out/nativane.node NATIVANE_BROWSER_LIBRARY=$browser \
+        browser_program node "$typescript_hooks" "$files/typescript/examples/browser.ts"
 }
 
 # On the host with versions of Python that uv installs, and in the container with
@@ -801,9 +806,9 @@ END
 }
 
 # typescript_guides <binding>: copies the programs of the guides to $out/guides, beside a
-# `node_modules` from which Node finds the package by its name, as the programs import it.
-# The link has to lead out of `node_modules`, where Node does not run TypeScript. On Windows
-# it is a junction, which needs no right that a symbolic link does.
+# `node_modules` from which Node finds the package by its name, as the programs import it,
+# and koffi. The links have to lead out of `node_modules`, where Node does not run
+# TypeScript. On Windows they are junctions, which need no right that a symbolic link does.
 typescript_guides() {
     node -e '
         const fs = require("node:fs"), path = require("node:path");
@@ -812,14 +817,73 @@ typescript_guides() {
         fs.rmSync(to, { recursive: true, force: true });
         fs.mkdirSync(path.join(to, "node_modules"), { recursive: true });
         fs.symlinkSync(binding, path.join(to, "node_modules", "nativane"), "junction");
+        const koffi = path.join(binding, "node_modules", "koffi");
+        fs.symlinkSync(koffi, path.join(to, "node_modules", "koffi"), "junction");
         fs.copyFileSync(path.join(from, "package.json"), path.join(to, "package.json"));
         for (const guide of guides) {
             fs.cpSync(path.join(from, guide), path.join(to, guide), {
                 recursive: true,
-                filter: (file) => fs.statSync(file).isDirectory() || file.endsWith(".ts"),
+                filter: (file) => fs.statSync(file).isDirectory() || /\.(ts|c|h|m)$/.test(file),
             });
         }
-    ' "$1" "$root/docs/guides" "$out/guides" "${guides[@]}"
+    ' "$1" "$root/docs/guides" "$out/guides" "${guides[@]}" "${drawn[@]}"
+}
+
+# The libraries with the controls of the guides, beside the copies of their programs, built
+# as the comments in stars.ts and solid.ts say.
+typescript_libraries() {
+    local stars=$out/guides/own-control solid=$out/guides/3d
+    if [[ $is_macos ]]; then
+        clang -dynamiclib -fobjc-arc -O2 "$stars/stars_appkit.m" -o "$stars/libstars.dylib" \
+            -framework AppKit
+        clang -dynamiclib -fobjc-arc -O2 "$solid/solid_appkit.m" -o "$solid/libsolid.dylib" \
+            -framework AppKit -framework Metal -framework MetalKit
+    elif [[ $is_windows ]]; then
+        (
+            # shellcheck source=scripts/windows/msvc.sh
+            source scripts/windows/msvc.sh
+            use_msvc
+            cd "$stars"
+            cl -nologo -LD -O2 stars_win32.c -link -EXPORT:stars_new -EXPORT:stars_show \
+                -EXPORT:stars_enable -OUT:stars.dll comctl32.lib gdi32.lib gdiplus.lib \
+                ole32.lib oleacc.lib uuid.lib uxtheme.lib user32.lib
+            cd "$solid"
+            cl -nologo -LD -O2 solid_win32.c -link -EXPORT:solid_new -EXPORT:solid_show \
+                -EXPORT:solid_paint -EXPORT:solid_turn -OUT:solid.dll \
+                d3d11.lib d3dcompiler.lib dxgi.lib dxguid.lib gdi32.lib user32.lib
+        )
+    else
+        # They are many words.
+        local of_gtk of_epoxy flags=()
+        read -ra of_gtk <<< "$(pkg-config --cflags --libs gtk4)"
+        read -ra of_epoxy <<< "$(pkg-config --cflags --libs epoxy)"
+        [[ $sanitizer != address ]] || flags+=(-fsanitize=address -fno-omit-frame-pointer)
+        "${CC:-cc}" -shared -fPIC -O2 "$stars/stars_gtk.c" -o "$stars/libstars.so" \
+            "${of_gtk[@]}" -lm ${flags[@]+"${flags[@]}"}
+        "${CC:-cc}" -shared -fPIC -O2 "$solid/solid_gtk.c" -o "$solid/libsolid.so" \
+            "${of_gtk[@]}" "${of_epoxy[@]}" -lm ${flags[@]+"${flags[@]}"}
+    fi
+}
+
+# The packages that the binding for TypeScript is tested with.
+typescript_packages() (
+    cd "$root/bindings/typescript"
+    # On somebody's Mac nothing is fetched without them: what is there has to do.
+    if [[ ! $is_macos || -n ${CI:-} || ! -d node_modules ]]; then
+        # No package needs its script, koffi neither: what it would build comes with it.
+        npm ci --no-audit --no-fund --ignore-scripts
+    fi
+)
+
+# With this argument Node finds `nativane` and koffi for the package of an extension, where
+# nothing is installed.
+typescript_hooks=--import=file://${is_windows:+/}$root/bindings/typescript/tests/packages.ts
+
+typescript_canvas() {
+    local node=$1 files=$root/extensions/canvas/typescript/examples
+    build_canvas
+    NATIVANE_CANVAS_LIBRARY=$canvas canvas_programs \
+        "$node|$typescript_hooks|$files/chart.ts" "$node|$typescript_hooks|$files/stars.ts"
 }
 
 # The addon has the functions by which a test acts as the user, so it only loads with a
@@ -848,16 +912,19 @@ test_typescript() {
             ASAN_OPTIONS=detect_leaks=0)
     fi
     scripts/typescript-addon.sh "$out" "${flags[@]}"
+    build_extension_test
+    build_canvas_stand_in
+    export NATIVANE_EXTENSION_TEST_LIBRARY=$extension_test
+    typescript_packages
     cd "$files"
-    # On somebody's Mac nothing is fetched without them: what is there has to do.
-    if [[ ! $is_macos || -n ${CI:-} || ! -d node_modules ]]; then
-        npm ci --no-audit --no-fund
-    fi
     run 60 npm run check
     # What needs no screen is tested without one.
-    tests=(tests/run.test.ts tests/ends.test.ts tests/platform.test.ts tests/platform-blind.test.ts)
+    tests=(tests/run.test.ts tests/ends.test.ts tests/platform.test.ts tests/platform-blind.test.ts
+        tests/content.test.ts tests/extension.test.ts)
     [[ $backend != headless ]] || tests=(tests/*.test.ts)
-    NATIVANE_TEST_BACKEND=$backend NATIVANE_ADDON=$addon \
+    # The pen of the canvas, with the library in whose hand its clock is.
+    tests+=(../../extensions/canvas/typescript/tests/pen.test.ts)
+    NATIVANE_TEST_BACKEND=$backend NATIVANE_ADDON=$addon NATIVANE_CANVAS_LIBRARY=$canvas_stand_in \
         run 240 ${beside[@]+"${beside[@]}"} node --test "${tests[@]}"
     cd "$root"
     # The text that everyone reads first is the example that is tested.
@@ -881,8 +948,16 @@ test_typescript() {
     for i in "${!guides[@]}"; do
         NATIVANE_NODE=$node examples "$out/guides/${guides[i]}" "${guide_tests[i]}"
     done
-    # It has no function for a widget of the platform yet. Without a screen there are none.
-    [[ $backend == headless ]] || left_out=(--skip content)
+    [[ $backend == headless ]] || typescript_canvas "$node"
+    if [[ $backend != headless ]]; then
+        typescript_libraries
+        for i in "${!drawn[@]}"; do
+            NATIVANE_NODE=$node examples "$out/guides/${drawn[i]}" "${drawn_tests[i]}"
+        done
+    fi
+    build_sample
+    NATIVANE_SAMPLE_LIBRARY=$sample sample_program "$node" "$typescript_hooks" \
+        "$root/extensions/sample/typescript/examples/number.ts"
     suite "$node" "$files/conformance/main.ts"
     # The packages, as npm installs them. What they have for a screen is tried for a release.
     [[ $backend == headless ]] || return 0

@@ -1,5 +1,5 @@
-// The rating for C++ and Go. It is in a file for each platform: stars_gtk.c, stars_win32.c
-// and stars_appkit.m.
+// The rating for C++, Go and TypeScript. It is in a file for each platform: stars_gtk.c,
+// stars_win32.c and stars_appkit.m.
 #ifndef STARS_H
 #define STARS_H
 

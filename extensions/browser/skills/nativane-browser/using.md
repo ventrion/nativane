@@ -13,6 +13,7 @@
 | C++ | the archive `nativane-browser` of the release, with `find_package(nativane-browser)` and the target `nativane-browser::nativane-browser` | `#include <nativane_browser.hpp>`, after the header of the platform |
 | Python | the package `nativane-browser` | `from nativane_browser import browser` |
 | Go | the module `github.com/ventrion/nativane/extensions/browser/go` | `import browser "github.com/ventrion/nativane/extensions/browser/go"` |
+| TypeScript | the package `@nativane/browser` | `import { browser } from "@nativane/browser"` |
 
 ## What it needs
 
@@ -40,12 +41,12 @@ profile my-application /opt/my-application/my-application flags=(unconfined) {
 }
 ```
 
-In Python the program is the interpreter, such as that of a virtual environment of your application, at the place to which its link leads. Ubuntu 26.04 needed no profile when we tried it.
+In Python the program is the interpreter, such as that of a virtual environment of your application, at the place to which its link leads, and in TypeScript it is `node`. Ubuntu 26.04 needed no profile when we tried it.
 
 **If the engine is missing** when an application runs:
 
 - A program in Rust, C++ or Go does not start. The loader of the system names the file: `error while loading shared libraries: libwebkitgtk-6.0.so.4: cannot open shared object file: No such file or directory`.
-- In Python the application runs, and making a view is an error that ends with what to install: `the library nativane_browser cannot be loaded: libwebkitgtk-6.0.so.4: cannot open shared object file: No such file or directory. The variable NATIVANE_BROWSER_LIBRARY can name the file. The browser view needs WebKitGTK 6.0: install libwebkitgtk-6.0-4 on Debian and Ubuntu, or webkitgtk6.0 on Fedora`.
+- In Python and TypeScript the application runs, and making a view is an error that ends with what to install: `the library nativane_browser cannot be loaded: libwebkitgtk-6.0.so.4: cannot open shared object file: No such file or directory. The variable NATIVANE_BROWSER_LIBRARY can name the file. The browser view needs WebKitGTK 6.0: install libwebkitgtk-6.0-4 on Debian and Ubuntu, or webkitgtk6.0 on Fedora`.
 
 ## A small browser
 
@@ -396,6 +397,83 @@ func build(ui nativane.UI) error {
 }
 ```
 
+In TypeScript:
+
+```ts
+import { browser } from "@nativane/browser";
+
+const NOTES = `<!DOCTYPE html><title>Notes</title>
+    <p><label>Note <input id=note autofocus></label> <output id=length></output>
+    <p><a href='https://example.org'>A link</a> leads out of here.
+    <script>
+        note.oninput = () => nativane.send(note.value);
+        nativane.onmessage = (text) => {
+            length.value = text;
+            document.title = 'Notes: ' + text;
+        };
+        note.oninput();
+    </script>`;
+
+await run("dev.nativane.Browser", (ui) => {
+  // Without an address on the command line it begins with the notes.
+  const first = process.argv[2] ?? "";
+  const address = ui.state(first);
+  const typed = ui.state(first);
+  const title = ui.state("");
+  const problem = ui.state("");
+
+  const page = browser(ui).id("page").accessibleLabel("Page").address(address).grow(1);
+  if (first === "") page.html(NOTES);
+  page
+    .onAddress((now) => {
+      address.set(now);
+      typed.set(now);
+      problem.set("");
+    })
+    .onTitle((now) => title.set(now))
+    .onError((why) => problem.set(why))
+    // It opens no window; here the page takes the place of the one before.
+    .onNewWindow((wanted) => address.set(wanted))
+    .onMessage((note) => page.send(`${[...note].length} characters`));
+
+  const enter = () => {
+    problem.set("");
+    if (typed.get() === address.get()) page.reload();
+    else address.set(typed.get());
+  };
+  const showNotes = () => {
+    typed.set("");
+    address.set("");
+    page.html(NOTES);
+  };
+
+  const button = (id: string, text: string) => ui.button().id(id).text(text);
+  const bar = ui.row()
+    .gap(8)
+    .child(button("back", "Back").onClick(() => page.back()))
+    .child(button("forward", "Forward").onClick(() => page.forward()))
+    .child(button("reload", "Reload").onClick(() => page.reload()))
+    .child(
+      ui.textInput()
+        .id("address")
+        .accessibleLabel("Address")
+        .value(typed)
+        .onChange((now) => typed.set(now))
+        .onSubmit(enter)
+        .grow(1),
+    )
+    .child(button("notes", "Notes").onClick(showNotes));
+  ui.window().id("main").title(title).width(720).height(520).child(
+    ui.column()
+      .padding(12)
+      .gap(8)
+      .child(bar)
+      .child(page)
+      .child(ui.label().id("problem").text(problem)),
+  );
+});
+```
+
 ## What it does
 
 - **`address` and `html`:** the one that is given last is shown. An address begins with `http://` or `https://`. While HTML is shown, `address` is empty. An empty value takes nothing of the other away.
@@ -491,4 +569,4 @@ A menu that is open there, of the page or of a `<select>`, may stay until the us
 The browser view does not run on Windows or in a browser yet.
 
 - **In Rust** an application with it builds there and runs, but the place of the node stays empty: no page is shown, no event comes and no error says why.
-- **C++, Python and Go** have no package for Windows.
+- **C++, Python and Go** have no package for Windows. **That for TypeScript** can be installed there, but has no library for it: making a view is an error that says so.

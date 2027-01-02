@@ -1,0 +1,23 @@
+{
+  "name": "@nativane/browser",
+  "version": "0.2.0",
+  "description": "A browser view: pages of the web, or HTML of the application, in an extension of Nativane",
+  "homepage": "https://nativane.dev/docs/browser/",
+  "license": "Apache-2.0",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/ventrion/nativane.git",
+    "directory": "extensions/browser/typescript"
+  },
+  "type": "module",
+  "exports": "./src/index.ts",
+  "engines": {
+    "node": ">=24"
+  },
+  "dependencies": {
+    "koffi": "3.6.0"
+  },
+  "peerDependencies": {
+    "nativane": "~0.2.0"
+  }
+}

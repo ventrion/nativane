@@ -9,6 +9,11 @@
    ask the loop. Returns false if Node could not. */
 bool nativane_add_loop(napi_env env, napi_value exports);
 
+/* Does what had to wait as the library has called on another stack than that of the thread, where
+   no JavaScript runs: tells the applications that something was lost, and releases what the
+   library has released. In calls.c. */
+void nativane_catch_up(napi_env env);
+
 /* A function of the application has run, which may have begun something that Node now waits
    for. Does nothing outside of a step. */
 void nativane_has_reacted(void);

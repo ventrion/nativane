@@ -428,6 +428,7 @@ static void step(driver *all, application *one, int ms)
     tell_watcher(all, ms == 0 ? LOOK : WATCH, ms);
     uv_mutex_unlock(&all->mutex);
 
+    nativane_catch_up(all->env);
     int32_t status = nva_app_step(one->handle, ms);
 
     uv_mutex_lock(&all->mutex);

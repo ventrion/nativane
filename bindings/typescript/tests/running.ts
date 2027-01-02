@@ -36,19 +36,23 @@ export async function perform(node: Node, action: string): Promise<void> {
   }
 }
 
-const begun = new Set<bigint>();
+const begun = new Map<bigint, Promise<void>>();
 
 /** `run`, for a test that calls `endAll` after it: one that fails leaves its window open. */
-export const begin = (id: string, build: (ui: Ui) => void): Promise<void> =>
-  run(id, (ui) => {
-    begun.add(ui.app_.handle);
+export function begin(id: string, build: (ui: Ui) => void): Promise<void> {
+  let app = 0n;
+  const ends = run(id, (ui) => {
+    app = ui.app_.handle;
     build(ui);
   });
+  begun.set(app, ends);
+  return ends;
+}
 
 /** Ends what is still open. */
 export async function endAll(): Promise<void> {
   // One that has ended refuses it.
-  const left = [...begun].filter((app) => native.appQuit(app) === 0);
+  const left = [...begun].filter(([app]) => native.appQuit(app) === 0);
   begun.clear();
-  if (left.length > 0) await after(20);
+  await Promise.allSettled(left.map(([, ends]) => ends));
 }

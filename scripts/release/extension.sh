@@ -5,15 +5,20 @@
 #   scripts/release/extension.sh build [directory]    into <target of Cargo>/packages/<name>
 #   scripts/release/extension.sh test [directory]     uses those and those of Nativane, and
 #                                                     nothing else of either but the programs
+#   scripts/release/extension.sh join <file>...       into .../packages/<name>/joined
 #
 # `build` makes the archive for C and C++ with a CMake package, which has the shared library
-# that Go links too, the wheel, the module of Go as a proxy of Go serves it, and the crate.
+# that Go links too, the wheel, the module of Go as a proxy of Go serves it, the crate, and the
+# package for npm with the library for this platform.
 # It publishes nothing. It needs what scripts/release/library.sh needs, and packs Nativane's
 # version of the checkout into what the packages want.
 #
-# `test` needs `scripts/release/library.sh build` of the same checkout, a display, and Go. It
-# builds in an empty directory the programs of the extension, `examples/*.{rs,cpp,py}` and
-# `go/examples/*`, starts each and operates it: with `examples/operate.sh`, a script of
+# On npm an extension is one package with the libraries of all platforms, which `join` makes of
+# those that `build` has made on each. It is run in the directory of the extension.
+#
+# `test` needs `scripts/release/library.sh build` of the same checkout, a display, Go and Node.
+# It builds in an empty directory the programs of the extension, `examples/*.{rs,cpp,py}`,
+# `go/examples/*` and `typescript/examples/*`, starts each and operates it: with `examples/operate.sh`, a script of
 # commands of `nativane`, and else by looking at it. The window is called `main`.
 #
 # NATIVANE_PACKAGES=quick is for the checks: a debug build without the controls, and no
@@ -23,13 +28,17 @@
 set -euo pipefail
 
 usage() {
-    echo "usage: scripts/release/extension.sh build|test [directory]" >&2
+    echo "usage: scripts/release/extension.sh build|test [directory] | join <file>..." >&2
     exit 2
 }
-[[ $# == 1 || $# == 2 ]] || usage
-[[ $1 == build || $1 == test ]] || usage
-action=$1
-directory=$(cd "${2:-.}" && pwd -P)
+action=${1:-}
+case $action-$# in
+    build-[12] | test-[12]) directory=$(cd "${2:-.}" && pwd -P) ;;
+    join-0 | join-1) usage ;;
+    join-*) directory=$(pwd -P) ;;
+    *) usage ;;
+esac
+shift
 
 # shellcheck source=scripts/release/common.sh
 source "$(dirname "${BASH_SOURCE[0]}")/common.sh"
@@ -47,7 +56,7 @@ eval "$described"
 here=linux
 [[ ! $is_macos ]] || here=macos
 [[ ! $is_windows ]] || here=windows
-if [[ " $platforms " != *" $here "* ]]; then
+if [[ $action != join && " $platforms " != *" $here "* ]]; then
     echo "$name has no packages for $here: its Cargo.toml names $platforms"
     exit 0
 fi
@@ -156,6 +165,19 @@ build_python() {
     )
 }
 
+build_npm() {
+    [[ $quick && -d $root/bindings/typescript/node_modules ]] || install_typescript
+    node "$root/scripts/release/npm.mts" pack-extension "$directory" "$work" "$packages"
+}
+
+join_packages() {
+    [[ $npm ]] || { echo "$name has no package for npm" >&2; exit 1; }
+    # One of ours has to be whole.
+    local systems=''
+    [[ $directory != "$root"/extensions/* ]] || systems=$platforms
+    node "$root/scripts/release/npm.mts" join "$packages/joined" "$systems" "$@"
+}
+
 build() {
     rm -rf "$packages" "$work"
     mkdir -p "$packages" "$work/lib"
@@ -167,6 +189,7 @@ build() {
     [[ ! $module ]] ||
         python "$root/scripts/release/extension.py" module "$directory/go" "$version" \
             "$packages/go-proxy"
+    [[ ! $npm ]] || build_npm
     echo "the packages of $name $version are in $packages:"
     (cd "$packages" && find . -type f -exec ls -l {} + | awk '{ print $5, $NF }')
 }
@@ -332,6 +355,21 @@ test_python() {
     done
 }
 
+test_typescript() {
+    local file files=("$packages"/*.tgz) project=$test_directory/typescript
+    install_typescript
+    node "$root/scripts/release/npm.mts" try-extension "$nativane_version" "$target/dist" \
+        "$directory" "${files[0]}" "$project"
+    (
+        unset NATIVANE_ADDON
+        cd "$project"
+        for file in "$directory"/typescript/examples/*.ts; do
+            file=${file##*/}
+            operate "typescript-${file%.ts}" node "$file"
+        done
+    )
+}
+
 test_packages() {
     local ours=nativane-$nativane_version-$platform place
     [[ -d $packages ]] || {
@@ -356,6 +394,7 @@ test_packages() {
         test_cpp "$place/$archive" "$place/$ours"
     [[ ! $module ]] || test_go "$place/$archive" "$place/$ours"
     [[ ! $python ]] || test_python
+    [[ ! $npm ]] || test_typescript
     cd "$root"
     rm -rf "$test_directory"
 }
@@ -363,4 +402,5 @@ test_packages() {
 case $action in
     build) build ;;
     test) test_packages ;;
+    join) join_packages "$@" ;;
 esac

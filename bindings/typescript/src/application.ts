@@ -17,7 +17,11 @@ import {
 } from "./errors.ts";
 import { Ui } from "./generated.ts";
 import { native } from "./native.ts";
-import type { Recomputation } from "./signal.ts";
+import type { Computation } from "./signal.ts";
+
+const LOST = "a function that was called with a package such as koffi has run a loop of the " +
+  "platform, as one that shows a modal dialog does. JavaScript cannot run within it, so " +
+  "handlers that were due have not run";
 
 // Of the C ABI.
 const ERROR_LIMIT = -13;
@@ -30,11 +34,13 @@ export class Application {
   /** How many functions are running that only compute, such as those given to `map`. */
   computing = 0;
   /** Those of them that compute a signal, the innermost last. */
-  readonly computations: Recomputation[] = [];
+  readonly computations: Computation[] = [];
   /** Whether the row of a List is being built, by a function that only builds. */
   isBuildingRow = false;
   /** What was wrong with a row of a List, until the library asks for it. */
   rowError: NativaneError | undefined;
+  /** What is done when it has ended. */
+  readonly atEnd = new Set<() => void>();
   /** Gives up the signals that the application has no handle of any more. */
   readonly signals: FinalizationRegistry<bigint>;
 
@@ -74,6 +80,7 @@ export class Application {
       handle,
       (status, isReturned) => this.#hear(status, isReturned),
       () => this.#isOver = true,
+      () => this.report(new NativaneError("run", LOST)),
     );
   }
 
@@ -119,6 +126,8 @@ export class Application {
   ended(): void {
     this.#isOver = true;
     this.#collected = undefined;
+    for (const task of this.atEnd) task();
+    this.atEnd.clear();
     for (const error of this.#held.splice(0)) show(error);
   }
 

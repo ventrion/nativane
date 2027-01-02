@@ -1,5 +1,5 @@
-// The crystal for C++, Go and Python. It is in a file for each platform: solid_gtk.c,
-// solid_win32.c and solid_appkit.m.
+// The crystal for C++, Go, Python and TypeScript. It is in a file for each platform:
+// solid_gtk.c, solid_win32.c and solid_appkit.m.
 #ifndef SOLID_H
 #define SOLID_H
 

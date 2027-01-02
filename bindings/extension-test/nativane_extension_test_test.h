@@ -35,6 +35,13 @@ NATIVANE_EXTENSION_TEST_API void nativane_extension_test_test_when_heard(double 
 NATIVANE_EXTENSION_TEST_API void nativane_extension_test_test_tell_tone(int32_t tone);
 /* The next `free` calls the function of the amount first, which the contract forbids. */
 NATIVANE_EXTENSION_TEST_API void nativane_extension_test_test_tell_on_free(void);
+/* The function for the amount that was given last is called with what it was given, also if its
+ * instance is freed, which the contract forbids. */
+NATIVANE_EXTENSION_TEST_API void nativane_extension_test_test_tell_late(double amount);
+/* The same on a thread of its own, which the contract forbids too, and which is not waited for:
+ * `told_elsewhere` says whether the function has returned there. */
+NATIVANE_EXTENSION_TEST_API void nativane_extension_test_test_tell_elsewhere(double amount);
+NATIVANE_EXTENSION_TEST_API int32_t nativane_extension_test_test_told_elsewhere(void);
 /* Whether the stand-in says that it has a widget, for a test that never shows it. */
 NATIVANE_EXTENSION_TEST_API void nativane_extension_test_test_show_something(int32_t is_there);
 /* The loop comes back to the library. */

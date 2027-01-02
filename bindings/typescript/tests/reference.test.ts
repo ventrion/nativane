@@ -579,10 +579,12 @@ function separator(ui: Ui): Separator {
   return line;
 }
 
-function nativeHost(ui: Ui): Child {
+function nativeHost(ui: Ui, widget?: bigint): Child {
   // snippet: NativeHost
-  // No function puts a widget of the platform into it yet: it keeps its place, and is empty.
   const video = ui.nativeHost().id("video").accessibleLabel("Video").width(320).height(180);
+  // `widget` is the address of a widget of the platform, see "Widgets of the platform".
+  // Without one the host keeps its place, and is empty.
+  if (widget !== undefined) video.content(widget);
   // end: NativeHost
   return video;
 }

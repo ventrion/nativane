@@ -1,10 +1,11 @@
 # The steps of docs/extensions.md that differ on Windows, as scripts/extension-setup.sh has
-# them for Linux: begins an extension next to a checkout, and has a program in C++, Python and
-# Go show its control. `cargo xtask gen` copies what is between the markers into the page.
+# them for Linux: begins an extension next to a checkout, and has a program in C++, Python,
+# Go and TypeScript show its control. `cargo xtask gen` copies what is between the markers into the page.
 #
 #   scripts/windows/extension-setup.ps1
 #
-# It needs the command, from `cargo build -p nativane-cli`, and Git for Windows.
+# It needs the command, from `cargo build -p nativane-cli`, and Git for Windows, whose Bash also
+# makes the addon for TypeScript.
 $ErrorActionPreference = "Stop"
 $PSNativeCommandUseErrorActionPreference = $true
 
@@ -24,6 +25,9 @@ Set-Location $gauge
 $env:GOCACHE = "$root\target\go-cache"
 $env:GOTOOLCHAIN = "local"
 $env:GOPROXY = "off"
+$env:npm_config_audit = "false"
+$env:npm_config_fund = "false"
+$env:npm_config_ignore_scripts = "true"
 
 # Not the bash of Windows itself, which is that of another system.
 & "$env:ProgramFiles\Git\bin\bash.exe" ../nativane/scripts/extension-new.sh acme-gauge Gauge github.com/acme/widgets/go
@@ -89,8 +93,21 @@ copy target\release\acme_gauge.dll lib
 $env:CGO_LDFLAGS = "`"-L$PWD\lib`""
 $env:PATH = "$PWD\lib;$env:PATH"
 # Run go -C go run ./examples/number
+
+# TypeScript: Git Bash makes the addon, and the package finds the library in `lib`.
+& "$env:ProgramFiles\Git\bin\bash.exe" ../nativane/scripts/typescript-addon.sh ../nativane/target/debug
+$env:NATIVANE_ADDON = "$PWD\..\nativane\target\debug\nativane.node"
+mkdir typescript\lib\win32-x64
+copy target\release\acme_gauge.dll typescript\lib\win32-x64
+cd typescript
+npm install --no-save ..\..\nativane\bindings\typescript
+cd ..
+# Run node typescript\examples\number.ts
 # end: windows
 
 Operate ".\build\Release\number.exe"
 Operate "python examples\number.py"
 Operate "go -C go run ./examples/number"
+# By its package, and not by the variable that Python needs.
+$env:ACME_GAUGE_LIBRARY = ""
+Operate "node typescript\examples\number.ts"
