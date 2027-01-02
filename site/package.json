@@ -8,7 +8,7 @@
   },
   "scripts": {
     "dev": "astro dev",
-    "build": "astro build && pagefind --site ../target/site --force-language en",
+    "build": "astro build && pagefind --site ../target/site --force-language en && node trim-search.mjs",
     "preview": "node checks/serve.ts"
   },
   "dependencies": {

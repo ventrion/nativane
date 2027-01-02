@@ -687,9 +687,17 @@ unsafe fn read<'a>(message: u32, wparam: WPARAM, lparam: LPARAM) -> Option<Messa
                 Message::Colors(context, HWND(lparam.0 as *mut _))
             }
             wm::WM_CTLCOLORLISTBOX => Message::ListColors(context),
-            wm::WM_NOTIFY if let Some(notice) = table::notice(lparam) => notice,
-            wm::WM_NOTIFY if let Some(tabs) = tabs::chosen_in(lparam) => Message::PageChosen(tabs),
-            wm::WM_NOTIFY if is_drawn_in_parts(lparam) => {
+            wm::WM_NOTIFY => {
+                // No `if let` guards: they need a Rust that is newer than the one promised.
+                if let Some(notice) = table::notice(lparam) {
+                    return Some(notice);
+                }
+                if let Some(tabs) = tabs::chosen_in(lparam) {
+                    return Some(Message::PageChosen(tabs));
+                }
+                if !is_drawn_in_parts(lparam) {
+                    return None;
+                }
                 let draw = (lparam.0 as *const NMCUSTOMDRAW).as_ref()?;
                 let state = CheckState::of(draw.uItemState);
                 let (control, context) = (draw.hdr.hwndFrom, draw.hdc);

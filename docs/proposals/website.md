@@ -35,7 +35,7 @@ What pages the site has, where each of them gets its content, which check fails 
 | `/docs/how/decisions/`, `/docs/how/decisions/<number>/` (31 now) | Why it is like this | `docs/adr/*.md` | a number that is missing or there twice |
 | `/docs/measurements/` | Start, memory and size on each system, with the machine and the method | the files of the measuring program (below) | a program or a system without a number and without a reason |
 | `/docs/state/` | What works, what is not there, what was not tried, what comes next | `docs/state.md` (below) | a part of the four |
-| `/docs/licences/` | Our licence, those of the fonts and of the crates in the programs that run in the pages | `LICENSE`, the font files, `cargo metadata` | a font without its licence |
+| `/docs/licences/` | Our licence, those of the fonts and of the crates in the programs that run in the pages | `LICENSE`, the font files, `cargo metadata` | a font without its licence; `/licences.txt` without the standard library of Rust |
 | `/404.html` | A search field and the list of the kinds | the spec | |
 
 Beside the pages: `/skill.zip`, `/llms.txt`, which leads agents to the skill as plain text, `/capabilities.json`, which says the same as data, `sitemap.xml`, `favicon.svg` and a picture for links for each kind of page.
