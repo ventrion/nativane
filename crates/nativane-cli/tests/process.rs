@@ -243,9 +243,13 @@ fn resize_prints_the_window_at_its_new_size() {
     assert!(narrower.ends_with("0,0 500x400\n"), "{narrower}");
     let lower = line(&["resize", "main", "x300"]);
     assert!(lower.ends_with("0,0 500x300\n"), "{lower}");
-    // Never smaller than its content needs, and the line says what it got.
-    let least = line(&["resize", "main", "1x1"]);
-    assert!(!least.ends_with("0,0 1x1\n"), "{least}");
+    // Never smaller than its content needs: the line says what it got, and that it is
+    // not what was asked for.
+    let least = place.run(&["resize", "main", "1x1"]);
+    assert_eq!(code(&least), 0, "{}", err(&least));
+    assert!(!out(&least).ends_with("0,0 1x1\n"), "{}", out(&least));
+    let note = "not the one asked for";
+    assert!(err(&least).contains(note), "{}", err(&least));
     let json = parsed(&place.run(&["resize", "main", "600x400", "--json"]));
     assert_eq!(json["node"]["frame"], json!([0, 0, 600, 400]));
 

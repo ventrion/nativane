@@ -90,7 +90,7 @@ A host that is out of view is scrolled to first, as for other actions.
 The backend has a new capability, `host_input`, which `tree` shows. Without it the answer is `unsupported`, with what to do instead:
 
 - **Browser:** "a page cannot make the input of a user. Use the mouse of what drives the page: this place is at 108,28 in the page, in Playwright `page.mouse.click(108, 28)`."
-- **Wayland without a pointer or keyboard,** as in a compositor without a seat, which the probe met: "the compositor has no pointer. Start the program under X11, such as with `xvfb-run` and `GDK_BACKEND=x11`."
+- **Wayland without a pointer or keyboard,** as in a compositor without a seat, which the probe met: "the compositor has no pointer now. On a desktop, connecting a pointer or any input of a virtual one is enough. Under a compositor that never has one, start the program under X11, such as with `xvfb-run` and `GDK_BACKEND=x11`."
 - **Hover on macOS,** if the trial fails: the same way, for `hover` alone.
 
 Never does an action fall back to calling handlers. That is the self-test that passed in the program that crashed.

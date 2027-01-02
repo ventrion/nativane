@@ -525,6 +525,23 @@ fn a_size_that_is_no_number_of_pixels_changes_nothing() {
     }
 }
 
+#[test]
+fn a_size_that_the_window_has_not_got_is_told() {
+    let ui = controls();
+    let size = |resize: &str| {
+        let done = act(&ui, "main", &format!(r#"resize="{resize}""#)).unwrap();
+        done.size_instead
+    };
+    assert_eq!(size("600x400"), None);
+    // What is not asked for is not judged.
+    assert_eq!(size("500x"), None);
+    ui.tamper.keeps_its_size.set(true);
+    assert_eq!(size("900x500").as_deref(), Some("500x400"));
+    assert_eq!(size("x300").as_deref(), Some("500x400"));
+    // A platform rounds to whole pixels.
+    assert_eq!(size("500.4x400"), None);
+}
+
 /// The window of [`controls`] with a Dialog "rename" over it.
 fn with_dialog(ui: &Ui) -> nativane_core::NodeId {
     let window = ui.app.roots()[0];

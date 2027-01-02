@@ -377,7 +377,7 @@ gtk_tests() {
     local shard words filter skipped=() pids=() failed=() passed=()
     rm -rf "$dir"
     mkdir -p "$dir"
-    cargo test --locked -p nativane-gtk --features host-input --lib --test ends --test color_scheme || return
+    cargo test --locked -p nativane-gtk --features host-input --lib --test ends --test color_scheme --test reader || return
     # A window that never closes ends here, long before the part's limit.
     for shard in "${!gtk_shards[@]}"; do
         read -ra words <<< "${gtk_shards[shard]}"

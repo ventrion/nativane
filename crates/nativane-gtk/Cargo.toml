@@ -21,6 +21,11 @@ harness = false
 name = "color_scheme"
 harness = false
 
+# A program of its own, which reads another as a screen reader does.
+[[test]]
+name = "reader"
+harness = false
+
 [lints]
 workspace = true
 

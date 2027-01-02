@@ -822,6 +822,11 @@ pub struct ActionResult {
     /// the new one later or not at all. Left out otherwise.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub value_unchanged: Option<String>,
+    /// For `resize`, if the Window or Dialog has not got the size asked for: the one that
+    /// it has, as `640x420`. The platform decides, such as by what the content needs, or
+    /// as GNOME does after the user has dragged the border. Left out otherwise.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub size_instead: Option<String>,
 }
 
 /// The result of `screenshot`.
