@@ -1508,7 +1508,7 @@ As the API is the same in every language, a name in a description is refused if 
 
 ### The browser view
 
-`nativane-browser` in `extensions/browser` is experimental: its functions may change. It shows a page of the web, or HTML of the application, with WebKitGTK on GTK4 and WKWebView on macOS, and not yet on Windows or in a browser. What it does, what a page may not do and where the two platforms differ is in [its README](../extensions/browser/README.md). The rule that matters: a page is shown only once its address is known and the application was told of it.
+`nativane-browser` in `extensions/browser` is experimental: its functions may change. It shows a page of the web, or HTML of the application, with WebKitGTK on GTK4 and WKWebView on macOS, and not yet on Windows or in a browser. What it does, what a page may not do and where the two platforms differ is in [its README](../extensions/browser/README.md). The rule that matters: a page is shown only once its address is known and the application was told of it. Until then nobody sees it and it gets no input. A page can put that off by keeping the application busy, but not for as long as it likes: a clock in the loop of the application takes it away 30 seconds after the first answer of its server, with an `on_error`, and on macOS WebKit ends one before that of which 50,000 messages wait. So what a test may ask of a page that floods is that it is told or taken away, not which of the two.
 
 ### What a third party does
 
