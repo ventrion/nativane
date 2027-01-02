@@ -282,6 +282,76 @@ fn tab_goes_into_the_tree_and_out_again_in_both_directions() {
     });
 }
 
+/// A control in the tree loses the focus to nobody.
+#[test]
+fn tab_goes_on_in_the_tree_and_out_of_it_from_where_the_focus_was() {
+    gtk_test(|| {
+        let (window, place) = around();
+        let before = gtk4::Entry::new();
+        let after = gtk4::Entry::new();
+        place.append(&before);
+        // As deep as in a program.
+        let inner = gtk4::Box::new(gtk4::Orientation::Vertical, 0);
+        let beside = gtk4::Entry::new();
+        inner.append(&beside);
+        let page = page(|widget| inner.append(widget));
+        place.append(&inner);
+        place.append(&after);
+        let first = page.input();
+        let second = page.input();
+        window.present();
+        page.wait_shown(second);
+        let user = User::at(&window);
+        let lose = |node| {
+            page.app.focus(node).unwrap();
+            wait_until("the focus", || page.has_focus(node));
+            page.app.set(node, PropertyId::Enabled, false).unwrap();
+            wait_until("nobody to have it", || {
+                gtk4::prelude::GtkWindowExt::focus(&window).is_none()
+            });
+        };
+        let enable = |node| page.app.set(node, PropertyId::Enabled, true).unwrap();
+        lose(first);
+        user.press(TAB);
+        wait_until("the second in the tree", || page.has_focus(second));
+        enable(first);
+        lose(second);
+        user.shift_press(TAB);
+        wait_until("the first in the tree", || page.has_focus(first));
+        enable(second);
+        lose(second);
+        user.press(TAB);
+        wait_until("the one after the tree", || is_in(&window, &after));
+        enable(second);
+        lose(first);
+        user.shift_press(TAB);
+        wait_until("the one before the tree", || is_in(&window, &beside));
+        // What GTK knows of the way is as it was.
+        user.shift_press(TAB);
+        wait_until("the first of all", || is_in(&window, &before));
+        user.press(TAB);
+        wait_until("the one before the tree", || is_in(&window, &beside));
+        enable(first);
+        // Around, where nothing comes after the tree.
+        after.set_sensitive(false);
+        lose(second);
+        user.press(TAB);
+        wait_until("the first of all", || is_in(&window, &before));
+        after.set_sensitive(true);
+        enable(second);
+        // A control of the program that had the focus since ends it. Then GTK decides.
+        lose(first);
+        after.grab_focus();
+        after.set_sensitive(false);
+        wait_until("nobody to have it", || {
+            gtk4::prelude::GtkWindowExt::focus(&window).is_none()
+        });
+        user.press(TAB);
+        wait_until("the first of all", || is_in(&window, &before));
+        window.destroy();
+    });
+}
+
 #[test]
 fn enter_stays_in_the_tree_and_escape_leaves_it() {
     gtk_test(|| {

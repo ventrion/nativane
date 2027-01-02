@@ -7,6 +7,7 @@ use std::rc::{Rc, Weak};
 use std::sync::Arc;
 
 use crate::application::{Application, Inner, Moment};
+use crate::focus::TabOrder;
 use crate::turn::Work;
 use crate::{
     Answer, EventKind, EventSignature, MenuRole, NodeId, RootSizes, Shortcut, Size, TurnError,
@@ -380,6 +381,45 @@ impl InputSink {
     pub fn initial_focus(&self, first: NodeId) -> NodeId {
         self.application()
             .map_or(first, |app| app.inner.tree.borrow().initial_focus(first))
+    }
+
+    /// Where Tab goes in a root in which nothing has the focus, as the control that had it
+    /// was disabled, hidden or taken away: on from the place where it was, by the order of
+    /// the tree as it is now. `None` if there is no such place, and Tab begins anew.
+    ///
+    /// A backend that reports what has the focus with
+    /// [`Backend::focused`](crate::Backend::focused) asks this when the user presses Tab
+    /// and nothing in the root has the focus, and gives it to the first of these nodes
+    /// that takes it, in a NativeHost to the first thing in it, or the last with Shift. It
+    /// may be called during a call to the backend.
+    pub fn tab_order(&self, root: NodeId) -> Option<TabOrder> {
+        self.application().and_then(|app| app.tab_order(root))
+    }
+
+    /// The same from a node, whatever has the focus: for a platform that has no Tab of its
+    /// own. From a root it is the whole tree.
+    pub fn tab_order_from(&self, node: NodeId) -> TabOrder {
+        self.application()
+            .map_or_else(TabOrder::default, |app| app.tab_order_from(node))
+    }
+
+    /// The control of a node has lost the focus without a batch, and nothing got it, as
+    /// when the application takes the widget out of a NativeHost. What a batch does to the
+    /// focus, the core sees by itself.
+    pub fn focus_lost(&self, node: NodeId) {
+        if let Some(app) = self.application() {
+            app.note_lost_focus(node);
+        }
+    }
+
+    /// Something has got the focus in the window that a root is in, so the place of
+    /// [`tab_order`](Self::tab_order) counts no more. The core asks itself before each
+    /// batch. Needed only for a root with other controls around it, those of the
+    /// application that it is embedded in, which may lose the focus without the core.
+    pub fn focus_gained(&self, root: NodeId) {
+        if let Some(app) = self.application() {
+            app.forget_place(root);
+        }
     }
 
     /// Whether this is the sink of an application. So a function that is given

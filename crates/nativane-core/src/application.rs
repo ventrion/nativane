@@ -1,13 +1,14 @@
 //! The application's handle to the core.
 
 use std::cell::{Cell, RefCell};
-use std::collections::VecDeque;
+use std::collections::{HashMap, VecDeque};
 use std::ops::ControlFlow;
 use std::rc::Rc;
 use std::sync::Arc;
 
 use crate::clipboard::Clipboard;
 use crate::event::Handler;
+use crate::focus::TabPlace;
 use crate::layout::LayoutState;
 use crate::post::{Callback, Shared};
 use crate::signals::Graph;
@@ -66,6 +67,8 @@ pub(crate) struct Inner {
     in_backend: Cell<Option<Caller>>,
     /// The node that gets the keyboard focus at the end of the turn.
     pub focus: Cell<Option<NodeId>>,
+    /// Where the focus was in the roots in which it is nowhere since.
+    pub places: RefCell<HashMap<NodeId, TabPlace>>,
     /// The nodes that are scrolled into view after that, in the order of the calls.
     pub scroll: RefCell<Vec<NodeId>>,
     /// The records that Tables are scrolled to before that, by their keys.
@@ -139,6 +142,7 @@ impl Application {
             recomputing: Cell::new(0),
             in_backend: Cell::new(None),
             focus: Cell::new(None),
+            places: RefCell::default(),
             scroll: RefCell::default(),
             scroll_rows: RefCell::default(),
             clipboard: Clipboard::default(),

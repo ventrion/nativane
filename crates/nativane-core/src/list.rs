@@ -174,6 +174,13 @@ impl ListState {
         end.saturating_sub(view.len())..end
     }
 
+    /// The nodes of the rows that are not in view.
+    pub fn nodes_out_of_view(&self) -> impl Iterator<Item = NodeId> {
+        let view = self.view.is_some().then(|| self.view());
+        let is_out = move |row: &&Row| view.as_ref().is_some_and(|v| !v.contains(&row.place));
+        self.rows.iter().filter(is_out).filter_map(|row| row.node)
+    }
+
     /// The rows in view and `margin` times as many around them.
     fn around(&self, margin: impl Fn(usize) -> usize) -> Range<usize> {
         if self.view.is_none() {
@@ -690,7 +697,7 @@ impl Application {
     }
 
     /// Destroys the rows that are too far from the view, but neither the one that has the
-    /// focus nor those that something in this turn is still about.
+    /// focus, or had it last, nor those that something in this turn is still about.
     fn leave_rows(&self, list: NodeId) {
         let far = self.with_list(list, |state| {
             let kept = state.around(|margin| KEPT * margin);
@@ -713,7 +720,9 @@ impl Application {
             }
             let is_waiting = waiting.contains(&record);
             has_waiting |= is_waiting;
-            !is_waiting && !self.has_focus(list, record, node)
+            !is_waiting
+                && !self.has_focus(list, record, node)
+                && !node.is_some_and(|node| self.has_tab_place(node))
         });
         if has_waiting {
             // Nothing else may look after them once that is done.

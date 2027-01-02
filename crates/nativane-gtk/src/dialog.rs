@@ -579,6 +579,9 @@ impl Shared {
         {
             return glib::Propagation::Stop;
         }
+        if self.tab_pressed(root, window, key, modifiers) {
+            return glib::Propagation::Stop;
+        }
         if self.comes_before_text(window, key)
             && self.shortcut_pressed(root, window, event, Some(WidgetKind::TextArea))
         {

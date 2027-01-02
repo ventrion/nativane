@@ -110,6 +110,7 @@ mod dialog;
 mod drawing;
 mod embedded;
 mod files;
+mod focus;
 mod host;
 #[cfg(feature = "host-input")]
 mod host_input;

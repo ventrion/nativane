@@ -1261,7 +1261,7 @@ impl Node {
         self.is_mark(property) && !is_set
     }
 
-    fn is_off(&self, property: PropertyId) -> bool {
+    pub(crate) fn is_off(&self, property: PropertyId) -> bool {
         self.properties
             .iter()
             .any(|(stored, value)| *stored == property && *value == Value::Bool(false))
