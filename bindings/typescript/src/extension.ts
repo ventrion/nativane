@@ -344,18 +344,39 @@ export interface Foreign<T> {
   readonly zero: T;
 }
 
+/**
+ * So many digits of a positive number, rounded as C does it, and the power of ten of the first.
+ * JavaScript rounds what is halfway between two up, and C to the even one.
+ */
+function rounded(value: number, precision: number): [digits: string, power: number] {
+  const split = (text: string): [string, number] => {
+    const [mantissa, power] = text.split("e") as [string, string];
+    return [mantissa.replace(".", ""), Number(power)];
+  };
+  // With so many more digits than a number has apart from its neighbours, it is exact enough to
+  // tell what is halfway.
+  const [exact, power] = split(value.toExponential(100));
+  const isHalfway = /^50*$/.test(exact.slice(precision));
+  if (isHalfway && Number(exact[precision - 1]) % 2 === 0) return [exact.slice(0, precision), power];
+  return split(value.toExponential(precision - 1));
+}
+
 /** A number as C and most languages write it: `%.15g`, and more digits if it needs them. */
 function digits(value: number): string {
   if (Number.isNaN(value)) return "nan";
-  if (!Number.isFinite(value)) return value > 0 ? "inf" : "-inf";
-  if (value === 0) return Object.is(value, -0) ? "-0" : "0";
+  if (value < 0 || Object.is(value, -0)) return `-${digits(-value)}`;
+  if (value === Infinity) return "inf";
+  if (value === 0) return "0";
   const written = (precision: number): string => {
-    const [mantissa, exponent] = value.toExponential(precision - 1).split("e") as [string, string];
-    const power = Number(exponent);
-    const trimmed = (text: string) => text.includes(".") ? text.replace(/\.?0+$/, "") : text;
-    if (power >= -4 && power < precision) return trimmed(value.toFixed(precision - 1 - power));
-    const sign = power < 0 ? "-" : "+";
-    return `${trimmed(mantissa)}e${sign}${String(Math.abs(power)).padStart(2, "0")}`;
+    const [all, power] = rounded(value, precision);
+    const point = (whole: string, fraction: string) =>
+      `${whole}.${fraction}`.replace(/\.?0*$/, "");
+    if (power >= precision || power < -4) {
+      const exponent = String(Math.abs(power)).padStart(2, "0");
+      return `${point(all.slice(0, 1), all.slice(1))}e${power < 0 ? "-" : "+"}${exponent}`;
+    }
+    if (power < 0) return point("0", "0".repeat(-power - 1) + all);
+    return point(all.slice(0, power + 1), all.slice(power + 1));
   };
   for (const precision of [15, 16]) {
     const text = written(precision);

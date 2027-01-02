@@ -1226,6 +1226,34 @@ describe("a value of an enum", () => {
   });
 });
 
+describe("a number", () => {
+  // `%.15g` of C, or with 16 or 17 digits if fewer do not give it back.
+  test("is for an agent what C writes", () => {
+    const written: [number, string][] = [
+      [0, "0"],
+      [-0, "-0"],
+      [3, "3"],
+      [-2.5, "-2.5"],
+      [0.1, "0.1"],
+      [0.1 + 0.2, "0.30000000000000004"],
+      [1e-7, "1e-07"],
+      [0.0001, "0.0001"],
+      [123456789012345, "123456789012345"],
+      [1e15, "1e+15"],
+      [1e100, "1e+100"],
+      [5e-324, "4.94065645841247e-324"],
+      // Halfway between two of 16 digits C takes the even one.
+      [908408491457564.25, "908408491457564.2"],
+      [908408491457564.75, "908408491457564.8"],
+      [-908408491457564.25, "-908408491457564.2"],
+      [Infinity, "inf"],
+      [-Infinity, "-inf"],
+      [NaN, "nan"],
+    ];
+    for (const [value, text] of written) assert.equal(numberType.text(value), text);
+  });
+});
+
 describe("the ffi of a package", () => {
   test("takes texts and addresses, and its callbacks can be released", () => {
     const loaded = ffi.open(process.env["NATIVANE_EXTENSION_TEST_LIBRARY"]!);
