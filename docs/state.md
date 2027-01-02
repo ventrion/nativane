@@ -44,7 +44,15 @@ Known from a trial with the screen reader NVDA 2026.3 on Windows Server 2025 ([h
 - NVDA does not say the place of an option or a tab.
 - NVDA says nothing when a status or the error at a field changes: there is no way yet to announce it.
 
-A session of Plasma, X11 desktops, braille and screen readers other than Orca 48 on GNOME and NVDA on Windows have not been tried, and of input methods only those of Windows for Chinese and Korean and those of macOS for Chinese, Japanese and Korean.
+Known from a trial of IBus and Fcitx 5 with Pinyin, Anthy and Hangul, with GTK4 on X11 and on GNOME 48 and KWin 6.3 with Wayland ([how](../scripts/desktops/README.md)). A GTK4 program without Nativane does the same in each of these:
+
+- With Wayland, another text that the application or an agent writes into a field does not end what is composed there: the next commit puts it into the new text.
+- With IBus on X11 at a scale of 2, the window with the candidates stands twice as far from the corner of the screen as the caret.
+- With IBus and Hangul on GNOME, a syllable that is composed when the application moves the focus goes into the control that gets the focus.
+- With IBus and Anthy on GNOME, Ctrl+K while composing types a `k`.
+- A Hangul engine commits on Enter and Escape and passes the key on: Enter submits, and Escape closes a Dialog.
+
+A session of Plasma, X11 desktops with a window manager, braille, screen readers other than Orca 48 on GNOME and NVDA on Windows, and typing with an input method into an embedded page have not been tried. Of the input methods of Windows only those for Chinese and Korean have been.
 
 ## Next
 
