@@ -523,7 +523,7 @@ pub(crate) fn create(
             .set_heading_level(handle, heading_level(look.style));
     }
     if !name(look).is_empty() || !look.description.is_empty() {
-        common.names.set(handle, name(look), &look.description);
+        common.names.set_new(handle, name(look), &look.description);
     }
     Ok(handle)
 }

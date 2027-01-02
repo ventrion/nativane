@@ -42,7 +42,7 @@ Known from that trial, with GTK4:
 Known from a trial with the screen reader NVDA 2026.3 on Windows Server 2025 ([how](../scripts/windows/nvda/README.md)):
 
 - NVDA does not say the place of an option or a tab.
-- NVDA says nothing when a status or the error at a field changes: there is no way yet to announce it.
+- NVDA says nothing when a status changes: there is no way yet to announce it. It says the error at the field in which one types as it changes, which is the `accessible_description` of the field.
 
 A session of Plasma, X11 desktops, braille and screen readers other than Orca 48 on GNOME and NVDA on Windows have not been tried, and of input methods only those of Windows for Chinese and Korean and those of macOS for Chinese, Japanese and Korean.
 
