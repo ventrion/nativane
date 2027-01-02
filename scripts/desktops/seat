@@ -1,0 +1,12 @@
+#!/usr/bin/env python3
+"""Sends one line to seat.py and prints what it answers."""
+import socket
+import sys
+
+with socket.socket(socket.AF_UNIX) as connection:
+    connection.connect("/tmp/seat.sock")
+    connection.sendall((" ".join(sys.argv[1:]) + "\n").encode())
+    connection.shutdown(socket.SHUT_WR)
+    answer = connection.makefile().read()
+print(answer, end="")
+sys.exit(1 if answer.startswith("error") else 0)
