@@ -354,6 +354,8 @@ C# needs a class around the functions in C: the file [Stars.cs](https://github.c
 
 What the mouse can do, the keys must do too. Here a click on a star chooses it. The arrows go one up or down, Home and End go to the ends, and a digit chooses directly.
 
+A control that is dragged has GTK4 follow it with `GtkGestureDrag`: its signal `drag-begin` gives the place of the press, and `drag-update` and `drag-end` give how far the pointer is from there, not where it is.
+
 - A click also takes the focus.
 - Tab must stop at the control. Each platform has a word for that, such as `focusable`.
 - Give back every key that you have no use for. Otherwise Tab, the shortcuts and Enter do not work while the control has the focus.
@@ -475,6 +477,8 @@ static BOOL take_input(HWND window, struct own *own, UINT message, WPARAM wparam
 A screen reader sees no stars. Tell it four things: what the control is (a slider), what it is called ("Rating"), its value, and that it is disabled. A slider can also be set from there, so the control takes a value from the screen reader as it takes one from the keys.
 
 On Windows the trackbar says its value in per cent: three stars are 60 %. On the other platforms the control gives a text, such as "3 of 5".
+
+With GTK4 the class of the widget also has to implement `GtkAccessibleRange`, as the one of section 3 does. Without that interface a screen reader gets no value, and nothing says so.
 
 Name the control and not the host. The focus is in the control, and its name is what is read out. Give the host no `accessible_label`: a screen reader would then meet the name twice.
 
