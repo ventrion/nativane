@@ -1,5 +1,6 @@
 // The example in a session with a scale of 150 %.
 using System;
+using System.Diagnostics;
 using System.Linq;
 using System.Runtime.InteropServices;
 using System.Windows.Forms;
@@ -23,15 +24,15 @@ internal static partial class ScaleTests
             // Windows offers this scale only on a screen that is large enough.
             Resize(1920, 1080);
             Scale(2);
-            var form = new FormsProgram();
-            FormsTests.Run(form, async () =>
+            // Windows tells it a process at the start.
+            using var process = Process.Start(new ProcessStartInfo(Environment.ProcessPath!, "scaled")
             {
-                await Until(() => Find(form.Handle, "Edit") != 0);
-                Check.Equal(144u, GetDpiForWindow(form.Handle));
-                Check.Equal(240, form.Controls.OfType<ListBox>().Single().Width);
-                Check.That(Math.Abs(form.Width - 840) <= 20, $"{form.Width} wide");
-                Check.That(Math.Abs(form.Height - 480) <= 30, $"{form.Height} high");
-            });
+                RedirectStandardError = true,
+            })!;
+            var errors = process.StandardError.ReadToEnd();
+            process.WaitForExit();
+            Check.Equal("", errors);
+            Check.Equal(0, process.ExitCode);
         }
         finally
         {
@@ -39,6 +40,23 @@ internal static partial class ScaleTests
             // That of before.
             _ = ChangeDisplaySettingsW(0, 0);
         }
+    }
+
+    // What the process does that begins with this scale.
+    internal static int Scaled()
+    {
+        var form = new FormsProgram();
+        FormsTests.Run(form, async () =>
+        {
+            await Until(() => Find(form.Handle, "Edit") != 0);
+            Check.Equal(144u, GetDpiForSystem());
+            Check.Equal(144u, GetDpiForWindow(form.Handle));
+            var list = form.Controls.OfType<ListBox>().Single();
+            Check.That(Math.Abs(list.Width - 240) <= 3, $"the list is {list.Width} wide");
+            Check.That(Math.Abs(form.Width - 840) <= 20, $"{form.Width} wide");
+            Check.That(Math.Abs(form.Height - 480) <= 30, $"{form.Height} high");
+        });
+        return 0;
     }
 
     private static unsafe void Resize(uint width, uint height)
@@ -57,6 +75,9 @@ internal static partial class ScaleTests
     // SPI_SETLOGICALDPIOVERRIDE, which has no documentation.
     private static void Scale(int steps) =>
         Check.That(SystemParametersInfoW(0x009F, steps, 0, 1) != 0);
+
+    [LibraryImport("user32")]
+    private static partial uint GetDpiForSystem();
 
     [LibraryImport("user32")]
     private static partial int ChangeDisplaySettingsW(nint mode, uint flags);

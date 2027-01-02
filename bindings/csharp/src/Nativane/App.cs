@@ -49,7 +49,8 @@ public sealed unsafe class App(string id)
     /// <remarks>
     /// An exception of <paramref name="build"/> comes out as it is, unless there were wrong
     /// calls as well. Each call runs a new application. In a handler, or in another function
-    /// that an application runs, it is an error.
+    /// that an application runs, it is an error. In one that the loop calls otherwise, it runs within
+    /// the application around, except on macOS: there that one ends with the next event after it.
     /// <para>A handler may be <c>async</c>. What follows an <c>await</c> runs on the thread of the
     /// application, unless <c>ConfigureAwait(false)</c> says otherwise. So <c>Wait()</c> and
     /// <c>Result</c> of such a task wait for ever in a handler: use <c>await</c>. If the

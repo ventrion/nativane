@@ -17,6 +17,6 @@ internal static class Program
         Application.SetHighDpiMode(HighDpiMode.SystemAware);
 #endif
         Application.EnableVisualStyles();
-        return Runner.Run(words);
+        return words is ["scaled"] ? ScaleTests.Scaled() : Runner.Run(words);
     }
 }
