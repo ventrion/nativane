@@ -754,6 +754,11 @@ macos_go() {
     step go-binding-race scripts/binding-tests.sh go appkit race
     step go-binding-headless scripts/binding-tests.sh go headless
 }
+# The browser view, with pages of its own server, and its programs in the other languages.
+macos_browser() {
+    step browser-test "${browser_test[@]}"
+    step browser-programs scripts/binding-tests.sh browser appkit
+}
 macos_typescript() {
     # On the Mac of somebody nothing is installed for it, and nothing fetched.
     if [[ -z ${CI:-} ]]; then
@@ -840,10 +845,7 @@ steps_macos() {
         cargo test --locked --no-fail-fast -p nativane-conformance --test bindings
     step appkit-binding-test timeout --kill-after=10 300 \
         cargo test --locked --no-fail-fast -p nativane --features inspect
-    # The browser view, with pages of its own server.
     $lint browser-clippy "${browser_clippy[@]}"
-    step browser-test "${browser_test[@]}"
-    step browser-programs scripts/binding-tests.sh browser appkit
     # What an application without a screen gets from the handles of the backend.
     step appkit-headless-test timeout --kill-after=10 300 \
         cargo test --locked --no-fail-fast -p nativane --features "headless inspect" \
@@ -863,13 +865,17 @@ steps_macos() {
     step binding-test cargo test --locked --no-fail-fast "${binding[@]}"
     step conformance cargo test --locked --no-fail-fast "${conformance_headless[@]}"
     step ffi-test cargo test --locked --no-fail-fast "${ffi[@]}"
+    # Here, as what runs beside it would wait for this build within its time limits.
+    step browser-build cargo test --locked -p nativane-browser --no-run
 
     # What these share is built by now, and they lock what they build themselves.
     local lane lanes=() groups
-    groups=(macos_c macos_cpp macos_python macos_go macos_typescript)
+    groups=(macos_c macos_cpp macos_python macos_go macos_typescript macos_browser)
     # On few processors, such as the three of GitHub's Macs, all of them would only slow
     # each other down until they reach their time limits.
-    (($(nproc) > 6)) || groups=("macos_c macos_python" "macos_cpp macos_go macos_typescript")
+    # Both take about as long. The browser view waits for most of its time.
+    (($(nproc) > 6)) ||
+        groups=("macos_c macos_python macos_browser" "macos_cpp macos_go macos_typescript")
     for lane in "${groups[@]}"; do
         # shellcheck disable=SC2086 # Each word is a function.
         run_lanes $lane &
