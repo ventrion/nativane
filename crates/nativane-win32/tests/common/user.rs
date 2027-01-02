@@ -48,7 +48,7 @@ fn inject(inputs: &[INPUT]) {
 
 /// Waits, on any thread, until this is so. No messages are answered.
 #[track_caller]
-fn wait_until(what: &str, mut is_so: impl FnMut() -> bool) {
+pub fn wait_until(what: &str, mut is_so: impl FnMut() -> bool) {
     let since = Instant::now();
     while !is_so() {
         assert!(since.elapsed() < PATIENCE, "never: {what}, {}", desktop());
@@ -319,6 +319,20 @@ pub fn turn_wheel_over(control: HWND) {
     send_until("the wheel arrives", send, has_arrived);
 }
 
+/// Presses the left button of the mouse at a place of the screen, on a window of the test, and
+/// returns when that is in the queue of this thread.
+#[track_caller]
+pub fn press_at(place: POINT) {
+    let send = |is_again| {
+        point_at("where the button goes down", place, is_ours);
+        if is_again {
+            inject(&[mouse(MOUSEEVENTF_LEFTUP, 0)]);
+        }
+        inject(&[mouse(MOUSEEVENTF_LEFTDOWN, 0)]);
+    };
+    send_until("the press arrives", send, is_a_button_waiting);
+}
+
 /// Presses the mouse at the first of these places of the screen, moves it through
 /// the others and lets go. `wait` is called at each place, with its number, and
 /// runs the loop until what is there has happened: the loop must run while the
@@ -327,15 +341,7 @@ pub fn turn_wheel_over(control: HWND) {
 pub fn drag(ui: &Ui, places: &[(i32, i32)], mut wait: impl FnMut(usize)) {
     for (index, &(x, y)) in places.iter().enumerate() {
         if index == 0 {
-            let place = POINT { x, y };
-            let send = |is_again| {
-                point_at("where the drag begins", place, is_ours);
-                if is_again {
-                    inject(&[mouse(MOUSEEVENTF_LEFTUP, 0)]);
-                }
-                inject(&[mouse(MOUSEEVENTF_LEFTDOWN, 0)]);
-            };
-            send_until("the press arrives", send, is_a_button_waiting);
+            press_at(POINT { x, y });
         } else {
             move_pointer(x, y);
         }

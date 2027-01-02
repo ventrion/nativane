@@ -506,6 +506,45 @@ fn a_window_of_another_thread_gets_nothing() {
     }
 }
 
+/// The same in the middle of a text: the character that Windows makes of a key comes after the
+/// handler of that, and has Shift.
+#[test]
+fn a_handler_that_joins_two_threads_leaves_the_keys_of_both_alone() {
+    let form = Form::new();
+    form.input(&press(1.0, 1.0)).unwrap();
+    form.logger.take();
+    let before = keyboard();
+    let foreign = Foreign::new(&form.ui, || foreign_field(0, wm::WS_POPUP));
+    // SAFETY: takes a handle.
+    let other = unsafe { wm::GetWindowThreadProcessId(foreign.window, None) };
+    let join = move |is_joined: bool| {
+        // SAFETY: takes numbers.
+        let is_done = unsafe { AttachThreadInput(thread(), other, is_joined) };
+        assert!(is_done.as_bool());
+    };
+    form.logger.act(move |_, message, key, _| {
+        if message == wm::WM_KEYDOWN && key.0 == usize::from(b'A') {
+            join(true);
+        }
+        None
+    });
+    let why = form.refusal(&text("Ab"));
+    let after = keyboard();
+    join(false);
+    let log = form.logger.take();
+    println!("{why} {log:?}");
+    assert!(why.contains("AttachThreadInput"), "{why}");
+    assert!(
+        log.iter().any(|line| line.starts_with("char 41 ")),
+        "{log:?}"
+    );
+    let with_shift = |line: &&String| line.starts_with("char") && line.contains("Shift");
+    assert_eq!(log.iter().find(with_shift), None, "{log:?}");
+    assert!(!form.logger.has("char 62"));
+    assert_eq!(after, before);
+    assert_eq!(foreign.end(&form.ui), "");
+}
+
 /// The dialogs for files run on a thread of their own, and disable only the window that they
 /// are over. The person may be typing a name there.
 #[test]
@@ -1243,10 +1282,10 @@ fn a_scroll_bar_and_a_slider_are_dragged() {
 }
 
 /// The objects of COM may be called on any thread.
-type Heard = Arc<Mutex<Vec<String>>>;
+pub type Heard = Arc<Mutex<Vec<String>>>;
 
 #[implement(IDropSource)]
-struct Source(Heard);
+pub struct Source(pub Heard);
 
 impl IDropSource_Impl for Source_Impl {
     fn QueryContinueDrag(&self, is_escape: BOOL, keys: MODIFIERKEYS_FLAGS) -> HRESULT {

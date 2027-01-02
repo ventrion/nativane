@@ -21,6 +21,8 @@ mod host_changes;
 mod host_input;
 #[cfg(feature = "host-input")]
 mod host_loops;
+#[cfg(feature = "host-input")]
+mod host_person;
 mod image;
 mod input;
 mod layout;
