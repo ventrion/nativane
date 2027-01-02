@@ -727,9 +727,12 @@ async fn give_pointer(target: &Target, request: &InputRequest) -> Result<(), Act
                     None => NSEventType::MouseMoved,
                 };
                 if held.is_none() {
-                    target.check_place(to)?;
-                    if steps.len() == 1 {
-                        check_hover(target, to)?;
+                    let found = target.check_place(to)?;
+                    // Before the widget hears that the pointer comes.
+                    match steps.get(index + 1) {
+                        None => check_hover(target, to)?,
+                        Some(InputStep::Down(_)) => target.check_press(&found, is_drag)?,
+                        Some(_) => {}
                     }
                     cross(target, Some(to), request).await?;
                 }

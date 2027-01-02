@@ -1782,9 +1782,14 @@ fn nothing_moves_the_window() {
     let all = [click(20.0, 30.0), drag(&[(20.0, 30.0), (90.0, 30.0)])];
     native.setMovableByWindowBackground(true);
     view.ivars().moves_window.set(true);
+    // It would hear of the pointer before the press.
+    view.track(NSTrackingAreaOptions::empty());
     for input in &all {
         let why = refusal(&ui, host, input);
-        assert!(why.contains("mouseDownCanMoveWindow"), "{why}");
+        assert!(
+            why.starts_with("here a press would move the window"),
+            "{why}"
+        );
     }
     assert_eq!(view.take(), [""; 0]);
     native.setMovableByWindowBackground(false);
@@ -1804,7 +1809,8 @@ fn nothing_moves_the_window() {
         let why = refusal(&ui, host, input);
         assert!(why.contains("performWindowDragWithEvent"), "{why}");
         assert!(why.starts_with("after 1 of ") || kind == "clicks", "{why}");
-        let seen = view.take();
+        let mut seen = view.take();
+        seen.retain(|line| !line.starts_with("exited"));
         assert_eq!(seen.len(), 2, "{seen:?}");
     }
     assert_eq!(native.frame(), before);
