@@ -47,4 +47,5 @@ new App("dev.nativane.GuideCheck").Run(ui =>
 });
 
 static double Number(string text) =>
-    double.TryParse(text, CultureInfo.InvariantCulture, out var number) ? number : 0;
+    double.TryParse(text, NumberStyles.Float, CultureInfo.InvariantCulture, out var number)
+        ? number : 0;

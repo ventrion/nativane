@@ -27,7 +27,8 @@ void Build(Ui ui)
     // end: state
 
     // snippet: start
-    var job = new CancellationTokenSource();
+    // Stops the work that was started last.
+    CancellationTokenSource? job = null;
     var start = ui.Button().Id("start").Text("Send parcels").Primary(true)
         .Enabled(isRunning.Map(running => !running)).OnClick(Send);
 
@@ -36,12 +37,13 @@ void Build(Ui ui)
         sent.Value = 0;
         status.Value = "Sending";
         isRunning.Value = true;
-        job = CancellationTokenSource.CreateLinkedTokenSource(closed.Token);
+        using var stop = CancellationTokenSource.CreateLinkedTokenSource(closed.Token);
+        job = stop;
         // Made here, it calls the function on the thread of the application.
         var progress = new Progress<int>(parcel => sent.Value = parcel);
         // The thread reads no state, so it gets what is in this one.
-        var (loses, stop) = (isBroken.Value, job.Token);
-        work = Task.Run(() => SendParcels(loses, progress, stop));
+        var losesAddress = isBroken.Value;
+        work = Task.Run(() => SendParcels(losesAddress, progress, stop.Token));
         try
         {
             await work;
@@ -62,7 +64,7 @@ void Build(Ui ui)
     // snippet: cancel
     // Only asks: `Send` goes on when the work has stopped.
     var cancel = ui.Button().Id("cancel").Text("Cancel").Enabled(isRunning)
-        .OnClick(() => job.Cancel());
+        .OnClick(() => job?.Cancel());
     // end: cancel
 
     // snippet: window

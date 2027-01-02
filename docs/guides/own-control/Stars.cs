@@ -3,6 +3,11 @@
 // On Linux:
 //
 //     cc -shared -fPIC -O2 stars_gtk.c -o libstars.so $(pkg-config --cflags --libs gtk4) -lm
+//
+// On Windows, from a command prompt for developers, and on macOS:
+//
+//     cl /LD /O2 stars_win32.c /link /EXPORT:stars_new /EXPORT:stars_show
+//     clang -dynamiclib -fobjc-arc -O2 stars_appkit.m -o libstars.dylib -framework AppKit
 using System;
 using System.Runtime.InteropServices;
 using Nativane;

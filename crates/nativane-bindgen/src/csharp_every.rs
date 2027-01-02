@@ -54,7 +54,7 @@ fn made(node: &SampleNode) -> String {
         let part = made(part).replace('\n', "\n    ");
         calls.push(format!("Child(\n    {part})"));
     }
-    let keys = list(&RECORD_KEYS.map(String::from));
+    let keys = crate::samples::list(&RECORD_KEYS.map(String::from), string);
     let records = format!("ui.Records([{keys}], key => key)");
     if let Some(columns) = node.columns_of_records() {
         let texts = vec!["key"; columns].join(", ");
@@ -92,7 +92,7 @@ fn literal(value: &Sample) -> String {
         // A whole number as such, as an application would write it.
         Sample::Number(value) | Sample::Uniform(value) => value.to_string(),
         Sample::Text(value) => string(value),
-        Sample::Texts(texts) => list(texts),
+        Sample::Texts(texts) => crate::samples::list(texts, string),
         Sample::Bytes(bytes) => format!("new byte[] {{ {} }}", join(bytes)),
         Sample::Referred => REFERRED.into(),
         Sample::Auto => "Length.Auto".into(),
@@ -104,11 +104,6 @@ fn literal(value: &Sample) -> String {
 /// A text as a literal: what is not ASCII as it is, since the source is UTF-8.
 fn string(text: &str) -> String {
     format!("\"{}\"", text.replace('\\', "\\\\").replace('"', "\\\""))
-}
-
-fn list(texts: &[String]) -> String {
-    let texts: Vec<_> = texts.iter().map(|text| string(text)).collect();
-    texts.join(", ")
 }
 
 fn join<T: ToString>(values: &[T]) -> String {
