@@ -225,11 +225,14 @@ unsafe extern "system" fn taken(code: i32, wparam: WPARAM, lparam: LPARAM) -> LR
     let is_removed = wparam.0 & wm::PM_REMOVE.0 as usize != 0;
     if code == wm::HC_ACTION as i32 && is_removed {
         // SAFETY: the message is there until this returns, and nobody else uses it.
-        if let Some(message) = unsafe { (lparam.0 as *mut wm::MSG).as_mut() }
-            && crate::event_loop::is_taken(&Taken(*message))
-        {
-            message.message = wm::WM_NULL;
-            (message.wParam, message.lParam) = (WPARAM(0), LPARAM(0));
+        if let Some(message) = unsafe { (lparam.0 as *mut wm::MSG).as_mut() } {
+            let mut ours = Taken(*message);
+            if crate::event_loop::is_taken(&mut ours) {
+                message.message = wm::WM_NULL;
+                (message.wParam, message.lParam) = (WPARAM(0), LPARAM(0));
+            } else {
+                *message = ours.0;
+            }
         }
     }
     // SAFETY: with what this function was called with.
@@ -271,6 +274,15 @@ impl Taken {
             wParam: WPARAM(VK_TAB.0.into()),
             ..self.0
         }))
+    }
+
+    /// The same message for another control. `IsDialogMessage` goes on from the one that the
+    /// key is for, whatever has the focus.
+    pub fn as_if_for(&self, control: HWND) -> Taken {
+        Taken(wm::MSG {
+            hwnd: control,
+            ..self.0
+        })
     }
 
     /// Whether this is a key that the dialogs of Windows have a use for, apart from Tab and

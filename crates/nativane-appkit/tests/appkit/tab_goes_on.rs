@@ -122,34 +122,45 @@ fn tab_goes_on_from_where_the_focus_was() {
     assert_eq!(seen, wanted);
 }
 
-/// Gives a node the focus and takes it away with `lose`, and looks where Shift and Tab go
-/// from there, and where Tab does.
-#[track_caller]
-fn expect(
-    (ui, window): (&Ui, NodeId),
-    lost: NodeId,
-    lose: impl Fn(bool),
-    back: NodeId,
-    forward: NodeId,
-) {
-    for (is_back, target) in [(true, back), (false, forward)] {
-        handled(ui.app.focus(lost));
-        ui.settle();
-        assert!(ui.is_focused(lost));
-        lose(true);
-        ui.settle();
-        assert!(!ui.is_focused(lost));
-        tab(ui, window, is_back);
-        assert!(ui.is_focused(target), "back: {is_back}");
-        lose(false);
-        ui.settle();
-    }
+/// Where Tab goes from each of some nodes that loses the focus.
+struct Ways<'a> {
+    ui: &'a Ui,
+    window: NodeId,
+    nodes: &'a [(&'static str, NodeId)],
+    /// From which, and where Shift and Tab go from there, and where Tab does.
+    seen: Vec<[&'static str; 3]>,
 }
 
-#[track_caller]
-fn disabled(of: (&Ui, NodeId), lost: NodeId, back: NodeId, forward: NodeId) {
-    let lose = |is_lost: bool| of.0.set(lost, PropertyId::Enabled, !is_lost);
-    expect(of, lost, lose, back, forward);
+impl Ways<'_> {
+    /// Gives a node the focus and takes it away with `lose`.
+    fn lose(&mut self, lost: NodeId, lose: impl Fn(bool)) {
+        let ui = self.ui;
+        let name = |is_it: &dyn Fn(NodeId) -> bool| {
+            let mut nodes = self.nodes.iter();
+            let found = nodes.find(|(_, node)| is_it(*node));
+            found.map_or("nobody", |(name, _)| name)
+        };
+        let landed = [true, false].map(|is_back| {
+            handled(ui.app.focus(lost));
+            ui.settle();
+            assert!(ui.is_focused(lost));
+            lose(true);
+            ui.settle();
+            assert_eq!(name(&|node| ui.is_focused(node)), "nobody");
+            tab(ui, self.window, is_back);
+            let landed = name(&|node| ui.is_focused(node));
+            lose(false);
+            ui.settle();
+            landed
+        });
+        let lost = name(&|node| node == lost);
+        self.seen.push([lost, landed[0], landed[1]]);
+    }
+
+    fn disable(&mut self, lost: NodeId) {
+        let ui = self.ui;
+        self.lose(lost, |is_lost| ui.set(lost, PropertyId::Enabled, !is_lost));
+    }
 }
 
 /// Text fields, at which Tab stops with every setting, and between them what it goes into.
@@ -175,26 +186,54 @@ fn every_kind_of_neighbour_is_entered_at_the_right_end() {
     let (around, fields) = two_fields();
     nativane_appkit::attach(&ui.app, host, &around).unwrap();
     ui.settle();
-    let of = (&ui, window);
 
-    disabled(of, one, last, host);
+    let nodes = [
+        ("one", one),
+        ("host", host),
+        ("two", two),
+        ("view", view),
+        ("four", four),
+        ("five", five),
+        ("tabs", tabs),
+        ("field on the page", on_page),
+        ("button", button),
+        ("last", last),
+    ];
+    let mut ways = Ways {
+        ui: &ui,
+        window,
+        nodes: &nodes,
+        seen: Vec::new(),
+    };
+    ways.disable(one);
     assert!(fields[0].currentEditor().is_some());
-    disabled(of, two, host, four);
+    ways.disable(two);
     // The view in the host loses it, as the application takes it out.
-    let take_out = |is_lost: bool| match is_lost {
+    ways.lose(host, |is_lost| match is_lost {
         true => drop(nativane_appkit::detach(&ui.app, host).unwrap()),
         false => nativane_appkit::attach(&ui.app, host, &around).unwrap(),
-    };
-    expect(of, host, take_out, one, two);
-    disabled(of, four, two, five);
-    // Not into the page that is not shown.
-    let to_button = if has_navigation { button } else { last };
-    let to_tabs = if has_navigation { tabs } else { five };
-    disabled(of, on_page, to_tabs, to_button);
-    disabled(of, button, on_page, last);
-    // Around at the ends.
-    let to_button = if has_navigation { button } else { on_page };
-    disabled(of, last, to_button, one);
+    });
+    for lost in [four, on_page, button, last] {
+        ways.disable(lost);
+    }
+    // Tab passes over these without the setting.
+    let with_setting = |node, or| if has_navigation { node } else { or };
+    let wanted = [
+        ["one", "last", "host"],
+        ["two", "host", "four"],
+        ["host", "one", "two"],
+        ["four", "two", "five"],
+        // Not into the page that is not shown.
+        [
+            "field on the page",
+            with_setting("tabs", "five"),
+            with_setting("button", "last"),
+        ],
+        ["button", "field on the page", "last"],
+        // Around at the ends.
+        ["last", with_setting("button", "field on the page"), "one"],
+    ];
+    assert_eq!(ways.seen, wanted);
 }
 
 fn in_a_list_it_goes_on_in_the_rows_in_view() {
@@ -215,9 +254,23 @@ fn in_a_list_it_goes_on_in_the_rows_in_view() {
         if has_navigation { row.check } else { row.other }
     };
     let first = records.row(0);
-    disabled((&ui, window), first.check, list, first.other);
-    let back = if has_navigation { first.check } else { list };
-    disabled((&ui, window), first.other, back, first_in(1));
+    let nodes = [
+        ("list", list),
+        ("check", first.check),
+        ("field", first.other),
+        ("next row", first_in(1)),
+    ];
+    let mut ways = Ways {
+        ui: &ui,
+        window,
+        nodes: &nodes,
+        seen: Vec::new(),
+    };
+    ways.disable(first.check);
+    ways.disable(first.other);
+    let back = if has_navigation { "check" } else { "list" };
+    let wanted = [["check", "list", "field"], ["field", back, "next row"]];
+    assert_eq!(ways.seen, wanted);
     // The row stays, far above what is in view.
     for is_back in [true, false] {
         let lost = records.row(0).other;

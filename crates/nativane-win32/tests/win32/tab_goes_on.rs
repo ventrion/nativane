@@ -2,8 +2,9 @@
 //! place where it was, and the focus is nowhere until then.
 
 use nativane_core::{Action, Align, NodeId, PropertyId, Value, WidgetKind};
-use nativane_win32::windows::Win32::UI::Input::KeyboardAndMouse::{GetKeyState, VK_SHIFT, VK_TAB};
+use nativane_win32::windows::Win32::UI::Input::KeyboardAndMouse::{VK_SHIFT, VK_TAB};
 
+use crate::around::focus;
 use crate::common::list::scene;
 use crate::common::scrolling::px;
 use crate::native_host::two_fields;
@@ -66,21 +67,19 @@ impl Scene {
         focused.map_or("nobody", |(name, _)| name)
     }
 
-    /// Presses Tab, or Shift and Tab, and says who has the focus then.
+    /// Presses Tab, or Shift and Tab, while nobody has the focus, and says who has the focus then.
     fn tab(&self, is_back: bool) -> &'static str {
-        tab(&self.ui, is_back);
+        tab(&self.ui, self.window, is_back);
         self.focused()
     }
 }
 
-/// Presses Tab, or Shift and Tab, until a window has got it.
-fn tab(ui: &Ui, is_back: bool) {
-    // SAFETY: takes a number. The lowest bit changes with each press that this thread has
-    // taken out of its queue, and the highest says that the key is down.
-    let state = || unsafe { GetKeyState(VK_TAB.0.into()) };
-    let before = state() & 1;
+/// Presses Tab, or Shift and Tab, while nothing has the focus, until something has it.
+#[track_caller]
+fn tab(ui: &Ui, window: NodeId, is_back: bool) {
+    assert_eq!(focus(), ui.handle(window), "the window has the keys");
     press(if is_back { &[VK_SHIFT] } else { &[] }, VK_TAB);
-    ui.wait_for("the key", || state() == before ^ 1);
+    ui.wait_for("the focus somewhere", || focus() != ui.handle(window));
     ui.settle();
 }
 
@@ -121,28 +120,44 @@ fn tab_goes_on_from_where_the_focus_was() {
     assert_eq!(seen, wanted);
 }
 
-/// Gives a node the focus and takes it away with `lose`, and looks where Shift and Tab go
-/// from there, and where Tab does.
-#[track_caller]
-fn expect(ui: &Ui, lost: NodeId, lose: impl Fn(bool), back: NodeId, forward: NodeId) {
-    for (is_back, target) in [(true, back), (false, forward)] {
-        handled(ui.app.focus(lost));
-        ui.settle();
-        assert!(ui.is_focused(lost));
-        lose(true);
-        ui.settle();
-        assert!(!ui.is_focused(lost));
-        tab(ui, is_back);
-        assert!(ui.is_focused(target), "back: {is_back}");
-        lose(false);
-        ui.settle();
-    }
+/// Where Tab goes from each of some nodes that loses the focus.
+struct Ways<'a> {
+    ui: &'a Ui,
+    window: NodeId,
+    nodes: &'a [(&'static str, NodeId)],
+    /// From which, and where Shift and Tab go from there, and where Tab does.
+    seen: Vec<[&'static str; 3]>,
 }
 
-#[track_caller]
-fn disabled(ui: &Ui, lost: NodeId, back: NodeId, forward: NodeId) {
-    let lose = |is_lost: bool| ui.set(lost, PropertyId::Enabled, !is_lost);
-    expect(ui, lost, lose, back, forward);
+impl Ways<'_> {
+    /// Gives a node the focus and takes it away with `lose`.
+    fn lose(&mut self, lost: NodeId, lose: impl Fn(bool)) {
+        let ui = self.ui;
+        let name = |is_it: &dyn Fn(NodeId) -> bool| {
+            let mut nodes = self.nodes.iter();
+            let found = nodes.find(|(_, node)| is_it(*node));
+            found.map_or("nobody", |(name, _)| name)
+        };
+        let landed = [true, false].map(|is_back| {
+            handled(ui.app.focus(lost));
+            ui.settle();
+            assert!(ui.is_focused(lost));
+            lose(true);
+            ui.settle();
+            tab(ui, self.window, is_back);
+            let landed = name(&|node| ui.is_focused(node));
+            lose(false);
+            ui.settle();
+            landed
+        });
+        let lost = name(&|node| node == lost);
+        self.seen.push([lost, landed[0], landed[1]]);
+    }
+
+    fn disable(&mut self, lost: NodeId) {
+        let ui = self.ui;
+        self.lose(lost, |is_lost| ui.set(lost, PropertyId::Enabled, !is_lost));
+    }
 }
 
 #[test]
@@ -190,25 +205,56 @@ fn every_kind_of_neighbour_is_entered_at_the_right_end() {
     ui.settle();
     bring_to_front(&ui, window);
 
-    disabled(&ui, one, read, radios);
-    disabled(&ui, two, radios, host);
-    disabled(&ui, three, host, four);
-    disabled(&ui, radios, one, two);
+    let nodes = [
+        ("read", read),
+        ("one", one),
+        ("radios", radios),
+        ("two", two),
+        ("host", host),
+        ("three", three),
+        ("view", view),
+        ("four", four),
+        ("five", five),
+        ("tabs", tabs),
+        ("field on the page", fields[0]),
+        ("table", table),
+        ("last", last),
+    ];
+    let mut ways = Ways {
+        ui: &ui,
+        window,
+        nodes: &nodes,
+        seen: Vec::new(),
+    };
+    for lost in [one, two, three, radios] {
+        ways.disable(lost);
+    }
     // The window in the host loses it, as the application takes it out.
-    let take_out = |is_lost: bool| match is_lost {
+    ways.lose(host, |is_lost| match is_lost {
         true => drop(nativane_win32::detach(&ui.app, host).unwrap()),
         false => nativane_win32::attach(&ui.app, host, around).unwrap(),
-    };
-    expect(&ui, host, take_out, two, three);
-    // Not the view around it, as something else in it takes the focus.
-    disabled(&ui, four, three, five);
+    });
+    ways.disable(four);
     handled(ui.app.destroy(five));
-    disabled(&ui, four, view, tabs);
-    // Not into the page that is not shown.
-    disabled(&ui, fields[0], tabs, table);
-    disabled(&ui, table, fields[0], last);
-    // Around at the ends.
-    disabled(&ui, last, table, read);
+    for lost in [four, fields[0], table, last] {
+        ways.disable(lost);
+    }
+    let wanted = [
+        ["one", "read", "radios"],
+        ["two", "radios", "host"],
+        ["three", "host", "four"],
+        ["radios", "one", "two"],
+        ["host", "two", "three"],
+        // Not the view around it, as something else in it takes the focus.
+        ["four", "three", "five"],
+        ["four", "view", "tabs"],
+        // Not into the page that is not shown.
+        ["field on the page", "tabs", "table"],
+        ["table", "field on the page", "last"],
+        // Around at the ends.
+        ["last", "table", "read"],
+    ];
+    assert_eq!(ways.seen, wanted);
 }
 
 #[test]
@@ -222,8 +268,22 @@ fn in_a_list_it_goes_on_in_the_rows_in_view() {
         ui.settle();
     };
     let first = scene.row(0);
-    disabled(&ui, first.check, scene.list, first.other);
-    disabled(&ui, first.other, first.check, scene.row(1).check);
+    let nodes = [
+        ("list", scene.list),
+        ("check", first.check),
+        ("button", first.other),
+        ("next row", scene.row(1).check),
+    ];
+    let mut ways = Ways {
+        ui: &ui,
+        window: scene.window,
+        nodes: &nodes,
+        seen: Vec::new(),
+    };
+    ways.disable(first.check);
+    ways.disable(first.other);
+    let wanted = [["check", "list", "button"], ["button", "check", "next row"]];
+    assert_eq!(ways.seen, wanted);
     // The row stays, far above what is in view.
     for is_back in [true, false] {
         let lost = scene.row(0).other;
@@ -233,7 +293,7 @@ fn in_a_list_it_goes_on_in_the_rows_in_view() {
         ui.settle();
         scroll_to(500);
         let row = ui.app.list_rows(scene.list).unwrap().1.start;
-        tab(&ui, is_back);
+        tab(&ui, scene.window, is_back);
         let target = if is_back {
             scene.list
         } else {
@@ -247,7 +307,7 @@ fn in_a_list_it_goes_on_in_the_rows_in_view() {
     ui.settle();
     handled(ui.app.destroy(scene.list));
     ui.settle();
-    tab(&ui, true);
+    tab(&ui, scene.window, true);
     assert!(ui.is_focused(scene.before));
 }
 
@@ -275,7 +335,7 @@ fn a_dialog_gives_the_place_back() {
     ui.settle();
     ui.set(inner[1], PropertyId::Visible, false);
     ui.settle();
-    tab(ui, false);
+    tab(ui, dialog, false);
     assert!(ui.is_focused(inner[2]));
     handled(ui.app.destroy(dialog));
     ui.settle();

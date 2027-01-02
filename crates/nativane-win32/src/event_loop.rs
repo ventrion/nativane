@@ -23,6 +23,7 @@ use nativane_core::{Application, TurnError};
 use windows::Win32::Foundation::HWND;
 
 use crate::backend::{Shared, all_backends};
+use crate::focus::TabWay;
 use crate::{clicks, sys};
 
 /// Wakes the loop for a turn.
@@ -279,9 +280,9 @@ fn is_key_handled(message: &sys::Taken, backends: &[std::rc::Rc<Shared>]) -> boo
 }
 
 /// What any loop of the thread has taken out of the queue, before it gets it. Returns whether
-/// that was all. Most programs have a loop of their own, which knows nothing of the keys of an
+/// that was all. Else the program goes on with what is in `message` then. Most programs have a loop of their own, which knows nothing of the keys of an
 /// embedded Window, nor of those of the Dialogs over it.
-pub(crate) fn is_taken(message: &sys::Taken) -> bool {
+pub(crate) fn is_taken(message: &mut sys::Taken) -> bool {
     let Some(target) = message.input_target() else {
         return false;
     };
@@ -345,9 +346,12 @@ impl Shared {
     /// The same in an embedded Window. What the tree has no use for, such as Escape and the
     /// shortcuts of the program, goes on to that. So does Tab, for which the program asks
     /// `IsDialogMessage`, as for its own controls.
-    fn is_key_taken_in_shell(&self, message: &sys::Taken, target: HWND, content: HWND) -> bool {
+    fn is_key_taken_in_shell(&self, message: &mut sys::Taken, target: HWND, content: HWND) -> bool {
         if let Some(tab) = message.unused_tab() {
-            // This program does not. The focus goes around in the tree then.
+            // This program does not. The focus goes around in the tree then. If nothing has
+            // it, the key may be for the control that it was to go on from.
+            let is_lost = sys::focus() == content;
+            let target = if is_lost { content } else { target };
             return tab.is_tab_for_dialog(target) && self.move_with_tab(&tab, target, content);
         }
         if self.is_key_of_window(message, target, content) {
@@ -355,8 +359,18 @@ impl Shared {
         }
         if message.is_tab() {
             self.choose_tab_stops();
-            let is_taken = target == content && self.tab_from_place(message, content, false)
-                || self.tab_in_list(message, target, sys::top(target), false);
+            let way = self.way_from_place(message, content);
+            let is_taken = match way {
+                Some(TabWay::To(stop)) => {
+                    sys::tab_to(content, stop);
+                    true
+                }
+                Some(TabWay::OnFrom(end)) => {
+                    *message = message.as_if_for(end);
+                    false
+                }
+                None => self.tab_in_list(message, target, sys::top(target), false),
+            };
             sys::post(self.hub, TABBED);
             return is_taken;
         }
@@ -374,9 +388,16 @@ impl Shared {
 
     fn move_with_tab(&self, message: &sys::Taken, target: HWND, window: HWND) -> bool {
         self.choose_tab_stops();
-        let is_handled = target == window && self.tab_from_place(message, window, true)
-            || self.tab_in_list(message, target, window, true)
-            || message.is_for_dialog(window);
+        let is_handled = match self.way_from_place(message, window) {
+            Some(TabWay::To(stop)) => {
+                sys::tab_to(window, stop);
+                true
+            }
+            Some(TabWay::OnFrom(end)) => message.as_if_for(end).is_for_dialog(window),
+            None => {
+                self.tab_in_list(message, target, window, true) || message.is_for_dialog(window)
+            }
+        };
         self.forget_list_stops();
         is_handled
     }

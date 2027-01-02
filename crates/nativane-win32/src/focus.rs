@@ -9,6 +9,16 @@ use windows::Win32::Foundation::HWND;
 use crate::backend::Shared;
 use crate::sys;
 
+/// Where Tab goes from a place where the focus was.
+pub(crate) enum TabWay {
+    /// To this control.
+    To(HWND),
+    /// Nothing comes in the tree any more, so Windows is to do what it does from this
+    /// control, the last one in that direction: it goes around, or on in the window around
+    /// an embedded one.
+    OnFrom(HWND),
+}
+
 impl Shared {
     /// The node whose control has the focus in a root, or gets it back with the keyboard,
     /// also behind a Dialog.
@@ -17,36 +27,26 @@ impl Shared {
         (node != root && Self::top(&self.nodes.borrow(), node) == Some(root)).then_some(node)
     }
 
-    /// Does what Tab does while the window of a root, or what an embedded Window has for its
-    /// content, has the focus itself. Returns whether that was all. At the end of the tree
-    /// it goes around if `window` has all that takes the focus. Else what Windows does from
-    /// the content is right: it goes on in the window around.
-    pub fn tab_from_place(&self, message: &sys::Taken, window: HWND, has_all: bool) -> bool {
+    /// Where Tab goes while the window of a root, or what an embedded Window has for its
+    /// content, has the focus itself. `None` if nothing in it has lost the focus. After
+    /// [`choose_tab_stops`](Self::choose_tab_stops).
+    pub fn way_from_place(&self, message: &sys::Taken, window: HWND) -> Option<TabWay> {
         if sys::focus() != window || !message.is_tab_for_dialog(window) {
-            return false;
+            return None;
         }
         let root = self
             .windows()
             .into_iter()
             .find(|(_, handle)| *handle == window);
-        let Some(order) = root.and_then(|(root, _)| self.sink.tab_order(root)) else {
-            return false;
-        };
+        let order = root.and_then(|(root, _)| self.sink.tab_order(root))?;
         let is_back = sys::is_shift_held();
-        let mut nodes = order.onward(is_back);
-        if has_all {
-            nodes.extend(order.around(is_back));
-        }
-        let mut stops = nodes.into_iter();
-        let stop = stops.find_map(|node| self.stop_of(node, is_back));
-        if let Some(stop) = stop {
-            sys::tab_to(window, stop);
-        }
-        stop.is_some()
+        let mut nodes = order.onward(is_back).into_iter();
+        let stop = nodes.find_map(|node| self.stop_of(node, is_back));
+        let end = || sys::tab_stop_in(window, !is_back).map(TabWay::OnFrom);
+        stop.map(TabWay::To).or_else(end)
     }
 
     /// Where Tab stops at a node that the user can reach, or Shift and Tab with `is_back`.
-    /// After [`choose_tab_stops`](Self::choose_tab_stops).
     fn stop_of(&self, node: NodeId, is_back: bool) -> Option<HWND> {
         let (kind, control, has_page) = {
             let nodes = self.nodes.borrow();

@@ -285,9 +285,13 @@ fn tab_goes_on_from_where_the_focus_was_in_the_page() {
             continue;
         }
         wait_for("the focus behind the page", || focus() == around.button);
+        press(&[VK_SHIFT], VK_TAB);
+        page.wait_focus(first);
         enable(second);
         lose(first);
         press(&[VK_SHIFT], VK_TAB);
         wait_for("the focus before the page", || focus() == around.edit);
+        press(&[], VK_TAB);
+        page.wait_focus(second);
     }
 }

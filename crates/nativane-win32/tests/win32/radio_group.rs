@@ -368,9 +368,10 @@ fn the_focus_stays_in_the_group_with_other_options_and_leaves_an_empty_one() {
     // SAFETY: takes no argument.
     assert_eq!(unsafe { GetFocus() }, scene.ui.handle(scene.window));
     scene.tab();
-    scene.leaves(scene.before);
-    scene.tab();
     scene.leaves(scene.after);
+    // Past the group.
+    scene.shift_tab();
+    scene.leaves(scene.before);
     assert_eq!(scene.ui.take_events(), []);
     let refused = scene.ui.app.perform(scene.group, &Action::Focus);
     assert!(
@@ -478,9 +479,9 @@ fn a_disabled_or_hidden_group_gives_up_the_focus() {
         assert_eq!(scene.focused(), None);
         // A key still arrives in the window.
         scene.tab();
-        scene.leaves(scene.before);
-        scene.tab();
         scene.leaves(scene.after);
+        scene.shift_tab();
+        scene.leaves(scene.before);
         if property == PropertyId::Enabled {
             for button in buttons(&scene.ui, scene.group) {
                 // SAFETY: takes a handle.
