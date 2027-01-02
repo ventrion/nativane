@@ -927,6 +927,23 @@ rating  Label  "2 stars"  148,3 51x18
 
 The picture that an agent takes shows the stars, as they are at that moment, also in the middle of an animation. It does not show what another part of the system draws into the window, such as a video or a page of the web on some platforms.
 
+## 10. Try it as the user does
+
+`click` and `set-value` ask the program, as above. They say nothing about the control. To try that, an agent gives it the pointer and the keys: `press`, `drag`, `hover`, `wheel`, `key` and `type`. Here it presses the fifth star, goes one back with the keyboard, and takes a picture to look at. A place is the name of a part, or `x,y` from the top left corner of the host.
+
+```text
+$ nativane screenshot stars --output before.png
+$ nativane press stars 5
+stars  Rating  value="5"  0,0 136x24  focused
+$ nativane key stars Left
+stars  Rating  value="4"  0,0 136x24  focused
+$ nativane node rating
+rating  Label  "4 stars"  148,3 51x18
+$ nativane screenshot stars --output after.png
+```
+
+`press` also gives the stars the focus, which `key` needs. If the handler of the mouse or the keys is wrong, these commands show it, and `click` does not. In a browser they are refused: use `page.mouse` and `page.keyboard` of what drives the page, such as Playwright.
+
 ## The whole program
 
 This is the interface.
@@ -1020,7 +1037,7 @@ func build(ui nativane.UI) error {
 - **What `follow` runs** may come at any time until the node is destroyed, also while the host is hidden. So the function must not need the control to be seen.
 - **Errors in C.** No exception of C++ or C#, panic of Go or error of TypeScript may leave a function that C has called.
 - **Windows and Python:** `ctypes` keeps no function that you give to Windows. Keep it yourself, or the program crashes later.
-- **Tests.** Let the test press the keys and click, and compare the picture of the control before and after. `nativane screenshot stars` takes one.
+- **Tests.** Let the test press the keys and click, and compare the picture of the control before and after. The commands for that are under [Try it as the user does](#10-try-it-as-the-user-does).
 
 ## The rest of each file
 

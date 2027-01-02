@@ -396,6 +396,77 @@ fn the_pointer_of_the_person_stays_and_a_held_button_refuses_everything() {
     });
 }
 
+type Does = Box<dyn FnOnce()>;
+/// What happens as the widget of a [`Form`] hears something next, once.
+type Once = Rc<RefCell<Option<Does>>>;
+
+/// Between the movement to a place and the press there, the real pointer leaves the window or
+/// goes to another widget. GTK gives a press to what it has seen under the pointer last, and
+/// to nobody if that has left.
+#[test]
+fn a_press_arrives_whatever_the_real_pointer_does_before_it() {
+    gtk_test(|| {
+        let form = form();
+        let user = Rc::new(form.user());
+        let window = form.ui.gtk_window(form.window);
+        let after = form.ui.widget::<gtk4::Widget>(form.after);
+        let moved = Once::default();
+        let motion = gtk4::EventControllerMotion::new();
+        let now = Rc::clone(&moved);
+        motion.connect_motion(move |_, _, _| now.take().into_iter().for_each(|does| does()));
+        form.area.add_controller(motion);
+
+        let away = {
+            let (user, window, area) = (Rc::clone(&user), window.clone(), form.area.clone());
+            move || user.point_at(&window, &area, (900.0, 700.0))
+        };
+        let elsewhere = {
+            let (user, window) = (Rc::clone(&user), window.clone());
+            move || user.point(&window, &after)
+        };
+        let all: [(&str, Does); 2] = [("away", Box::new(away)), ("elsewhere", Box::new(elsewhere))];
+        form.input(&press(3.0, 4.0)).unwrap();
+        for (what, does) in all {
+            user.point_at(&window, &form.area, (5.0, 50.0));
+            user.pointer();
+            form.ui.settle();
+            form.take_log();
+            // The press waits for a while after the movement, as it would be the second one of
+            // a double click.
+            moved.replace(Some(does));
+            let result = form.input(&press(30.0, 12.0));
+            assert!(moved.take().is_none(), "{what}");
+            let mut log = form.take_log();
+            log.retain(|line| line.starts_with("press") || line.starts_with("release"));
+            let click = ["press 1 1 30,12 0x0", "release 1 1 30,12 0x100"];
+            let expected = (Ok(()), click.map(String::from).into());
+            assert_eq!((result, log), expected, "{what}");
+        }
+        form.ui.settle();
+        assert_eq!(form.ui.take_events(), []);
+    });
+}
+
+/// GDK makes one movement of two that follow each other.
+#[test]
+fn a_movement_arrives_while_the_real_pointer_moves() {
+    gtk_test(|| {
+        let form = form();
+        let user = form.user();
+        let window = form.ui.gtk_window(form.window);
+        for place in [5.0, 9.0] {
+            user.point_at(&window, &form.area, (place, 20.0));
+            // The X server has told the window of it, and GDK has not looked yet.
+            user.pointer();
+            assert_eq!(form.input(&HostInput::Hover(at(30.0, 12.0))), Ok(()));
+            let log = form.take_log();
+            assert!(log.contains(&"motion 30,12 0x0".into()), "{log:?}");
+            form.ui.settle();
+            form.take_log();
+        }
+    });
+}
+
 /// A drag goes on over a neighbour, which hears nothing of it.
 #[test]
 fn a_drag_that_leaves_the_widget_stays_with_it() {

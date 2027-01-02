@@ -12,7 +12,7 @@ An agent that writes a control of its own could only test what the application s
 
 **Each event is looked at twice.** Before it is made, GTK is asked what is at the place. When it comes back out of the queue of GDK, a controller on the window sees it before any widget does, and asks again. One that would reach another widget by now goes no further, such as the release of a Tab that has led out of the host.
 
-**That controller also shows that the way still works.** Each event has to come back within a second. If a GTK takes its events another way, nothing comes, and the action fails with a message that says so. The tests compare what a widget hears with what it hears from XTEST, so they fail as well. If a function is missing, the backend does not have the capability `host_input`. In neither case is a handler called instead.
+**That controller also shows that the way still works.** Each event has to come back within a second. A round of the loop counts for at most 50 ms of that, so a handler that takes long, or a machine that has no time for the program, does not use it up. If a GTK takes its events another way, nothing comes, and the action fails with a message that says so. The tests compare what a widget hears with what it hears from XTEST, so they fail as well. If a function is missing, the backend does not have the capability `host_input`. In neither case is a handler called instead.
 
 **The request counts what the widget has got.** Each error after that says it, so that nobody types the same twice. The core adds it to whatever error the backend gives, so a new error cannot forget it.
 
@@ -21,6 +21,10 @@ An agent that writes a control of its own could only test what the application s
 **Shortcuts for the clipboard are looked for in all layouts,** as GTK does: with a Cyrillic layout on, the key that has a Latin C copies too.
 
 **One notch, one press at a time.** Each step waits until the application has had its turn, as between two events of a user. Whoever waits for the answer has turns run without an end, and the core tells those from what the application wants. Only the press and the release of a key go in together: GDK repeats a key that is down, and so none ever is when the loop runs.
+
+**The pointer comes back right before each press and each notch.** GTK gives these to what it has seen under the pointer last, and to nobody if that has left the window. After the movement a second click waits for nearly half a second, so that it is none of a double click. If the person moved the mouse meanwhile, or the window of another program came under it, the press was lost, or another widget of the window got it and the action said that it had worked. So the movement goes in once more together with the press, and nothing comes between. No widget hears of this second movement.
+
+**On X11 something follows each movement.** GDK makes one movement of two that are next to each other in its queue, so one of the real pointer could replace ours. The pointer comes into the window once more behind it, which changes nothing and keeps them apart. Wayland has nothing harmless for that: there a movement may still be lost while the person moves the mouse in the same window, and the action fails.
 
 **A drag out of the widget is refused, on Wayland too.** The proposal had it for X11 alone, where GTK takes the real pointer for it. On Wayland GTK asks the compositor, which ignores it, as the input has none of its numbers. GTK would then wait for the end of a drag that never began. The same goes for selected text, which GTK drags without a `GtkDragSource`, and for a page of WebKitGTK, which drags its links and pictures itself: nobody but the engine knows where there is one, and a trial has shown that the real pointer is taken. So there a slider cannot be dragged either. A `GtkWindowHandle` is refused for a press as well: the window manager would move the window with the real pointer.
 

@@ -1,0 +1,8 @@
+$ nativane screenshot stars --output before.png
+$ nativane press stars 5
+stars  Rating  value="5"  0,0 136x24  focused
+$ nativane key stars Left
+stars  Rating  value="4"  0,0 136x24  focused
+$ nativane node rating
+rating  Label  "4 stars"  148,3 51x18
+$ nativane screenshot stars --output after.png
