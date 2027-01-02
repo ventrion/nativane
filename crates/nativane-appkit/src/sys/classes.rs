@@ -12,11 +12,11 @@ use objc2::{DefinedClass, MainThreadMarker, MainThreadOnly, define_class, msg_se
 use objc2_app_kit::{
     NSApplication, NSApplicationDelegate, NSApplicationTerminateReply,
     NSApplicationWillTerminateNotification, NSButton, NSControl, NSControlTextEditingDelegate,
-    NSEvent, NSEventModifierFlags, NSFontSetChangedNotification, NSMenu, NSMenuDelegate,
-    NSMenuDidBeginTrackingNotification, NSMenuDidEndTrackingNotification, NSMenuItem,
-    NSPreferredScrollerStyleDidChangeNotification, NSTextFieldDelegate, NSTextInputClient,
-    NSTextView, NSTextViewDidChangeSelectionNotification, NSView, NSWindow, NSWindowDelegate,
-    NSWindowDidBecomeMainNotification,
+    NSEvent, NSEventModifierFlags, NSEventType, NSFontSetChangedNotification, NSMenu,
+    NSMenuDelegate, NSMenuDidBeginTrackingNotification, NSMenuDidEndTrackingNotification,
+    NSMenuItem, NSPreferredScrollerStyleDidChangeNotification, NSTextFieldDelegate,
+    NSTextInputClient, NSTextView, NSTextViewDidChangeSelectionNotification, NSView, NSWindow,
+    NSWindowDelegate, NSWindowDidBecomeMainNotification,
 };
 use objc2_foundation::{
     NSArray, NSNotification, NSNotificationCenter, NSRect, NSSize, NSString,
@@ -36,6 +36,25 @@ thread_local! {
     static PANIC: RefCell<Option<Box<dyn Any + Send>>> = const { RefCell::new(None) };
 }
 
+#[cfg(feature = "host-input")]
+use super::events::{Given, given};
+
+/// Without the feature nobody gives a window a key.
+#[cfg(not(feature = "host-input"))]
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Given {
+    No,
+    #[allow(dead_code)]
+    Plain,
+    #[allow(dead_code)]
+    Command,
+}
+
+#[cfg(not(feature = "host-input"))]
+fn given() -> Given {
+    Given::No
+}
+
 /// The panic that has happened while AppKit called the backend. It must not go
 /// through AppKit.
 pub(crate) fn take_panic() -> Option<Box<dyn Any + Send>> {
@@ -44,7 +63,7 @@ pub(crate) fn take_panic() -> Option<Box<dyn Any + Send>> {
 
 /// Does something for AppKit, and keeps a panic from going any further. After one,
 /// nothing more is done until it has been taken.
-pub(super) fn guard<T: Default>(work: impl FnOnce() -> T) -> T {
+pub(crate) fn guard<T: Default>(work: impl FnOnce() -> T) -> T {
     // Without the variable, the thread is ending.
     let is_panicking = PANIC.try_with(|panic| panic.borrow().is_some());
     if is_panicking == Ok(false) {
@@ -182,12 +201,23 @@ define_class!(
             if self.asks(asks) {
                 return;
             }
-            let press = self.press(event, false);
+            let given = given();
+            let press = match given {
+                Given::No => self.press(event, false),
+                _ => Press::Free,
+            };
             let takes = |shared: &Shared| {
                 root.is_some_and(|root| shared.is_key_taken(root, self, event))
             };
             if press == Press::Taken || self.asks(takes) {
                 return;
+            }
+            if given != Given::No
+                && event.r#type() == NSEventType::KeyDown
+                && let Some(focus) = self.firstResponder()
+            {
+                // `NSWindow` itself would ask the bar before.
+                return focus.keyDown(event);
             }
             if press == Press::Kept
                 && let Some(focus) = self.firstResponder()
@@ -210,7 +240,7 @@ define_class!(
         /// window first.
         #[unsafe(method(performKeyEquivalent:))]
         fn perform_key_equivalent(&self, event: &NSEvent) -> bool {
-            self.takes_equivalent(event)
+            given() == Given::No && self.takes_equivalent(event)
         }
 
         /// A key that no view has taken.
@@ -218,6 +248,14 @@ define_class!(
         fn key_down(&self, event: &NSEvent) {
             // `NSWindow` would ask the bar again.
             if self.is_left_to_menus() || self.ivars().is_kept.get() {
+                return;
+            }
+            // Without Tab, all that it has left is the bar.
+            if given() == Given::Command || given() == Given::Plain && !super::is_tab(event) {
+                let is_escape = Key::of(event) == Some(Key::Escape);
+                if is_escape && given() == Given::Plain {
+                    self.asks(|shared| shared.is_escape_taken(self));
+                }
                 return;
             }
             let is_escape = Key::of(event) == Some(Key::Escape);

@@ -7,6 +7,8 @@ mod area;
 mod classes;
 mod clipboard;
 mod embedded;
+#[cfg(feature = "host-input")]
+pub(crate) mod events;
 mod files;
 mod group;
 mod host;

@@ -14,6 +14,10 @@ categories = ["gui"]
 [package.metadata.docs.rs]
 targets = ["aarch64-apple-darwin"]
 
+[features]
+# The pointer and keys for the widget in a NativeHost, for the inspection: ADR 0040.
+host-input = []
+
 [lints]
 workspace = true
 

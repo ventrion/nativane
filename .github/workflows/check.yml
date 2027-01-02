@@ -376,7 +376,8 @@ jobs:
             target
           key: macos-${{ matrix.os }}-${{ hashFiles('**/Cargo.lock') }}
           restore-keys: macos-${{ matrix.os }}-
-      - run: cargo test --locked -p nativane-appkit --test appkit -- trial_ --nocapture
+      # It goes on after a failure, as a run is expensive.
+      - run: scripts/check.sh macos
 
   # The ways of installing Nativane for C++, and the recipes for vcpkg and Conan: each builds,
   # moves, starts and operates an application. Only by its name, as it is not a gate for a

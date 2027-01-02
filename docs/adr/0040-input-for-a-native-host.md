@@ -28,6 +28,17 @@ An agent that writes a control of its own could only test what the application s
 
 **On Wayland the pointer is not taken out of another window of the application.** The compositor would go on to send its movements, and GDK would give them to the window that it was told of last. So the input is refused while the person points at another window of the program.
 
+**On macOS `hover` tells a widget that the pointer comes and goes, and no more.** Tried on macOS 15, 26 and 27, in front and behind, with every way to say when an `NSTrackingArea` is active:
+
+- An `NSEvent` of `enterExitEvent…` whose `trackingNumber` is the address of the area reaches the owner of the area as `mouseEntered:` or `mouseExited:`. Nothing promises that number, so the event is asked for its `trackingArea` first.
+- A `mouseMoved` that is posted reaches no area, neither as an `NSEvent` nor made from a `CGEvent` with the number of the window, also after `mouseEntered:`. AppKit follows the real pointer there. `cursorUpdate` does not arrive either.
+
+So `hover` is refused where an area asks for `mouseMoved:`. To call that method instead would be a handler that is called in place of the widget.
+
+**On macOS two questions of AppKit are answered for the time of a press.** AppKit keeps the first click in a window that is not in front from a view that does not say `acceptsFirstMouse:`, which most have never thought of. And `NSEvent.pressedMouseButtons` tells of the real mouse, by which a slider ends a drag up to macOS 26. Both methods get another implementation in this process (`method_setImplementation`) while the button is held here, and then their own again.
+
+**The wheel on macOS goes to the window directly.** Only Core Graphics makes such an event, and it loses its window in the queue.
+
 ## Consequences
 
 - A control can still tell this from a user on Wayland: the number of the input is none of the compositor's, so it refuses a popup that takes the input, and the clipboard.
