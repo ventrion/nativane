@@ -1,43 +1,103 @@
 //! Section 7 of the architecture document: the pointer and keys of a user for the widget in a
 //! NativeHost, made within the process.
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
+use std::panic::{AssertUnwindSafe, catch_unwind};
+use std::ptr::NonNull;
+use std::rc::Rc;
+use std::sync::OnceLock;
+use std::sync::atomic::{AtomicUsize, Ordering};
 
-use nativane_appkit::attach;
+use block2::{DynBlock, RcBlock};
 use nativane_appkit::objc2_app_kit::{
-    NSEvent, NSSecureTextField, NSSlider, NSTextField, NSTrackingArea, NSTrackingAreaOptions,
-    NSView,
+    NSApplication, NSEvent, NSEventMask, NSEventModifierFlags as Flags, NSEventType, NSMenu,
+    NSMenuItem, NSOpenPanel, NSPopover, NSPopoverBehavior, NSScrollView, NSSecureTextField,
+    NSSlider, NSTextField, NSTextInputContext, NSTextView, NSTrackingArea, NSTrackingAreaOptions,
+    NSView, NSViewController, NSWindow, NSWindowStyleMask,
 };
+use nativane_appkit::{attach, detach};
 use nativane_core::{
-    ActionError, Application, HostInput, KeyPress, Modifiers, NodeId, Place, PointerButton,
-    PropertyId, WidgetKind,
+    ActionError, Application, EventKind, HostInput, KeyPress, Modifiers, NodeId, Place,
+    PointerButton, PropertyId, WidgetKind,
 };
 use objc2::rc::Retained;
-use objc2::{AnyThread, DefinedClass, MainThreadOnly, define_class, msg_send};
-use objc2_foundation::{NSPoint, NSRect, NSSize, NSString};
+use objc2::runtime::{AnyClass, AnyObject, Bool, ClassBuilder, Imp, Sel};
+use objc2::{
+    AnyThread, ClassType, DefinedClass, MainThreadOnly, Message as _, define_class, msg_send, sel,
+};
+use objc2_foundation::{
+    NSDate, NSObject, NSPoint, NSProcessInfo, NSRange, NSRect, NSRectEdge, NSRunLoop, NSSize,
+    NSString,
+};
 
-use crate::support::{Ui, main_thread, platform};
+use crate::support::{Test, Ui, handled, in_its_own_process, main_thread, platform, wheel};
 
 crate::tests![
     a_widget_hears_what_the_pointer_does,
     a_widget_hears_keys,
+    a_widget_hears_the_same_as_from_a_user,
     a_slider_is_dragged,
     a_text_field_is_typed_into_and_one_for_a_password_is_not,
     hover_comes_and_goes_and_is_refused_where_movements_are_wanted,
+    only_what_a_user_reaches_gets_the_pointer,
+    a_place_out_of_view_is_scrolled_to,
+    a_view_of_another_process_gets_nothing,
+    what_is_in_front_of_the_window_covers_it,
+    a_window_that_nobody_knows_covers_it,
+    a_popover_gets_nothing_but_escape,
+    a_menu_gets_nothing_but_escape,
+    the_keyboard_of_another_window_is_not_taken,
+    nothing_is_given_while_the_person_holds_a_button_or_a_key,
+    nothing_stays_pressed_when_a_drag_cannot_go_on,
+    a_control_that_follows_the_pointer_gets_the_release,
+    a_handler_with_a_loop_of_its_own_holds_nothing_up,
+    a_panic_on_the_way_leaves_nothing_held,
+    an_application_that_ends_in_a_press_leaves_nothing_behind,
+    two_applications_take_turns,
+    only_the_view_itself_takes_the_first_click,
+    keys_stop_when_the_focus_goes_elsewhere,
+    the_keys_of_the_clipboard_are_refused_in_every_layout,
+    a_key_with_command_does_not_reach_the_bar,
+    an_input_method_gets_no_keys,
+    nothing_moves_the_window,
+    nothing_is_dragged_out_of_the_widget,
 ];
+
+pub const CHILDREN: &[Test] = &[("use_a_remote_view", use_a_remote_view)];
+
+type Act = Box<dyn FnMut(&Recorder, &str)>;
+
+#[derive(Default)]
+struct Log {
+    lines: RefCell<Vec<String>>,
+    /// Is called with each line.
+    act: RefCell<Option<Act>>,
+    is_not_flipped: Cell<bool>,
+    takes_first_click: Cell<bool>,
+    moves_window: Cell<bool>,
+    passes_keys: Cell<bool>,
+}
 
 define_class!(
     /// Writes down what it gets.
     // SAFETY: `NSView` has no requirements for these methods, and there is no `Drop`.
     #[unsafe(super = NSView)]
     #[thread_kind = MainThreadOnly]
-    #[ivars = RefCell<Vec<String>>]
+    #[ivars = Log]
     struct Recorder;
 
     impl Recorder {
         #[unsafe(method(isFlipped))]
         fn is_flipped(&self) -> bool {
-            true
+            !self.ivars().is_not_flipped.get()
+        }
+        #[unsafe(method(acceptsFirstMouse:))]
+        fn takes_first_click(&self, _: Option<&NSEvent>) -> bool {
+            self.ivars().takes_first_click.get()
+        }
+        #[unsafe(method(mouseDownCanMoveWindow))]
+        fn moves_window(&self) -> bool {
+            self.ivars().moves_window.get()
         }
         #[unsafe(method(acceptsFirstResponder))]
         fn accepts(&self) -> bool {
@@ -75,19 +135,36 @@ define_class!(
         fn wheel(&self, event: &NSEvent) {
             self.note(&format!("wheel {}", event.scrollingDeltaY()), event);
         }
+        #[unsafe(method(rightMouseDragged:))]
+        fn right_dragged(&self, event: &NSEvent) {
+            self.note("right dragged", event);
+        }
         #[unsafe(method(keyDown:))]
         fn key(&self, event: &NSEvent) {
-            let text = event.characters().map(|text| text.to_string());
-            let held = event.modifierFlags().0 >> 16;
-            let line = format!("key {:?} {} {held:x}", text.unwrap_or_default(), event.keyCode());
-            self.ivars().borrow_mut().push(line);
+            self.note_key("key", event);
+            if self.ivars().passes_keys.get() {
+                // SAFETY: with what this method was called with.
+                unsafe { msg_send![super(self), keyDown: event] }
+            }
+        }
+        #[unsafe(method(keyUp:))]
+        fn key_up(&self, event: &NSEvent) {
+            self.note_key("key up", event);
+        }
+        #[unsafe(method(flagsChanged:))]
+        fn flags(&self, event: &NSEvent) {
+            self.add(format!("flags {} {}", event.keyCode(), held(event)));
         }
     }
 );
 
+fn held(event: &NSEvent) -> String {
+    format!("{:x}", event.modifierFlags().0 >> 16)
+}
+
 impl Recorder {
     fn new() -> Retained<Recorder> {
-        let this = Recorder::alloc(main_thread()).set_ivars(RefCell::default());
+        let this = Recorder::alloc(main_thread()).set_ivars(Log::default());
         // SAFETY: the initializer of `NSView`.
         unsafe { msg_send![super(this), initWithFrame: rect(120.0, 80.0)] }
     }
@@ -95,12 +172,38 @@ impl Recorder {
     fn note(&self, what: &str, event: &NSEvent) {
         let place = self.convertPoint_fromView(event.locationInWindow(), None);
         let count = match what {
-            "down" | "up" => format!(" x{}", event.clickCount()),
+            "down" | "up" | "right down" | "right up" => format!(" x{}", event.clickCount()),
             _ => String::new(),
         };
-        let held = event.modifierFlags().0 >> 16;
-        let line = format!("{what} {},{} {held:x}{count}", place.x, place.y);
-        self.ivars().borrow_mut().push(line);
+        let held = held(event);
+        self.add(format!("{what} {},{} {held}{count}", place.x, place.y));
+    }
+
+    fn note_key(&self, what: &str, event: &NSEvent) {
+        let text = |text: Option<Retained<NSString>>| text.map(|text| text.to_string());
+        let own = text(event.characters()).unwrap_or_default();
+        let plain = text(event.charactersIgnoringModifiers()).unwrap_or_default();
+        let (code, held) = (event.keyCode(), held(event));
+        self.add(format!("{what} {own:?} {plain:?} {code} {held}"));
+    }
+
+    fn add(&self, line: String) {
+        self.ivars().lines.borrow_mut().push(line.clone());
+        // It may be called again in the middle of itself.
+        let act = self.ivars().act.borrow_mut().take();
+        if let Some(mut act) = act {
+            act(self, &line);
+            self.ivars().act.borrow_mut().get_or_insert(act);
+        }
+    }
+
+    fn take(&self) -> Vec<String> {
+        self.ivars().lines.take()
+    }
+
+    /// What was pressed and dragged: what a key does is often of no interest.
+    fn on(&self, act: impl FnMut(&Recorder, &str) + 'static) {
+        self.ivars().act.replace(Some(Box::new(act)));
     }
 
     fn track(&self, more: NSTrackingAreaOptions) {
@@ -164,18 +267,100 @@ fn form(view: &NSView) -> (Ui, NodeId, NodeId) {
     (ui, window, host)
 }
 
+/// What AppKit has for the methods that are replaced while a button is held.
+fn implementations() -> Vec<(Sel, usize)> {
+    let (view, window) = (NSView::class(), NSWindow::class());
+    let begin = sel!(beginDraggingSessionWithItems:event:source:);
+    let image = sel!(dragImage:at:offset:event:pasteboard:source:slideBack:);
+    [
+        (NSEvent::class().metaclass(), sel!(pressedMouseButtons)),
+        (view, sel!(acceptsFirstMouse:)),
+        (NSSlider::class(), sel!(acceptsFirstMouse:)),
+        (Recorder::class(), sel!(acceptsFirstMouse:)),
+        (view, begin),
+        (window, begin),
+        (view, image),
+        (window, image),
+        (view, sel!(dragFile:fromRect:slideBack:event:)),
+        (
+            view,
+            sel!(dragPromisedFilesOfTypes:fromRect:source:slideBack:event:),
+        ),
+        (window, sel!(performWindowDragWithEvent:)),
+    ]
+    .into_iter()
+    .map(|(class, name)| {
+        let method = class.instance_method(name);
+        (
+            name,
+            method.map_or(0, |method| method.implementation() as usize),
+        )
+    })
+    .collect()
+}
+
+/// Nothing stays pressed, and AppKit has all that it had before, however the input ends.
 #[track_caller]
 fn give(ui: &Ui, host: NodeId, input: &HostInput) -> Result<(), ActionError> {
     let app: &Application = &ui.app;
+    let before = implementations();
     let way = app.input(host, input)?;
     ui.wait_for("the input is given", || way.result().is_some());
+    assert_eq!(implementations(), before);
     way.result().unwrap()
+}
+
+#[track_caller]
+fn refusal(ui: &Ui, host: NodeId, input: &HostInput) -> String {
+    match give(ui, host, input) {
+        Ok(()) => panic!("{input:?} is given"),
+        Err(error) => error.to_string(),
+    }
+}
+
+fn drag(places: &[(f64, f64)]) -> HostInput {
+    HostInput::Drag {
+        places: places.iter().map(|(x, y)| at(*x, *y)).collect(),
+        button: PointerButton::Primary,
+        with: Modifiers::default(),
+    }
+}
+
+fn click(x: f64, y: f64) -> HostInput {
+    press(x, y, PointerButton::Primary, "", false)
+}
+
+/// Another implementation of a method of AppKit, for as long as this is there.
+struct StandIn {
+    class: &'static AnyClass,
+    name: Sel,
+    own: Imp,
+}
+
+impl StandIn {
+    /// # Safety
+    ///
+    /// `new` is a function with the signature of the method.
+    unsafe fn new(class: &'static AnyClass, name: Sel, new: *const ()) -> StandIn {
+        let method = class.instance_method(name).unwrap();
+        // SAFETY: only the type of the pointer changes, and the caller sees to the function.
+        let own = unsafe { method.set_implementation(std::mem::transmute::<*const (), Imp>(new)) };
+        StandIn { class, name, own }
+    }
+}
+
+impl Drop for StandIn {
+    fn drop(&mut self) {
+        let method = self.class.instance_method(self.name).unwrap();
+        // SAFETY: what was there before.
+        unsafe { method.set_implementation(self.own) };
+    }
 }
 
 fn a_widget_hears_what_the_pointer_does() {
     let view = Recorder::new();
     let (ui, window, host) = form(&view);
-    view.ivars().take();
+    view.take();
     let before = NSEvent::mouseLocation();
     give(
         &ui,
@@ -183,7 +368,7 @@ fn a_widget_hears_what_the_pointer_does() {
         &press(20.0, 30.0, PointerButton::Primary, "", false),
     )
     .unwrap();
-    assert_eq!(view.ivars().take(), ["down 20,30 0 x1", "up 20,30 0 x1"]);
+    assert_eq!(view.take(), ["down 20,30 0 x1", "up 20,30 0 x1"]);
     give(
         &ui,
         host,
@@ -196,7 +381,7 @@ fn a_widget_hears_what_the_pointer_does() {
         "down 20,30 a x2",
         "up 20,30 a x2",
     ];
-    assert_eq!(view.ivars().take(), double);
+    assert_eq!(view.take(), double);
     give(
         &ui,
         host,
@@ -204,28 +389,21 @@ fn a_widget_hears_what_the_pointer_does() {
     )
     .unwrap();
     assert_eq!(
-        view.ivars().take(),
-        ["right down 20,30 0", "right up 20,30 0"]
+        view.take(),
+        ["right down 20,30 0 x1", "right up 20,30 0 x1"]
     );
-    let drag = HostInput::Drag {
-        places: vec![at(10.0, 10.0), at(50.0, 20.0), at(300.0, 20.0)],
-        button: PointerButton::Primary,
-        with: Modifiers::default(),
-    };
-    give(&ui, host, &drag).unwrap();
+    let way = drag(&[(10.0, 10.0), (50.0, 20.0), (300.0, 20.0)]);
+    give(&ui, host, &way).unwrap();
     let dragged = [
         "down 10,10 0 x1",
         "dragged 50,20 0",
         "dragged 300,20 0",
         "up 300,20 0 x1",
     ];
-    assert_eq!(view.ivars().take(), dragged);
+    assert_eq!(view.take(), dragged);
     let place = at(20.0, 30.0);
     give(&ui, host, &HostInput::Wheel { place, notches: 2 }).unwrap();
-    assert_eq!(
-        view.ivars().take(),
-        ["wheel -1 20,30 0", "wheel -1 20,30 0"]
-    );
+    assert_eq!(view.take(), ["wheel -1 20,30 0", "wheel -1 20,30 0"]);
     assert_eq!(NSEvent::mouseLocation(), before);
     assert_eq!(NSEvent::pressedMouseButtons(), 0);
     assert!(!platform().isActive() && !ui.native(window).isKeyWindow());
@@ -236,24 +414,16 @@ fn a_widget_hears_keys() {
     let (ui, _, host) = form(&view);
     let window = view.window().unwrap();
     window.makeFirstResponder(None);
-    view.ivars().take();
+    view.take();
     let elsewhere = give(&ui, host, &keys(&["a"])).unwrap_err();
     assert!(elsewhere.to_string().contains("focus"), "{elsewhere}");
     window.makeFirstResponder(Some(&view));
-    give(&ui, host, &keys(&["a", "A", "Shift+End", "Ctrl+b"])).unwrap();
-    let seen = view.ivars().take();
-    println!("{seen:?}");
-    assert_eq!(seen.len(), 4);
-    assert!(seen[0].starts_with("key \"a\"") && seen[1].starts_with("key \"A\""));
-    for refused in ["Ctrl+c", "Ctrl+Shift+v", "Ctrl+x"] {
-        assert!(matches!(
-            give(&ui, host, &keys(&[refused])),
-            Err(ActionError::NotPossible(_))
-        ));
-    }
-    let emoji = give(&ui, host, &HostInput::Text("a\u{1f600}".into())).unwrap_err();
-    assert!(emoji.to_string().contains("no key"), "{emoji}");
-    assert!(view.ivars().take().is_empty());
+    view.take();
+    give(&ui, host, &keys(&["Left", "Shift+End"])).unwrap();
+    let seen = view.take();
+    let starts = seen.iter().map(|line| line.split(' ').next().unwrap());
+    let starts: Vec<_> = starts.collect();
+    assert_eq!(starts, ["key", "key", "flags", "key", "key", "flags"]);
 }
 
 fn a_slider_is_dragged() {
@@ -261,14 +431,19 @@ fn a_slider_is_dragged() {
     slider.setMaxValue(100.0);
     let (ui, _, host) = form(&slider);
     let middle = ui.observe(host).frame.height / 2.0;
-    let drag = HostInput::Drag {
-        places: vec![at(20.0, middle), at(60.0, middle), at(150.0, middle)],
-        button: PointerButton::Primary,
-        with: Modifiers::default(),
-    };
-    give(&ui, host, &drag).unwrap();
-    let value = slider.doubleValue();
-    assert!((60.0..90.0).contains(&value), "{value}");
+    // The value at each place, and where the pointer is let go.
+    let seen = Rc::new(RefCell::new(Vec::new()));
+    let (own, of) = (Rc::clone(&seen), slider.clone());
+    let _noted = crate::support::repeat(move || own.borrow_mut().push(of.doubleValue()));
+    let way = [(20.0, middle), (60.0, middle), (150.0, middle)];
+    give(&ui, host, &drag(&way)).unwrap();
+    let is_at_the_end = || (60.0..90.0).contains(&slider.doubleValue());
+    ui.wait_for("the last place", is_at_the_end);
+    let seen = seen.take();
+    assert!(
+        seen.iter().any(|value| (15.0..40.0).contains(value)),
+        "{seen:?}"
+    );
 }
 
 fn a_text_field_is_typed_into_and_one_for_a_password_is_not() {
@@ -294,13 +469,1329 @@ fn hover_comes_and_goes_and_is_refused_where_movements_are_wanted() {
     let view = Recorder::new();
     let (ui, _, host) = form(&view);
     view.track(NSTrackingAreaOptions::empty());
-    view.ivars().take();
+    view.take();
     give(&ui, host, &HostInput::Hover(at(20.0, 30.0))).unwrap();
-    assert_eq!(view.ivars().take(), ["entered 20,30 0"]);
+    assert_eq!(view.take(), ["entered 20,30 0"]);
     give(&ui, host, &HostInput::Hover(at(90.0, 30.0))).unwrap();
-    assert_eq!(view.ivars().take(), ["exited 90,30 0"]);
+    assert_eq!(view.take(), ["exited 90,30 0"]);
     view.track(NSTrackingAreaOptions::MouseMoved);
     let refused = give(&ui, host, &HostInput::Hover(at(20.0, 30.0))).unwrap_err();
     assert!(refused.to_string().contains("mouseMoved"), "{refused}");
-    assert!(view.ivars().take().is_empty());
+    assert!(view.take().is_empty());
+}
+
+// ---------------------------------------------------------- the same log -----
+
+/// A user for the tests, whose events take the way of those of a mouse and a keyboard.
+struct Hand {
+    view: Retained<Recorder>,
+    host: Retained<NSView>,
+    window: Retained<NSWindow>,
+    ui: Ui,
+    node: NodeId,
+}
+
+const SHIFT: Flags = Flags::Shift;
+const OPTION: Flags = Flags::Option;
+const COMMAND: Flags = Flags::Command;
+const NONE: Flags = Flags::empty();
+
+impl Hand {
+    fn post(&self, kind: NSEventType, (x, y): (f64, f64), held: Flags, count: isize) {
+        let place = self.host.convertPoint_toView(NSPoint::new(x, y), None);
+        let is_up = matches!(kind, NSEventType::LeftMouseUp | NSEventType::RightMouseUp);
+        let event = NSEvent::mouseEventWithType_location_modifierFlags_timestamp_windowNumber_context_eventNumber_clickCount_pressure(
+            kind,
+            place,
+            held,
+            NSProcessInfo::processInfo().systemUptime(),
+            self.window.windowNumber(),
+            None,
+            0,
+            count,
+            if is_up { 0.0 } else { 1.0 },
+        );
+        platform().postEvent_atStart(&event.unwrap(), false);
+    }
+
+    fn click(&self, place: (f64, f64), held: Flags, count: isize) {
+        self.post(NSEventType::LeftMouseDown, place, held, count);
+        self.post(NSEventType::LeftMouseUp, place, held, count);
+    }
+
+    /// A key with what is held for it, each of which is a key of its own.
+    fn strike(&self, code: u16, own: &str, plain: &str, held: &[(Flags, u16)], more: Flags) {
+        let send = |kind: NSEventType, held: Flags, own: &str, plain: &str, code: u16| {
+            let event = NSEvent::keyEventWithType_location_modifierFlags_timestamp_windowNumber_context_characters_charactersIgnoringModifiers_isARepeat_keyCode(
+                kind,
+                NSPoint::ZERO,
+                held,
+                NSProcessInfo::processInfo().systemUptime(),
+                self.window.windowNumber(),
+                None,
+                &NSString::from_str(own),
+                &NSString::from_str(plain),
+                false,
+                code,
+            );
+            self.window.sendEvent(&event.unwrap());
+        };
+        let mut all = NONE;
+        for (flag, code) in held {
+            all |= *flag;
+            send(NSEventType::FlagsChanged, all, "", "", *code);
+        }
+        send(NSEventType::KeyDown, all | more, own, plain, code);
+        send(NSEventType::KeyUp, all | more, own, plain, code);
+        for (flag, code) in held.iter().rev() {
+            all &= !*flag;
+            send(NSEventType::FlagsChanged, all, "", "", *code);
+        }
+    }
+
+    fn real(&self, count: usize, act: impl FnOnce()) -> Vec<String> {
+        act();
+        let lines = || self.view.ivars().lines.borrow().len();
+        self.ui
+            .wait_for("the events of the user", || lines() >= count);
+        self.ui.pass();
+        self.view.take()
+    }
+
+    #[track_caller]
+    fn same(&self, input: &HostInput, count: usize, act: impl FnOnce()) -> Vec<String> {
+        let real = self.real(count, act);
+        assert_eq!(real.len(), count, "{real:?}");
+        give(&self.ui, self.node, input).unwrap();
+        assert_eq!(self.view.take(), real, "{input:?}");
+        real
+    }
+}
+
+/// Where the widget is in its host.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Lies {
+    Flipped,
+    AsAppKit,
+    Scrolled,
+}
+
+fn a_widget_hears_the_same_as_from_a_user() {
+    hears_the_same(|_, _| {});
+}
+
+/// Once by events as those of the user come, and once by the actions, with the window where
+/// `place_window` has put it.
+pub fn hears_the_same(place_window: impl Fn(&Ui, &NSWindow)) {
+    use NSEventType as Kind;
+    let _layout = Layout::new(&GERMAN);
+    for lies in [Lies::Flipped, Lies::AsAppKit, Lies::Scrolled] {
+        let view = Recorder::new();
+        view.ivars().takes_first_click.set(true);
+        view.ivars().is_not_flipped.set(lies == Lies::AsAppKit);
+        let (ui, _, node) = if lies == Lies::Scrolled {
+            let scroll =
+                NSScrollView::initWithFrame(NSScrollView::alloc(main_thread()), rect(200.0, 80.0));
+            view.setFrame(rect(200.0, 400.0));
+            scroll.setDocumentView(Some(&view));
+            let form = form(&scroll);
+            view.scrollPoint(NSPoint::new(0.0, 100.0));
+            form
+        } else {
+            form(&view)
+        };
+        let window = view.window().unwrap();
+        let hand = Hand {
+            host: unsafe { ui.view(node).superview() }.unwrap(),
+            view: view.clone(),
+            window: window.clone(),
+            ui,
+            node,
+        };
+        place_window(&hand.ui, &window);
+        hand.ui.pass();
+        view.take();
+        let place = (20.0, 30.0);
+        let (x, y) = place;
+        let seen = hand.same(&click(x, y), 2, || hand.click(place, NONE, 1));
+        let y_there = match lies {
+            Lies::Flipped => 30,
+            Lies::AsAppKit => 50,
+            Lies::Scrolled => 130,
+        };
+        assert_eq!(seen[0], format!("down 20,{y_there} 0 x1"), "{lies:?}");
+        if lies != Lies::Flipped {
+            // Two presses are half a second apart, and the rest knows of no place.
+            let way = [(10.0, 10.0), (50.0, 20.0)];
+            hand.same(&drag(&way), 3, || {
+                hand.post(Kind::LeftMouseDown, way[0], NONE, 1);
+                hand.post(Kind::LeftMouseDragged, way[1], NONE, 1);
+                hand.post(Kind::LeftMouseUp, way[1], NONE, 1);
+            });
+            continue;
+        }
+        let twice = press(x, y, PointerButton::Primary, "", true);
+        hand.same(&twice, 4, || {
+            hand.click(place, NONE, 1);
+            hand.click(place, NONE, 2);
+        });
+        for (with, held) in [
+            ("Shift", SHIFT),
+            ("Alt", OPTION),
+            ("Ctrl", COMMAND),
+            ("Ctrl+Alt+Shift", SHIFT | OPTION | COMMAND),
+        ] {
+            let input = press(x, y, PointerButton::Primary, with, false);
+            hand.same(&input, 2, || hand.click(place, held, 1));
+        }
+        for button in [PointerButton::Primary, PointerButton::Secondary] {
+            let way = [(10.0, 10.0), (50.0, 20.0), (60.0, 300.0)];
+            let input = HostInput::Drag {
+                places: way.iter().map(|(x, y)| at(*x, *y)).collect(),
+                button,
+                with: "Shift".parse().unwrap(),
+            };
+            let kinds = match button {
+                PointerButton::Primary => [
+                    Kind::LeftMouseDown,
+                    Kind::LeftMouseDragged,
+                    Kind::LeftMouseUp,
+                ],
+                PointerButton::Secondary => [
+                    Kind::RightMouseDown,
+                    Kind::RightMouseDragged,
+                    Kind::RightMouseUp,
+                ],
+            };
+            hand.same(&input, 4, || {
+                hand.post(kinds[0], way[0], SHIFT, 1);
+                hand.post(kinds[1], way[1], SHIFT, 1);
+                hand.post(kinds[1], way[2], SHIFT, 1);
+                hand.post(kinds[2], way[2], SHIFT, 1);
+            });
+        }
+        window.makeFirstResponder(Some(&view));
+        view.take();
+        let shift = [(SHIFT, 56)];
+        let option = [(OPTION, 58)];
+        let command = [(COMMAND, 55)];
+        hand.same(
+            &HostInput::Text("aA\u{e4}\u{d6}\u{2202}".into()),
+            16,
+            || {
+                hand.strike(0, "a", "a", &[], NONE);
+                hand.strike(0, "A", "A", &shift, NONE);
+                hand.strike(39, "\u{e4}", "\u{e4}", &[], NONE);
+                hand.strike(41, "\u{d6}", "\u{d6}", &shift, NONE);
+                hand.strike(2, "\u{2202}", "d", &option, NONE);
+            },
+        );
+        let end = (Flags::Function, "\u{f72b}");
+        let input = keys(&["Right", "Shift+End", "Ctrl+b", "Tab", "Shift+Tab", "Enter"]);
+        view.ivars().passes_keys.set(false);
+        hand.same(&input, 18, || {
+            let arrow = Flags::Function | Flags::NumericPad;
+            hand.strike(124, "\u{f703}", "\u{f703}", &[], arrow);
+            hand.strike(119, end.1, end.1, &shift, end.0);
+            hand.strike(11, "b", "b", &command, NONE);
+            hand.strike(48, "\t", "\t", &[], NONE);
+            hand.strike(48, "\u{19}", "\u{19}", &shift, NONE);
+            hand.strike(36, "\r", "\r", &[], NONE);
+        });
+        let input = HostInput::Wheel {
+            place: at(x, y),
+            notches: -1,
+        };
+        let notch = wheel(1, 1);
+        let real = format!("wheel {} 20,{y_there} 0", notch.scrollingDeltaY());
+        give(&hand.ui, node, &input).unwrap();
+        assert_eq!(view.take(), [real]);
+    }
+}
+
+// ------------------------------------------------------------- a layout -----
+
+/// What keys of a layout type: the key, alone, with Shift, with Option, and with Command.
+type Table = [(u16, &'static str, &'static str, &'static str, &'static str)];
+
+/// Nothing stands for a dead key.
+const GERMAN: [(u16, &str, &str, &str, &str); 9] = [
+    (0, "a", "A", "\u{e5}", "a"),
+    (2, "d", "D", "\u{2202}", "d"),
+    (7, "x", "X", "\u{2248}", "x"),
+    (8, "c", "C", "\u{e7}", "c"),
+    (9, "v", "V", "\u{221a}", "v"),
+    (11, "b", "B", "\u{222b}", "b"),
+    (24, "", "", "", ""),
+    (39, "\u{e4}", "\u{c4}", "\u{e6}", "\u{e4}"),
+    (41, "\u{f6}", "\u{d6}", "\u{153}", "\u{f6}"),
+];
+const DVORAK: [(u16, &str, &str, &str, &str); 7] = [
+    (0, "a", "A", "\u{e5}", "a"),
+    (7, "q", "Q", "\u{153}", "q"),
+    (8, "j", "J", "\u{2206}", "j"),
+    (9, "k", "K", "\u{2da}", "k"),
+    (11, "x", "X", "\u{2248}", "x"),
+    (34, "c", "C", "\u{e7}", "c"),
+    (47, "v", "V", "\u{221a}", "v"),
+];
+const RUSSIAN: [(u16, &str, &str, &str, &str); 3] = [
+    (8, "\u{441}", "\u{421}", "", "c"),
+    (11, "\u{438}", "\u{418}", "", "b"),
+    // Not where it is in the USA.
+    (34, "\u{448}", "\u{428}", "", "v"),
+];
+
+thread_local! {
+    static LAYOUT: Cell<&'static Table> = const { Cell::new(&GERMAN) };
+}
+
+/// Another layout of the keyboard. That of the person stays on.
+struct Layout(StandIn);
+
+impl Layout {
+    fn new(table: &'static Table) -> Layout {
+        extern "C-unwind" fn typed(event: &NSEvent, _: Sel, held: Flags) -> *mut NSString {
+            let code = event.keyCode();
+            let key = LAYOUT.get().iter().find(|key| key.0 == code);
+            let typed = key.map_or("", |(_, plain, shift, option, command)| {
+                match (
+                    held.contains(Flags::Command),
+                    held.contains(Flags::Option),
+                    held.contains(Flags::Shift),
+                ) {
+                    (true, ..) => command,
+                    (_, true, false) => option,
+                    (_, true, true) => "",
+                    (_, _, true) => shift,
+                    _ => plain,
+                }
+            });
+            Retained::autorelease_return(NSString::from_str(typed))
+        }
+        LAYOUT.set(table);
+        let name = sel!(charactersByApplyingModifiers:);
+        // SAFETY: the function has the signature of the method.
+        Layout(unsafe { StandIn::new(NSEvent::class(), name, typed as *const ()) })
+    }
+
+    fn change(&self, table: &'static Table) {
+        let _ = &self.0;
+        LAYOUT.set(table);
+    }
+}
+
+// ------------------------------------------------------ who gets nothing -----
+
+/// AppKit is asked what is there: a neighbour on top, one that is not seen or takes nothing.
+fn only_what_a_user_reaches_gets_the_pointer() {
+    let view = Recorder::new();
+    let (ui, window, host) = form(&view);
+    view.take();
+    let content = ui.native(window).contentView().unwrap();
+    let over = Recorder::new();
+    let area = view.convertRect_toView(rect(50.0, 80.0), Some(&content));
+    over.setFrame(area);
+    content.addSubview(&over);
+    let turn = HostInput::Wheel {
+        place: at(20.0, 30.0),
+        notches: 1,
+    };
+    let all = [
+        HostInput::Hover(at(20.0, 30.0)),
+        click(20.0, 30.0),
+        drag(&[(20.0, 30.0), (90.0, 30.0)]),
+        turn,
+    ];
+    for input in &all {
+        let why = refusal(&ui, host, input);
+        assert!(why.contains("something else is on top"), "{why}");
+    }
+    // Beside it, and over it with the button held.
+    give(&ui, host, &drag(&[(90.0, 30.0), (20.0, 30.0)])).unwrap();
+    assert_eq!(view.take().len(), 3);
+    assert_eq!(over.take(), [""; 0]);
+    over.removeFromSuperview();
+
+    let outside = refusal(&ui, host, &click(20.0, 90.0));
+    assert!(
+        outside.contains("200") && outside.contains("80"),
+        "{outside}"
+    );
+    view.setHidden(true);
+    for input in &all {
+        let why = give(&ui, host, input).unwrap_err();
+        assert_eq!(why, ActionError::Hidden);
+    }
+    view.setHidden(false);
+    ui.set(host, PropertyId::Enabled, false);
+    ui.settle();
+    for input in &all {
+        assert_eq!(give(&ui, host, input), Err(ActionError::Disabled));
+    }
+    ui.set(host, PropertyId::Enabled, true);
+    ui.settle();
+    view.take();
+    // A view that lets the pointer through.
+    let through = PassesThrough::alloc(main_thread()).set_ivars(());
+    // SAFETY: the initializer of `NSView`.
+    let through: Retained<PassesThrough> =
+        unsafe { msg_send![super(through), initWithFrame: rect(50.0, 50.0)] };
+    detach(&ui.app, host).unwrap();
+    attach(&ui.app, host, &through).unwrap();
+    ui.settle();
+    let why = refusal(&ui, host, &click(20.0, 30.0));
+    assert!(why.contains("takes no input"), "{why}");
+    assert_eq!(view.take(), [""; 0]);
+}
+
+define_class!(
+    // SAFETY: `NSView` has no requirements for the method, and there is no `Drop`.
+    #[unsafe(super = NSView)]
+    #[thread_kind = MainThreadOnly]
+    #[ivars = ()]
+    struct PassesThrough;
+
+    impl PassesThrough {
+        #[unsafe(method(hitTest:))]
+        fn hit_test(&self, _: NSPoint) -> *mut NSView {
+            std::ptr::null_mut()
+        }
+    }
+);
+
+fn a_place_out_of_view_is_scrolled_to() {
+    let ui = Ui::new();
+    let scroll = ui.app.create(WidgetKind::ScrollView).unwrap();
+    let host = ui.app.create(WidgetKind::NativeHost).unwrap();
+    ui.length(scroll, PropertyId::Height, 100.0);
+    ui.length(host, PropertyId::Width, 200.0);
+    ui.length(host, PropertyId::Height, 400.0);
+    ui.app.append(scroll, host).unwrap();
+    let view = Recorder::new();
+    attach(&ui.app, host, &view).unwrap();
+    let (window, _) = ui.window(&[scroll]);
+    ui.settle();
+    ui.wait_for_mouse(window);
+    view.take();
+    give(&ui, host, &click(20.0, 350.0)).unwrap();
+    assert_eq!(view.take(), ["down 20,350 0 x1", "up 20,350 0 x1"]);
+}
+
+/// What another process draws is in a view of the class `NSRemoteView`, which hands on what it
+/// gets. AppKit has none without such a process, so here a class of the test has that name, in a
+/// process that has not loaded the real one.
+fn a_view_of_another_process_gets_nothing() {
+    in_its_own_process("use_a_remote_view", true);
+}
+
+fn use_a_remote_view() {
+    extern "C-unwind" fn yes(_: &AnyObject, _: Sel) -> Bool {
+        Bool::YES
+    }
+    let name = c"NSRemoteView";
+    let mut class = ClassBuilder::new(name, NSView::class()).expect("a name that is free");
+    let accepts = sel!(acceptsFirstResponder);
+    // SAFETY: the function has the signature of the method.
+    unsafe { class.add_method(accepts, yes as extern "C-unwind" fn(_, _) -> _) };
+    let class = class.register();
+    // SAFETY: a class made from `NSView`, with its initializer.
+    let remote: Retained<NSView> = unsafe {
+        let made: *mut AnyObject = msg_send![class, alloc];
+        let made: *mut NSView = msg_send![made, initWithFrame: rect(200.0, 80.0)];
+        Retained::from_raw(made).unwrap()
+    };
+    let (ui, _, host) = form(&remote);
+    let window = remote.window().unwrap();
+    window.makeFirstResponder(Some(&remote));
+    for input in [
+        click(20.0, 30.0),
+        HostInput::Hover(at(20.0, 30.0)),
+        keys(&["a"]),
+    ] {
+        let why = refusal(&ui, host, &input);
+        assert!(why.contains("another process"), "{why}");
+    }
+}
+
+/// A sheet, a modal window and a panel of macOS, which another process draws.
+fn what_is_in_front_of_the_window_covers_it() {
+    let view = Recorder::new();
+    let (ui, window, host) = form(&view);
+    let native = ui.native(window);
+    native.makeFirstResponder(Some(&view));
+    view.take();
+    let all = [click(20.0, 30.0), keys(&["a"]), keys(&["Escape"])];
+    let dialog = ui.app.create(WidgetKind::Dialog).unwrap();
+    handled(ui.app.open(dialog, window));
+    ui.settle();
+    for input in &all {
+        assert_eq!(give(&ui, host, input), Err(ActionError::Covered(dialog)));
+    }
+    ui.app.destroy(dialog).unwrap();
+    ui.settle();
+    ui.wait_for("the sheet goes", || native.attachedSheet().is_none());
+
+    let sheet = plain_window();
+    native.beginSheet_completionHandler(&sheet, None);
+    ui.pass();
+    for input in &all {
+        let why = refusal(&ui, host, input);
+        assert!(why.contains("a sheet is in front"), "{why}");
+    }
+    native.endSheet(&sheet);
+    ui.wait_for("the sheet goes", || native.attachedSheet().is_none());
+
+    let panel = NSOpenPanel::openPanel(main_thread());
+    native.beginSheet_completionHandler(&panel, None);
+    ui.pass();
+    for input in &all {
+        let why = refusal(&ui, host, input);
+        assert!(why.contains("a sheet is in front"), "{why}");
+    }
+    native.endSheet(&panel);
+    ui.wait_for("the panel goes", || native.attachedSheet().is_none());
+
+    let modal = plain_window();
+    let _modal = InFront::modal(&modal);
+    for input in &all {
+        let why = refusal(&ui, host, input);
+        assert!(why.contains("a modal window"), "{why}");
+    }
+    assert_eq!(view.take(), [""; 0]);
+}
+
+fn plain_window() -> Retained<NSWindow> {
+    // SAFETY: the initializer of `NSWindow`, and it goes with the last that holds it.
+    unsafe {
+        let window = NSWindow::initWithContentRect_styleMask_backing_defer(
+            NSWindow::alloc(main_thread()),
+            rect(150.0, 60.0),
+            NSWindowStyleMask::Borderless,
+            nativane_appkit::objc2_app_kit::NSBackingStoreType::Buffered,
+            false,
+        );
+        window.setReleasedWhenClosed(false);
+        window
+    }
+}
+
+thread_local! {
+    static THE_WINDOW: RefCell<Option<Retained<NSWindow>>> = const { RefCell::new(None) };
+}
+
+/// Has `NSApplication` say that a window is modal, or that it has the keyboard while the
+/// application is in front. No test brings one there.
+struct InFront(#[allow(dead_code)] Vec<StandIn>);
+
+impl InFront {
+    fn of(window: &NSWindow, names: &[(Sel, *const ())]) -> InFront {
+        THE_WINDOW.set(Some(window.retain()));
+        let class = NSApplication::class();
+        let all = names.iter().map(|(name, new)| {
+            // SAFETY: both functions below have the signatures of their methods.
+            unsafe { StandIn::new(class, *name, *new) }
+        });
+        InFront(all.collect())
+    }
+
+    fn modal(window: &NSWindow) -> InFront {
+        InFront::of(window, &[(sel!(modalWindow), the_window as *const ())])
+    }
+
+    fn with_the_keyboard(window: &NSWindow) -> InFront {
+        let window_of = (sel!(keyWindow), the_window as *const ());
+        InFront::of(
+            window,
+            &[window_of, (sel!(isActive), is_active as *const ())],
+        )
+    }
+}
+
+impl Drop for InFront {
+    fn drop(&mut self) {
+        THE_WINDOW.take();
+    }
+}
+
+extern "C-unwind" fn the_window(_: &AnyObject, _: Sel) -> *mut NSWindow {
+    let window = THE_WINDOW.with_borrow(Clone::clone);
+    window.map_or(std::ptr::null_mut(), Retained::autorelease_return)
+}
+
+extern "C-unwind" fn is_active(_: &AnyObject, _: Sel) -> Bool {
+    Bool::YES
+}
+
+/// Such as the list of a text field that completes, or a popover if its name changes one day.
+fn a_window_that_nobody_knows_covers_it() {
+    let view = Recorder::new();
+    let (ui, window, host) = form(&view);
+    let native = ui.native(window);
+    native.makeFirstResponder(Some(&view));
+    view.take();
+    let stranger = plain_window();
+    // Over the lower part of the host, and not at the place.
+    let area = native.convertRectToScreen(view.convertRect_toView(view.bounds(), None));
+    stranger.setFrame_display(
+        NSRect::new(area.origin, NSSize::new(area.size.width, 20.0)),
+        false,
+    );
+    // SAFETY: both windows live until the end of the test.
+    unsafe {
+        native.addChildWindow_ordered(
+            &stranger,
+            nativane_appkit::objc2_app_kit::NSWindowOrderingMode::Above,
+        );
+    }
+    ui.pass();
+    for input in [click(20.0, 30.0), keys(&["a"]), keys(&["Escape"])] {
+        let why = refusal(&ui, host, &input);
+        assert!(why.contains("unknown"), "{why}");
+    }
+    assert_eq!(view.take(), [""; 0]);
+    // What only shows something, as a tip does.
+    stranger.setIgnoresMouseEvents(true);
+    give(&ui, host, &click(20.0, 30.0)).unwrap();
+    give(&ui, host, &keys(&["Left"])).unwrap();
+    assert_eq!(view.take().len(), 4);
+    native.removeChildWindow(&stranger);
+    stranger.close();
+}
+
+/// One of a widget, with a text field in it.
+fn popover(over: &NSView) -> (Retained<NSPopover>, Retained<NSTextField>) {
+    let popover = NSPopover::new(main_thread());
+    let inside = NSViewController::new(main_thread());
+    let field = NSTextField::textFieldWithString(&NSString::from_str(""), main_thread());
+    let around = NSView::initWithFrame(NSView::alloc(main_thread()), rect(120.0, 40.0));
+    field.setFrame(rect(100.0, 24.0));
+    around.addSubview(&field);
+    inside.setView(&around);
+    popover.setContentViewController(Some(&inside));
+    popover.setBehavior(NSPopoverBehavior::Transient);
+    popover.setAnimates(false);
+    popover.showRelativeToRect_ofView_preferredEdge(over.bounds(), over, NSRectEdge::MaxY);
+    (popover, field)
+}
+
+fn a_popover_gets_nothing_but_escape() {
+    let view = Recorder::new();
+    let (ui, window, host) = form(&view);
+    ui.native(window).makeFirstResponder(Some(&view));
+    let (popover, field) = popover(&view);
+    ui.pass();
+    field.window().unwrap().makeFirstResponder(Some(&field));
+    view.take();
+    for input in [
+        click(20.0, 30.0),
+        HostInput::Hover(at(20.0, 30.0)),
+        keys(&["a"]),
+        keys(&["Enter"]),
+        keys(&["Shift+Escape"]),
+    ] {
+        let why = refusal(&ui, host, &input);
+        assert!(why.contains("a popover is open"), "{why}");
+    }
+    assert!(popover.isShown());
+    assert_eq!(field.stringValue().to_string(), "");
+    // The keys after it are the widget's again.
+    give(&ui, host, &keys(&["Escape", "Left"])).unwrap();
+    assert!(!popover.isShown());
+    let seen = view.take();
+    assert_eq!(seen.len(), 2, "{seen:?}");
+    assert!(seen[0].starts_with("key \"\\u{f702}\""), "{seen:?}");
+}
+
+/// The context menu of the widget, which AppKit opens with a loop of its own.
+fn a_menu_gets_nothing_but_escape() {
+    let view = Recorder::new();
+    let (ui, window, host) = form(&view);
+    ui.native(window).makeFirstResponder(Some(&view));
+    let menu = NSMenu::new(main_thread());
+    let chosen = Target::new();
+    let item = item("Paste", "", &chosen);
+    menu.addItem(&item);
+    view.take();
+    let (own, has_closed) = (menu.clone(), Rc::new(Cell::new(false)));
+    let closed = Rc::clone(&has_closed);
+    view.on(move |view, line| {
+        if line.starts_with("right down") {
+            own.popUpMenuPositioningItem_atLocation_inView(None, NSPoint::ZERO, Some(view));
+            closed.set(true);
+        }
+    });
+    let open = press(20.0, 30.0, PointerButton::Secondary, "", false);
+    let opened = ui.app.input(host, &open).unwrap();
+    let all = [click(20.0, 30.0), keys(&["Enter"]), keys(&["Escape"])];
+    let all = all.map(|input| ui.app.input(host, &input).unwrap());
+    ui.wait_for("the menu closes", || {
+        all[2].result().is_some() && has_closed.get()
+    });
+    assert_eq!(opened.result(), Some(Ok(())));
+    for refused in &all[..2] {
+        let why = refused.result().unwrap().unwrap_err().to_string();
+        assert!(why.contains("a menu or a popover is open"), "{why}");
+    }
+    assert_eq!(all[2].result(), Some(Ok(())));
+    assert_eq!(chosen.ivars().get(), 0);
+    ui.pass();
+    give(&ui, host, &click(20.0, 30.0)).unwrap();
+}
+
+define_class!(
+    /// Counts how often an item of a menu is chosen.
+    // SAFETY: `NSObject` has no requirements, and there is no `Drop`.
+    #[unsafe(super = NSObject)]
+    #[thread_kind = MainThreadOnly]
+    #[ivars = Cell<u32>]
+    struct Target;
+
+    impl Target {
+        #[unsafe(method(choose:))]
+        fn choose(&self, _: Option<&AnyObject>) {
+            self.ivars().set(self.ivars().get() + 1);
+        }
+    }
+);
+
+impl Target {
+    fn new() -> Retained<Target> {
+        let this = Target::alloc(main_thread()).set_ivars(Cell::new(0));
+        // SAFETY: the initializer of `NSObject`.
+        unsafe { msg_send![super(this), init] }
+    }
+}
+
+fn item(title: &str, key: &str, target: &Retained<Target>) -> Retained<NSMenuItem> {
+    // SAFETY: the target has the method, and outlives the menu in the tests.
+    unsafe {
+        let item = NSMenuItem::initWithTitle_action_keyEquivalent(
+            NSMenuItem::alloc(main_thread()),
+            &NSString::from_str(title),
+            Some(sel!(choose:)),
+            &NSString::from_str(key),
+        );
+        item.setTarget(Some(target));
+        item
+    }
+}
+
+/// A press brings a window of the application in front to the keyboard.
+fn the_keyboard_of_another_window_is_not_taken() {
+    let view = Recorder::new();
+    let (ui, window, host) = form(&view);
+    view.take();
+    let other = plain_window();
+    let front = InFront::with_the_keyboard(&other);
+    let why = refusal(&ui, host, &click(20.0, 30.0));
+    assert!(why.contains("another window of the application"), "{why}");
+    assert_eq!(view.take(), [""; 0]);
+    drop(front);
+    let _front = InFront::with_the_keyboard(&ui.native(window));
+    give(&ui, host, &click(20.0, 30.0)).unwrap();
+}
+
+type Watching = dyn Fn(NonNull<NSEvent>) -> *mut NSEvent;
+
+thread_local! {
+    /// What the input does with an event that `NSApplication` is about to hand on.
+    static WATCHING: RefCell<Option<RcBlock<Watching>>> = const { RefCell::new(None) };
+}
+
+/// Notes who watches the keys of the person. AppKit gives those in the queue to nobody while
+/// the application is not in front.
+fn note_who_watches() -> StandIn {
+    type Handler = DynBlock<Watching>;
+    type Add = extern "C-unwind" fn(&AnyClass, Sel, NSEventMask, &Handler) -> *mut AnyObject;
+    static OWN: OnceLock<Imp> = OnceLock::new();
+    extern "C-unwind" fn add(
+        class: &AnyClass,
+        name: Sel,
+        events: NSEventMask,
+        handler: &Handler,
+    ) -> *mut AnyObject {
+        if events.contains(NSEventMask::KeyUp | NSEventMask::MouseEntered) {
+            WATCHING.set(Some(handler.copy()));
+        }
+        // SAFETY: what had the place of this function, with its signature.
+        let own = unsafe { std::mem::transmute::<Imp, Add>(*OWN.get().unwrap()) };
+        own(class, name, events, handler)
+    }
+    let name = sel!(addLocalMonitorForEventsMatchingMask:handler:);
+    // SAFETY: the function has the signature of the method.
+    let noted = unsafe { StandIn::new(NSEvent::class().metaclass(), name, add as *const ()) };
+    OWN.get_or_init(|| noted.own);
+    noted
+}
+
+/// What the person holds, as AppKit tells it.
+static BUTTONS: AtomicUsize = AtomicUsize::new(0);
+static HELD: AtomicUsize = AtomicUsize::new(0);
+
+struct Person(#[allow(dead_code)] [StandIn; 2]);
+
+impl Person {
+    fn new() -> Person {
+        extern "C-unwind" fn buttons(_: *const AnyClass, _: Sel) -> usize {
+            BUTTONS.load(Ordering::Relaxed)
+        }
+        extern "C-unwind" fn held(_: *const AnyClass, _: Sel) -> Flags {
+            Flags(HELD.load(Ordering::Relaxed))
+        }
+        let class = NSEvent::class().metaclass();
+        // SAFETY: the functions have the signatures of the methods.
+        Person(unsafe {
+            [
+                StandIn::new(class, sel!(pressedMouseButtons), buttons as *const ()),
+                StandIn::new(class, sel!(modifierFlags), held as *const ()),
+            ]
+        })
+    }
+
+    fn holds(&self, buttons: usize, held: Flags) {
+        BUTTONS.store(buttons, Ordering::Relaxed);
+        HELD.store(held.0, Ordering::Relaxed);
+    }
+}
+
+fn nothing_is_given_while_the_person_holds_a_button_or_a_key() {
+    let noted = note_who_watches();
+    let view = Recorder::new();
+    let (ui, window, host) = form(&view);
+    ui.native(window).makeFirstResponder(Some(&view));
+    view.take();
+    let person = Person::new();
+    let way = drag(&[(10.0, 10.0), (50.0, 10.0), (60.0, 10.0)]);
+    let all = [click(20.0, 30.0), way.clone(), keys(&["Left"])];
+    for (buttons, held, what) in [
+        (1, NONE, "holds a button"),
+        (2, NONE, "holds a button"),
+        (0, SHIFT, "holds a key"),
+        (0, COMMAND, "holds a key"),
+    ] {
+        person.holds(buttons, held);
+        for input in &all {
+            let why = refusal(&ui, host, input);
+            assert!(why.contains(what), "{why}");
+        }
+    }
+    person.holds(0, NONE);
+    // A letter, which only its event tells of.
+    let none = NONE;
+    let [down, up] = crate::support::key_events(0, none, crate::support::Key("j", 38), false);
+    drop(noted);
+    let watching = WATCHING.take().expect("who watches the keys");
+    let passes = |event: &NSEvent| !watching.call((NonNull::from(event),)).is_null();
+    assert!(passes(&down));
+    for input in &all {
+        let why = refusal(&ui, host, input);
+        assert!(why.contains("holds a key"), "{why}");
+    }
+    assert!(passes(&up));
+    assert_eq!(view.take(), [""; 0]);
+
+    // In the middle, where the button that is held here does not count.
+    view.on(|_, line| {
+        if line.starts_with("down") {
+            BUTTONS.store(1, Ordering::Relaxed);
+        }
+    });
+    let why = refusal(&ui, host, &way);
+    assert!(why.starts_with("after 1 of 3 places: "), "{why}");
+    assert!(why.contains("holds a button"), "{why}");
+    assert_eq!(view.take(), ["down 10,10 0 x1", "up 10,10 0 x1"]);
+    person.holds(0, NONE);
+    give(&ui, host, &click(20.0, 30.0)).unwrap();
+}
+
+// ------------------------------------------------------- however it ends -----
+
+type Change = fn(&Application, NodeId, NodeId);
+
+/// The answer says where a drag has ended, and the widget gets the release if it can.
+fn nothing_stays_pressed_when_a_drag_cannot_go_on() {
+    let gone: Change = |app, host, _| app.destroy(host).unwrap();
+    let hidden: Change = |app, host, _| app.set(host, PropertyId::Visible, false).unwrap();
+    let disabled: Change = |app, host, _| app.set(host, PropertyId::Enabled, false).unwrap();
+    let out: Change = |app, host, _| drop(detach(app, host).unwrap());
+    let closed: Change = |app, _, window| app.destroy(window).unwrap();
+    let covered: Change = |app, _, window| {
+        let dialog = app.create(WidgetKind::Dialog).unwrap();
+        app.open(dialog, window).unwrap();
+    };
+    for (act, expected) in [
+        (gone, "the widget is no longer in the NativeHost"),
+        (out, "the widget is no longer in the NativeHost"),
+        (closed, "the widget is no longer in the NativeHost"),
+        (hidden, "the node is not shown"),
+        (disabled, "the node is disabled"),
+        (covered, "a Dialog or Message is in front"),
+    ] {
+        let view = Recorder::new();
+        let (ui, window, host) = form(&view);
+        view.take();
+        // Without a window the application ends.
+        ui.window(&[]);
+        ui.settle();
+        let poster = ui.app.poster();
+        view.on(move |_, line| {
+            if line.starts_with("down") {
+                poster.post(move |app| act(app, host, window)).unwrap();
+            }
+        });
+        let way = drag(&[(10.0, 10.0), (50.0, 10.0), (10.0, 75.0)]);
+        let why = refusal(&ui, host, &way);
+        let expected = format!("after 1 of 3 places: {expected}");
+        assert!(why.starts_with(&expected), "{expected}: {why}");
+        ui.settle();
+        let seen = view.take();
+        assert!(
+            !seen.iter().any(|line| line.contains("dragged")),
+            "{seen:?}"
+        );
+        assert_eq!(NSEvent::pressedMouseButtons(), 0);
+    }
+}
+
+/// Many controls have a loop of their own from the press to the release, as AppKit's do.
+fn a_control_that_follows_the_pointer_gets_the_release() {
+    for ends in ["", "gone", "disabled"] {
+        let view = Recorder::new();
+        let (ui, _, host) = form(&view);
+        view.take();
+        let poster = ui.app.poster();
+        view.on(move |view, line| {
+            if !line.starts_with("down") {
+                return;
+            }
+            let act = move |app: &Application| match ends {
+                "gone" => app.destroy(host).unwrap(),
+                "disabled" => app.set(host, PropertyId::Enabled, false).unwrap(),
+                _ => {}
+            };
+            poster.post(act).unwrap();
+            let kinds = NSEventMask::LeftMouseDragged | NSEventMask::LeftMouseUp;
+            loop {
+                // SAFETY: a constant of AppKit.
+                let mode = unsafe { nativane_appkit::objc2_app_kit::NSEventTrackingRunLoopMode };
+                let soon = NSDate::dateWithTimeIntervalSinceNow(10.0);
+                let event = platform().nextEventMatchingMask_untilDate_inMode_dequeue(
+                    kinds,
+                    Some(&soon),
+                    mode,
+                    true,
+                );
+                let Some(event) = event else {
+                    return view.add("nothing in ten seconds".into());
+                };
+                if event.r#type() == NSEventType::LeftMouseUp {
+                    return view.note("up", &event);
+                }
+                view.note("dragged", &event);
+            }
+        });
+        let way = drag(&[(10.0, 10.0), (50.0, 10.0), (60.0, 20.0)]);
+        let result = give(&ui, host, &way);
+        let seen = view.take();
+        if ends.is_empty() {
+            result.unwrap();
+            let all = [
+                "down 10,10 0 x1",
+                "dragged 50,10 0",
+                "dragged 60,20 0",
+                "up 60,20 0 x1",
+            ];
+            assert_eq!(seen, all);
+        } else {
+            let why = result.unwrap_err().to_string();
+            assert!(why.starts_with("after 1 of 3 places: "), "{ends}: {why}");
+            assert_eq!(seen.len(), 2, "{ends}: {seen:?}");
+            assert!(seen[1].starts_with("up "), "{ends}: {seen:?}");
+        }
+    }
+}
+
+/// As `runModalForWindow:` is, in which the input goes on, and the rest finds the modal window
+/// in front.
+fn a_handler_with_a_loop_of_its_own_holds_nothing_up() {
+    let view = Recorder::new();
+    let (ui, _, host) = form(&view);
+    view.take();
+    let is_answered = Rc::new(Cell::new(false));
+    let own = Rc::clone(&is_answered);
+    view.on(move |_, line| {
+        if line.starts_with("down") {
+            let modal = plain_window();
+            let _modal = InFront::modal(&modal);
+            while !own.get() {
+                let soon = NSDate::dateWithTimeIntervalSinceNow(0.01);
+                // SAFETY: a constant of AppKit.
+                let mode = unsafe { nativane_appkit::objc2_app_kit::NSModalPanelRunLoopMode };
+                NSRunLoop::mainRunLoop().runMode_beforeDate(mode, &soon);
+            }
+        }
+    });
+    let before = implementations();
+    let way = drag(&[(10.0, 10.0), (50.0, 10.0), (60.0, 20.0)]);
+    let way = ui.app.input(host, &way).unwrap();
+    ui.wait_for("the answer, in the loop of the handler", || {
+        if way.result().is_some() && !is_answered.replace(true) {
+            assert_eq!(implementations(), before);
+        }
+        is_answered.get()
+    });
+    let why = way.result().unwrap().unwrap_err().to_string();
+    let expected = "after 1 of 3 places: a modal window of the application";
+    assert!(why.starts_with(expected), "{why}");
+    ui.pass();
+    view.take();
+    give(&ui, host, &click(20.0, 30.0)).unwrap();
+    assert_eq!(view.take().len(), 2);
+}
+
+fn a_panic_on_the_way_leaves_nothing_held() {
+    let view = Recorder::new();
+    let (ui, _, host) = form(&view);
+    view.take();
+    let poster = ui.app.poster();
+    view.on(move |_, line| {
+        if line.starts_with("down") {
+            poster.post(|_| panic!("in the middle")).unwrap();
+        }
+    });
+    let before = implementations();
+    let way = drag(&[(10.0, 10.0), (50.0, 10.0), (60.0, 20.0)]);
+    let way = ui.app.input(host, &way).unwrap();
+    let hook = std::panic::take_hook();
+    std::panic::set_hook(Box::new(|_| {}));
+    let ended = catch_unwind(AssertUnwindSafe(|| {
+        ui.wait_for("the panic", || false);
+    }));
+    std::panic::set_hook(hook);
+    let panic = ended.unwrap_err();
+    assert_eq!(panic.downcast_ref(), Some(&"in the middle"));
+    assert_eq!(implementations(), before);
+    assert_eq!(NSEvent::pressedMouseButtons(), 0);
+    // The loop goes on, and so does the input.
+    view.on(|_, _| {});
+    ui.wait_for("the rest", || way.result().is_some());
+    ui.pass();
+    assert!(view.take().last().unwrap().starts_with("up"));
+    give(&ui, host, &click(20.0, 30.0)).unwrap();
+}
+
+fn an_application_that_ends_in_a_press_leaves_nothing_behind() {
+    let before = implementations();
+    let view = Recorder::new();
+    let (ui, _, host) = form(&view);
+    view.take();
+    let is_down = Rc::new(Cell::new(false));
+    let own = Rc::clone(&is_down);
+    view.on(move |_, line| own.set(own.get() || line.starts_with("down")));
+    let way = drag(&[(10.0, 10.0), (50.0, 10.0), (60.0, 20.0)]);
+    let way = ui.app.input(host, &way).unwrap();
+    ui.wait_for("the press", || is_down.get());
+    assert_ne!(implementations(), before);
+    drop(ui);
+    assert_eq!(implementations(), before);
+    assert_eq!(NSEvent::pressedMouseButtons(), 0);
+    drop(way);
+    // The next application has the pointer.
+    let (ui, _, host) = form(&Recorder::new());
+    give(&ui, host, &click(20.0, 30.0)).unwrap();
+}
+
+/// There is one pointer for all of them.
+fn two_applications_take_turns() {
+    let before = implementations();
+    let all: Vec<_> = (0..2)
+        .map(|_| {
+            let view = Recorder::new();
+            let (ui, _, host) = form(&view);
+            view.take();
+            (ui, host, view)
+        })
+        .collect();
+    let way = drag(&[(10.0, 10.0), (50.0, 10.0), (60.0, 20.0)]);
+    let given: Vec<_> = (all.iter())
+        .map(|(ui, host, _)| ui.app.input(*host, &way).unwrap())
+        .collect();
+    for ((ui, ..), way) in all.iter().zip(&given) {
+        ui.wait_for("both", || way.result().is_some());
+        assert_eq!(way.result(), Some(Ok(())));
+    }
+    assert_eq!(implementations(), before);
+    for (_, _, view) in &all {
+        assert_eq!(view.take().len(), 4);
+    }
+}
+
+/// AppKit asks for one view whether it takes the click that brings its window to the front.
+/// That answer is for this question, and no other view hears of it.
+fn only_the_view_itself_takes_the_first_click() {
+    let (view, other) = (Recorder::new(), Recorder::new());
+    let (ui, _, host) = form(&view);
+    view.take();
+    let answers = Rc::new(RefCell::new(Vec::new()));
+    let own = Rc::clone(&answers);
+    view.on(move |view, line| {
+        if line.starts_with("down") {
+            let mut answers = own.borrow_mut();
+            answers.push(view.acceptsFirstMouse(None));
+            answers.push(other.acceptsFirstMouse(None));
+        }
+    });
+    for _ in 0..2 {
+        give(&ui, host, &click(20.0, 30.0)).unwrap();
+        assert!(!view.acceptsFirstMouse(None));
+    }
+    assert_eq!(answers.take(), [false; 4]);
+    assert_eq!(view.take().len(), 4);
+}
+
+// ------------------------------------------------------------------ keys -----
+
+fn keys_stop_when_the_focus_goes_elsewhere() {
+    let _layout = Layout::new(&GERMAN);
+    let view = Recorder::new();
+    let (ui, window, host) = form(&view);
+    let native = ui.native(window);
+    let field = NSTextField::textFieldWithString(&NSString::from_str(""), main_thread());
+    field.setFrame(rect(100.0, 24.0));
+    native.contentView().unwrap().addSubview(&field);
+    let to = field.clone();
+    view.on(move |view, line| {
+        if line.starts_with("key \"b\"") {
+            view.window().unwrap().makeFirstResponder(Some(&to));
+        }
+    });
+    native.makeFirstResponder(Some(&view));
+    view.take();
+    let why = refusal(&ui, host, &keys(&["a", "b", "a", "a"]));
+    assert!(why.starts_with("after 2 of 4 keys: "), "{why}");
+    assert!(why.contains("focus"), "{why}");
+    // The release of the last one is nobody's.
+    let seen = view.take();
+    assert_eq!(seen.len(), 3, "{seen:?}");
+    assert_eq!(field.stringValue().to_string(), "");
+
+    // Into a field for a password in the same widget.
+    drop(ui);
+    let view = Recorder::new();
+    let secret = NSSecureTextField::initWithFrame(
+        NSSecureTextField::alloc(main_thread()),
+        rect(100.0, 24.0),
+    );
+    view.addSubview(&secret);
+    let (ui, window, host) = form(&view);
+    let to = secret.clone();
+    view.on(move |view, line| {
+        if line.starts_with("key ") {
+            view.window().unwrap().makeFirstResponder(Some(&to));
+        }
+    });
+    ui.native(window).makeFirstResponder(Some(&view));
+    let why = refusal(&ui, host, &HostInput::Text("ab".into()));
+    assert!(why.starts_with("after 1 of 2 keys: "), "{why}");
+    assert!(why.contains("password"), "{why}");
+    assert_eq!(secret.stringValue().to_string(), "");
+}
+
+/// A key copies if it types a C alone, with Shift or with Command, and where the C is on a
+/// keyboard of the USA. A text is given whole or not at all.
+fn the_keys_of_the_clipboard_are_refused_in_every_layout() {
+    let layout = Layout::new(&GERMAN);
+    let view = Recorder::new();
+    let (ui, window, host) = form(&view);
+    ui.native(window).makeFirstResponder(Some(&view));
+    view.take();
+    let refused = |keys_: &[&str]| {
+        for key in keys_ {
+            let why = refusal(&ui, host, &keys(&["Left", key]));
+            assert!(why.contains("clipboard"), "{key}: {why}");
+        }
+    };
+    refused(&["Ctrl+c", "Ctrl+x", "Ctrl+v", "Ctrl+Shift+v", "Ctrl+Alt+c"]);
+    for text in ["a\u{1f600}", "a\u{b4}", "a\u{e9}"] {
+        let why = refusal(&ui, host, &HostInput::Text(text.into()));
+        assert!(why.contains("no key of the keyboard types"), "{why}");
+    }
+    layout.change(&DVORAK);
+    refused(&["Ctrl+c", "Ctrl+x", "Ctrl+v", "Ctrl+j", "Ctrl+q"]);
+    layout.change(&RUSSIAN);
+    refused(&["Ctrl+\u{441}", "Ctrl+\u{448}"]);
+    assert_eq!(view.take(), [""; 0]);
+    layout.change(&DVORAK);
+    give(&ui, host, &keys(&["Ctrl+a"])).unwrap();
+    assert_eq!(view.take().len(), 4);
+}
+
+/// Neither that of the program nor the Menus of the Window.
+fn a_key_with_command_does_not_reach_the_bar() {
+    let _layout = Layout::new(&GERMAN);
+    let view = Recorder::new();
+    view.ivars().passes_keys.set(true);
+    let (ui, window, host) = form(&view);
+    let menu = ui.text(WidgetKind::Menu, "Edit");
+    let bold = ui.text(WidgetKind::MenuItem, "Bold");
+    ui.set(bold, PropertyId::Shortcut, "Ctrl+D");
+    ui.app.append(menu, bold).unwrap();
+    ui.app.append(window, menu).unwrap();
+    ui.listen(bold, EventKind::Click);
+    ui.settle();
+    let chosen = Target::new();
+    let (bar, inside) = (NSMenu::new(main_thread()), NSMenu::new(main_thread()));
+    for key in ["b", "d", "\u{1b}"] {
+        inside.addItem(&item("An item", key, &chosen));
+    }
+    let top = item("Top", "", &chosen);
+    top.setSubmenu(Some(&inside));
+    bar.addItem(&top);
+    let before = platform().mainMenu();
+    platform().setMainMenu(Some(&bar));
+    ui.native(window).makeFirstResponder(Some(&view));
+    view.take();
+    give(&ui, host, &keys(&["Ctrl+b", "Ctrl+d", "Escape"])).unwrap();
+    platform().setMainMenu(before.as_deref());
+    ui.settle();
+    assert_eq!(chosen.ivars().get(), 0);
+    assert!(!ui.has_event(EventKind::Click));
+    let seen = view.take();
+    let count = seen.iter().filter(|line| line.starts_with("key \""));
+    assert_eq!(count.count(), 3, "{seen:?}");
+}
+
+fn an_input_method_gets_no_keys() {
+    extern "C-unwind" fn source(_: &AnyObject, _: Sel) -> *mut NSString {
+        let source = NSString::from_str("com.apple.inputmethod.Kotoeri.RomajiTyping.Japanese");
+        Retained::autorelease_return(source)
+    }
+    let _layout = Layout::new(&GERMAN);
+    let field = NSTextField::textFieldWithString(&NSString::from_str(""), main_thread());
+    let (ui, _, host) = form(&field);
+    field.window().unwrap().makeFirstResponder(Some(&field));
+    let class = NSTextInputContext::class();
+    let name = sel!(selectedKeyboardInputSource);
+    // SAFETY: the function has the signature of the method.
+    let method = unsafe { StandIn::new(class, name, source as *const ()) };
+    let why = refusal(&ui, host, &HostInput::Text("a".into()));
+    assert!(why.contains("an input method is on"), "{why}");
+    assert_eq!(field.stringValue().to_string(), "");
+    drop(method);
+    give(&ui, host, &HostInput::Text("a".into())).unwrap();
+    assert_eq!(field.stringValue().to_string(), "a");
+}
+
+// ------------------------------------------ what follows the real pointer -----
+
+fn nothing_moves_the_window() {
+    let view = Recorder::new();
+    let (ui, window, host) = form(&view);
+    let native = ui.native(window);
+    let before = native.frame();
+    view.take();
+    let all = [click(20.0, 30.0), drag(&[(20.0, 30.0), (90.0, 30.0)])];
+    native.setMovableByWindowBackground(true);
+    view.ivars().moves_window.set(true);
+    for input in &all {
+        let why = refusal(&ui, host, input);
+        assert!(why.contains("mouseDownCanMoveWindow"), "{why}");
+    }
+    assert_eq!(view.take(), [""; 0]);
+    native.setMovableByWindowBackground(false);
+    give(&ui, host, &all[0]).unwrap();
+
+    // By the widget itself.
+    view.take();
+    let down: Rc<RefCell<Option<Retained<NSEvent>>>> = Rc::default();
+    view.on(move |view, line| {
+        if line.starts_with("down") {
+            let event = platform().currentEvent().unwrap();
+            view.window().unwrap().performWindowDragWithEvent(&event);
+            down.replace(Some(event));
+        }
+    });
+    for (input, kind) in all.iter().zip(["clicks", "places"]) {
+        let why = refusal(&ui, host, input);
+        assert!(why.contains("performWindowDragWithEvent"), "{why}");
+        assert!(why.starts_with("after 1 of ") || kind == "clicks", "{why}");
+        let seen = view.take();
+        assert_eq!(seen.len(), 2, "{seen:?}");
+    }
+    assert_eq!(native.frame(), before);
+}
+
+define_class!(
+    /// What drags, without being a view or saying that it is an `NSDraggingSource`.
+    // SAFETY: `NSObject` has no requirements, and there is no `Drop`.
+    #[unsafe(super = NSObject)]
+    #[thread_kind = MainThreadOnly]
+    #[ivars = RefCell<Vec<usize>>]
+    struct Source;
+
+    impl Source {
+        #[unsafe(method(draggingSession:endedAtPoint:operation:))]
+        fn ended(&self, _: &AnyObject, _: NSPoint, operation: usize) {
+            self.ivars().borrow_mut().push(operation);
+        }
+    }
+);
+
+/// macOS would take the real pointer for it, and drop what is dragged wherever that is.
+fn nothing_is_dragged_out_of_the_widget() {
+    let view = Recorder::new();
+    let (ui, _, host) = form(&view);
+    view.take();
+    let source = Source::alloc(main_thread()).set_ivars(RefCell::default());
+    // SAFETY: the initializer of `NSObject`.
+    let source: Retained<Source> = unsafe { msg_send![super(source), init] };
+    let way = drag(&[(20.0, 30.0), (40.0, 30.0), (90.0, 30.0), (95.0, 30.0)]);
+    for old in [false, true] {
+        let own = source.clone();
+        view.on(move |view, line| {
+            if line.starts_with("dragged 40") {
+                let event = platform().currentEvent().unwrap();
+                let none: Option<&AnyObject> = None;
+                // SAFETY: the signatures of `NSView`. Neither has anything to drag, should it
+                // ever reach AppKit.
+                unsafe {
+                    if old {
+                        let image = nativane_appkit::objc2_app_kit::NSImage::new();
+                        let () = msg_send![view, dragImage: &*image, at: NSPoint::ZERO,
+                            offset: NSSize::ZERO, event: &*event, pasteboard: none,
+                            source: &*own, slideBack: false];
+                    } else {
+                        let items = objc2_foundation::NSArray::<AnyObject>::new();
+                        let session: Option<Retained<AnyObject>> = msg_send![view,
+                            beginDraggingSessionWithItems: &*items, event: &*event,
+                            source: &*own];
+                        assert!(session.is_some());
+                    }
+                }
+            }
+        });
+        let why = refusal(&ui, host, &way);
+        assert!(why.starts_with("after 2 of 4 places: "), "{why}");
+        assert!(why.contains("drag something out"), "{why}");
+        let all = ["down 20,30 0 x1", "dragged 40,30 0", "up 40,30 0 x1"];
+        assert_eq!(view.take(), all);
+        ui.pass();
+        let ended: &[usize] = if old { &[] } else { &[0] };
+        assert_eq!(source.ivars().take(), ended);
+    }
+    drop(ui);
+
+    // What is selected in a text, which AppKit drags, and then nothing is.
+    let text = NSTextView::initWithFrame(NSTextView::alloc(main_thread()), rect(200.0, 80.0));
+    text.setString(&NSString::from_str("Some text"));
+    let (ui, _, host) = form(&text);
+    text.setSelectedRange(NSRange::new(0, 9));
+    let way = drag(&[(8.0, 6.0), (40.0, 6.0)]);
+    let why = refusal(&ui, host, &way);
+    assert!(why.contains("would begin to drag something out"), "{why}");
+    assert_eq!(text.selectedRange(), NSRange::new(0, 9));
+    text.setSelectedRange(NSRange::new(0, 0));
+    give(&ui, host, &way).unwrap();
+    assert!(text.selectedRange().length > 0);
 }

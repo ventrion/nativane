@@ -28,7 +28,7 @@ headless = ["dep:nativane-headless"]
 # Lets another program inspect an application that is started with
 # NATIVANE_INSPECT=1. ADR 0012 has the reason why it is on by default, and what
 # it costs.
-inspect = ["dep:nativane-inspect", "nativane-gtk?/host-input"]
+inspect = ["dep:nativane-inspect", "nativane-gtk?/host-input", "nativane-appkit?/host-input"]
 # What the tests in C need to act as the user: tests/c/support.h. Not for a
 # library that is given to others.
 test-support = []

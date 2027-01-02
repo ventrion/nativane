@@ -17,7 +17,7 @@ mod dialog;
 mod embedded;
 #[cfg(target_os = "macos")]
 mod files;
-#[cfg(target_os = "macos")]
+#[cfg(all(target_os = "macos", feature = "host-input"))]
 mod host_input;
 #[cfg(target_os = "macos")]
 mod image;
@@ -83,6 +83,7 @@ fn main() -> std::process::ExitCode {
             }
         });
         let name = name.to_str().unwrap();
+        #[allow(unused_mut)]
         let mut all = lifecycle::CHILDREN
             .iter()
             .chain(embedded::CHILDREN)
@@ -93,6 +94,8 @@ fn main() -> std::process::ExitCode {
             .chain(scale::CHILDREN)
             .chain(image::CHILDREN)
             .chain(menu::CHILDREN);
+        #[cfg(feature = "host-input")]
+        let mut all = all.chain(host_input::CHILDREN);
         let (_, run) = all.find(|(found, _)| *found == name).expect("a function");
         objc2::rc::autoreleasepool(|_| run());
         println!("{}", support::DONE);
@@ -112,6 +115,7 @@ fn main() -> std::process::ExitCode {
         dialog::TESTS,
         embedded::TESTS,
         files::TESTS,
+        #[cfg(feature = "host-input")]
         host_input::TESTS,
         image::TESTS,
         input::TESTS,

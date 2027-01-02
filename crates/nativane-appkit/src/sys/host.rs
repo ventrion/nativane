@@ -3,7 +3,7 @@
 use std::cell::Cell;
 
 use objc2::rc::Retained;
-use objc2::runtime::AnyClass;
+use objc2::runtime::{AnyClass, AnyObject};
 use objc2::{DefinedClass, MainThreadMarker, MainThreadOnly, define_class, msg_send};
 use objc2_app_kit::{NSEvent, NSView};
 use objc2_foundation::NSPoint;
@@ -101,7 +101,7 @@ fn drop_focus_in(view: &NSView) {
 
 /// The name of the class of a view, also if somebody watches it, for which macOS
 /// makes a class of its own.
-pub(crate) fn class_name(view: &NSView) -> String {
+pub(crate) fn class_name(view: &AnyObject) -> String {
     // SAFETY: a method of every object.
     let class: &AnyClass = unsafe { msg_send![view, class] };
     class.name().to_string_lossy().into_owned()
