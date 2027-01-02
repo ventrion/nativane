@@ -25,7 +25,7 @@ Nearly every application has a form, and these gaps are met first: a **password 
 
 To be decided first: whether a password is a kind of its own or a property of TextInput, what an agent may see of it (nothing of the text), what a date is in each language without a dependency, and how a timer ends with what it belongs to.
 
-**A status that screen readers announce,** such as "Welcome, Bo!" after a form was sent, and the error at a field while one types. *Open: the owner decides on the [proposal](proposals/announce.md).*
+**A status that screen readers announce,** such as "Welcome, Bo!" after a form was sent, and the error at a field while one types. The owner has agreed to the [proposal](proposals/announce.md).
 
 ## 0.5.0: pictures and data
 
