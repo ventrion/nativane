@@ -3,6 +3,7 @@
 
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::mpsc::channel;
 
 use nativane_core::{
     Action, ActionError, Application, EventKind, MenuRole, PropertyId, Value, WidgetKind,
@@ -18,7 +19,7 @@ use nativane_win32::windows::Win32::UI::WindowsAndMessaging as wm;
 use crate::common::menu::*;
 use crate::common::resize::until;
 use crate::common::table::{files, selected};
-use crate::support::{client, content, handled, outer, post, select, selection};
+use crate::support::{Ui, alone, client, content, handled, outer, post, select, selection};
 use crate::user::{
     bring_to_front, click_at, hold, move_pointer, press, press_button, release, type_text,
 };
@@ -684,6 +685,40 @@ fn quit_asks_the_window_and_all_can_go_at_any_time() {
 #[test]
 fn entries_are_named_for_assistive_technology() {
     named_and_found(Scene::new());
+}
+
+/// Windows keeps the names of all menus of the process with the thread that named the first
+/// one, and forgets them with it.
+#[test]
+fn entries_keep_their_names_when_another_thread_ends() {
+    let serial = alone();
+    let (named, is_named) = channel();
+    let (end, is_over) = channel::<()>();
+    let other = std::thread::spawn(move || {
+        let (app, win32) = nativane_win32::application().unwrap();
+        let window = app.create(WidgetKind::Window).unwrap();
+        app.set(window, PropertyId::Visible, false).unwrap();
+        let menu = app.create(WidgetKind::Menu).unwrap();
+        for (property, text) in [
+            (PropertyId::Text, "Other"),
+            (PropertyId::AccessibleLabel, "Another"),
+        ] {
+            app.set(menu, property, text).unwrap();
+        }
+        app.append(window, menu).unwrap();
+        nativane_win32::run_until(&app, &win32, || !app.is_turn_requested()).unwrap();
+        named.send(()).unwrap();
+        let _ = is_over.recv();
+    });
+    is_named.recv().unwrap();
+    let scene = Scene::with(Ui::start(serial, None, None));
+    scene
+        .ui
+        .set(scene.file, PropertyId::AccessibleLabel, "Files");
+    scene.ui.settle();
+    end.send(()).unwrap();
+    other.join().unwrap();
+    named_and_found(scene);
 }
 
 #[test]
