@@ -36,6 +36,7 @@ use crate::dialog::{Opened, Sheets};
 use crate::embedded::{self, Embedded, Tabbed};
 use crate::event_loop::{self, Requests};
 use crate::files::FileDialog;
+use crate::focus::Chain;
 use crate::host::{self, Content};
 use crate::list::{Item, List, is_row};
 use crate::menu::Entry;
@@ -1030,14 +1031,13 @@ impl Shared {
     }
 
     /// Tells the views of a window which one is next with Tab: the order of the tree,
-    /// and in a NativeHost that of its content.
-    pub fn order_tab(&self, window: NodeId) {
-        let Some((content, views)) = self.controls_at_hand(window) else {
-            return;
-        };
+    /// and in a NativeHost that of its content. Returns it, but for a Message, in which are
+    /// no nodes.
+    pub fn order_tab(&self, window: NodeId) -> Option<Chain> {
+        let (content, views) = self.controls_at_hand(window)?;
         if let Some(question) = self.question(window) {
             question.chain(&content);
-            return;
+            return None;
         }
         // The content view does not take the focus. It stands for the place before
         // the first control and after the last, where Tab begins.
@@ -1049,6 +1049,7 @@ impl Shared {
             host::link(shell, &content);
         }
         let mut entered = Vec::new();
+        let mut stops = Vec::new();
         self.choose_stops(&views);
         for (node, view) in views {
             let view = match self.native(node) {
@@ -1065,6 +1066,7 @@ impl Shared {
                 None => view,
             };
             host::link(&last, &view);
+            let first = view.clone();
             last = view;
             // Not into one that the user cannot reach. AppKit passes over what is
             // hidden, but knows nothing of the rest.
@@ -1079,10 +1081,17 @@ impl Shared {
                 host::link(&last, &view);
                 last = view;
             }
+            stops.push((node, first, last.clone()));
         }
         // Without anything after a shell, Tab goes around in it.
-        host::link_anew(&last, exit.as_deref().unwrap_or(&content));
+        let behind = exit.unwrap_or_else(|| content.clone());
+        host::link_anew(&last, &behind);
         entered.into_iter().for_each(|node| self.note_order(node));
+        Some(Chain {
+            before: content,
+            stops,
+            behind,
+        })
     }
 
     /// Takes the control or the window of a node that is gone off the screen.
@@ -2245,6 +2254,11 @@ impl Backend for AppKitBackend {
 
     fn observe(&self, node: NodeId) -> Option<Observed> {
         self.shared.busy(|| self.shared.observed(node))
+    }
+
+    fn focused(&self, root: NodeId) -> Option<NodeId> {
+        let shared = &self.shared;
+        shared.busy(|| shared.focused_in(root))
     }
 
     fn has_focus(&self, node: NodeId) -> bool {

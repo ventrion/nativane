@@ -8,6 +8,8 @@ use objc2::{DefinedClass, MainThreadMarker, MainThreadOnly, define_class, msg_se
 use objc2_app_kit::{NSEvent, NSView};
 use objc2_foundation::NSPoint;
 
+use crate::backend::all_backends;
+
 define_class!(
     /// The view of a NativeHost, around that of the application.
     // SAFETY: `NSView` has no requirements for these methods, and there is no `Drop`.
@@ -50,7 +52,14 @@ define_class!(
         /// Whoever takes the view away: it does not leave the focus to the next one.
         #[unsafe(method(willRemoveSubview:))]
         fn will_remove_subview(&self, view: &NSView) {
-            super::classes::guard(|| drop_focus_in(view));
+            super::classes::guard(|| {
+                if drop_focus_in(view) {
+                    for shared in all_backends() {
+                        let host = shared.node_of(self);
+                        host.into_iter().for_each(|host| shared.sink.focus_lost(host));
+                    }
+                }
+            });
             // SAFETY: with what this method was called with.
             unsafe { msg_send![super(self), willRemoveSubview: view] }
         }
@@ -87,16 +96,19 @@ fn redraw_in(view: &NSView) {
     }
 }
 
-/// Has the window take the focus from what is in a view, or from the view itself.
-fn drop_focus_in(view: &NSView) {
+/// Has the window take the focus from what is in a view, or from the view itself. Returns
+/// whether one of them had it.
+fn drop_focus_in(view: &NSView) -> bool {
     let Some(window) = view.window() else {
-        return;
+        return false;
     };
     let focus = window.firstResponder();
     let focus = focus.and_then(|focus| focus.downcast::<NSView>().ok());
-    if focus.is_some_and(|focus| focus.isDescendantOf(view)) {
+    let had_it = focus.is_some_and(|focus| focus.isDescendantOf(view));
+    if had_it {
         window.makeFirstResponder(None);
     }
+    had_it
 }
 
 /// The name of the class of a view, also if somebody watches it, for which macOS

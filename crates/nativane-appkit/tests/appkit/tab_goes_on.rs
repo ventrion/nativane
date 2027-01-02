@@ -2,11 +2,18 @@
 //! place where it was, and the focus is nowhere until then.
 
 use nativane_appkit::objc2_app_kit::NSEventModifierFlags;
-use nativane_core::{NodeId, PropertyId, WidgetKind};
+use nativane_core::{Align, NodeId, PropertyId, WidgetKind};
 
+use crate::list::list_of;
+use crate::native_host::two_fields;
 use crate::support::{BACK_TAB, TAB, Ui, handled};
 
-crate::tests![tab_goes_on_from_where_the_focus_was];
+crate::tests![
+    tab_goes_on_from_where_the_focus_was,
+    every_kind_of_neighbour_is_entered_at_the_right_end,
+    in_a_list_it_goes_on_in_the_rows_in_view,
+    a_dialog_gives_the_place_back,
+];
 
 /// A window with fields, and between them a group that comes and goes.
 struct Scene {
@@ -66,17 +73,18 @@ impl Scene {
 
     /// Presses Tab, or Shift and Tab, and says who has the focus then.
     fn tab(&self, is_back: bool) -> &'static str {
-        match is_back {
-            true => self
-                .ui
-                .press(self.window, NSEventModifierFlags::Shift, BACK_TAB),
-            false => self
-                .ui
-                .press(self.window, NSEventModifierFlags::empty(), TAB),
-        }
-        self.ui.settle();
+        tab(&self.ui, self.window, is_back);
         self.focused()
     }
+}
+
+/// Presses Tab in a window, or Shift and Tab.
+fn tab(ui: &Ui, window: NodeId, is_back: bool) {
+    match is_back {
+        true => ui.press(window, NSEventModifierFlags::Shift, BACK_TAB),
+        false => ui.press(window, NSEventModifierFlags::empty(), TAB),
+    }
+    ui.settle();
 }
 
 fn tab_goes_on_from_where_the_focus_was() {
@@ -112,4 +120,155 @@ fn tab_goes_on_from_where_the_focus_was() {
         }
     }
     assert_eq!(seen, wanted);
+}
+
+/// Gives a node the focus and takes it away with `lose`, and looks where Shift and Tab go
+/// from there, and where Tab does.
+#[track_caller]
+fn expect(
+    (ui, window): (&Ui, NodeId),
+    lost: NodeId,
+    lose: impl Fn(bool),
+    back: NodeId,
+    forward: NodeId,
+) {
+    for (is_back, target) in [(true, back), (false, forward)] {
+        handled(ui.app.focus(lost));
+        ui.settle();
+        assert!(ui.is_focused(lost));
+        lose(true);
+        ui.settle();
+        assert!(!ui.is_focused(lost));
+        tab(ui, window, is_back);
+        assert!(ui.is_focused(target), "back: {is_back}");
+        lose(false);
+        ui.settle();
+    }
+}
+
+#[track_caller]
+fn disabled(of: (&Ui, NodeId), lost: NodeId, back: NodeId, forward: NodeId) {
+    let lose = |is_lost: bool| of.0.set(lost, PropertyId::Enabled, !is_lost);
+    expect(of, lost, lose, back, forward);
+}
+
+/// Text fields, at which Tab stops with every setting, and between them what it goes into.
+fn every_kind_of_neighbour_is_entered_at_the_right_end() {
+    let ui = Ui::new();
+    let has_navigation = ui.has_keyboard_navigation();
+    let field = || ui.node(WidgetKind::TextInput, &[]);
+    let [one, two, four, five, on_page, hidden, last] = [(); 7].map(|()| field());
+    let host = ui.node(WidgetKind::NativeHost, &[]);
+    let view = ui.node(WidgetKind::ScrollView, &[]);
+    let inner = ui.node(WidgetKind::Column, &[]);
+    handled(ui.app.append(view, inner));
+    handled(ui.app.append(inner, four));
+    handled(ui.app.append(inner, five));
+    let tabs = ui.node(WidgetKind::Tabs, &[]);
+    for (name, field) in [("Page", on_page), ("Other", hidden)] {
+        let page = ui.text(WidgetKind::Tab, name);
+        handled(ui.app.append(tabs, page));
+        handled(ui.app.append(page, field));
+    }
+    let button = ui.text(WidgetKind::Button, "Button");
+    let (window, _) = ui.window(&[one, host, two, view, tabs, button, last]);
+    let (around, fields) = two_fields();
+    nativane_appkit::attach(&ui.app, host, &around).unwrap();
+    ui.settle();
+    let of = (&ui, window);
+
+    disabled(of, one, last, host);
+    assert!(fields[0].currentEditor().is_some());
+    disabled(of, two, host, four);
+    // The view in the host loses it, as the application takes it out.
+    let take_out = |is_lost: bool| match is_lost {
+        true => drop(nativane_appkit::detach(&ui.app, host).unwrap()),
+        false => nativane_appkit::attach(&ui.app, host, &around).unwrap(),
+    };
+    expect(of, host, take_out, one, two);
+    disabled(of, four, two, five);
+    // Not into the page that is not shown.
+    let to_button = if has_navigation { button } else { last };
+    let to_tabs = if has_navigation { tabs } else { five };
+    disabled(of, on_page, to_tabs, to_button);
+    disabled(of, button, on_page, last);
+    // Around at the ends.
+    let to_button = if has_navigation { button } else { on_page };
+    disabled(of, last, to_button, one);
+}
+
+fn in_a_list_it_goes_on_in_the_rows_in_view() {
+    let ui = Ui::new();
+    let [before, after] = [(); 2].map(|()| ui.node(WidgetKind::TextInput, &[]));
+    let (list, records) = list_of(&ui, 1000, 40.0, WidgetKind::TextInput, Align::Center);
+    let (window, _) = ui.window(&[before, list, after]);
+    ui.settle();
+    let scroll_to = |number: usize| {
+        let action = nativane_core::Action::ScrollToKey(number.to_string());
+        ui.app.perform(list, &action).unwrap();
+        ui.settle();
+    };
+    // Tab reaches the Checkbox in a row with the setting alone.
+    let has_navigation = ui.has_keyboard_navigation();
+    let first_in = |number: usize| {
+        let row = records.row(number);
+        if has_navigation { row.check } else { row.other }
+    };
+    let first = records.row(0);
+    disabled((&ui, window), first.check, list, first.other);
+    let back = if has_navigation { first.check } else { list };
+    disabled((&ui, window), first.other, back, first_in(1));
+    // The row stays, far above what is in view.
+    for is_back in [true, false] {
+        let lost = records.row(0).other;
+        handled(ui.app.focus(lost));
+        ui.settle();
+        ui.set(lost, PropertyId::Enabled, false);
+        ui.settle();
+        scroll_to(500);
+        let row = ui.app.list_rows(list).unwrap().1.start;
+        tab(&ui, window, is_back);
+        let target = if is_back { list } else { first_in(row) };
+        assert!(ui.is_focused(target), "back: {is_back}");
+        scroll_to(0);
+    }
+    // The List goes with all of it.
+    handled(ui.app.focus(records.row(1).check));
+    ui.settle();
+    handled(ui.app.destroy(list));
+    ui.settle();
+    tab(&ui, window, true);
+    assert!(ui.is_focused(before));
+}
+
+fn a_dialog_gives_the_place_back() {
+    let scene = Scene::new();
+    let ui = &scene.ui;
+    let before = scene.fields[1].1;
+    handled(ui.app.focus(before));
+    ui.settle();
+    ui.set(before, PropertyId::Enabled, false);
+    ui.settle();
+    let dialog = ui.node(WidgetKind::Dialog, &[]);
+    let column = ui.node(WidgetKind::Column, &[]);
+    handled(ui.app.append(dialog, column));
+    let inner = [(); 3].map(|()| ui.node(WidgetKind::TextInput, &[]));
+    for field in inner {
+        handled(ui.app.append(column, field));
+    }
+    handled(ui.app.open(dialog, scene.window));
+    ui.wait_for("the focus in the Dialog", || ui.is_focused(inner[0]));
+    handled(ui.app.focus(inner[1]));
+    ui.settle();
+    ui.set(inner[1], PropertyId::Visible, false);
+    ui.settle();
+    tab(ui, dialog, false);
+    assert!(ui.is_focused(inner[2]));
+    handled(ui.app.destroy(dialog));
+    ui.wait_for("the Window in front", || {
+        ui.native(scene.window).attachedSheet().is_none()
+    });
+    ui.settle();
+    assert_eq!(scene.focused(), "nobody");
+    assert_eq!(scene.tab(false), "after");
 }

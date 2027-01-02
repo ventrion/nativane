@@ -17,6 +17,7 @@ use objc2_app_kit::{NSAccessibility, NSApplication, NSColor, NSEvent, NSScreen, 
 use objc2_foundation::{NSPoint, NSRect, NSSize};
 
 use crate::backend::{Shared, all_backends};
+use crate::focus::has_keys_itself;
 use crate::host::find;
 use crate::presence;
 use crate::scale::Scale;
@@ -180,7 +181,9 @@ impl Shared {
     fn is_event_taken(&self, roots: &[NodeId], window: &NSWindow, event: &NSEvent) -> bool {
         self.note_click(window, event);
         if sys::is_tab(event) {
-            roots.iter().for_each(|root| self.order_tab(*root));
+            for root in roots {
+                self.order_tab(*root);
+            }
             let lists = roots.iter().flat_map(|root| self.list_positions(*root));
             let tabbed = Tabbed {
                 window: Weak::from_retained(&sys::retain_window(window)),
@@ -193,7 +196,13 @@ impl Shared {
                     shared.finish_tab();
                 }
             });
-            return false;
+            if !has_keys_itself(window) {
+                // In the tree, or in the program, where it may go without the core.
+                roots.iter().for_each(|root| self.sink.focus_gained(*root));
+                return false;
+            }
+            let mut asked = roots.iter();
+            return asked.any(|root| self.tab_from_place(*root, window, event));
         }
         let mut asked = roots.iter();
         if asked.any(|root| self.menu_asked(*root, window, event, false)) {

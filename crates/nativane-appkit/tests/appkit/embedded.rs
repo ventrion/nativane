@@ -39,6 +39,7 @@ tests![
     what_is_below_the_view_moves_with_the_height_for_its_width,
     tab_goes_into_the_tree_and_out_again_in_both_directions,
     tab_goes_around_where_nothing_else_is,
+    tab_goes_on_in_the_tree_and_out_of_it_from_where_the_focus_was,
     return_stays_in_the_tree_and_escape_leaves_it,
     a_primary_button_leaves_the_window_its_default_button,
     the_program_gives_the_view_the_focus,
@@ -617,6 +618,40 @@ fn tab_goes_around_where_nothing_else_is() {
     assert!(page.has_focus(inputs[0]));
     around.back();
     assert!(page.has_focus(inputs[1]));
+}
+
+/// A control in the tree loses the focus to nobody.
+fn tab_goes_on_in_the_tree_and_out_of_it_from_where_the_focus_was() {
+    let page = page();
+    let around = Around::new();
+    let [first, second] = [(); 2].map(|()| page.add(WidgetKind::TextInput, ""));
+    around.put(&page);
+    around.show();
+    page.settle();
+    // The places of the focus before, and where it is then.
+    let lose = |node, is_back| {
+        page.app.focus(node).unwrap();
+        page.settle();
+        assert!(page.has_focus(node));
+        page.set(node, PropertyId::Enabled, false);
+        page.settle();
+        assert!(!page.has_focus(first) && !page.has_focus(second));
+        if is_back {
+            around.back()
+        } else {
+            around.tap(TAB)
+        }
+        page.set(node, PropertyId::Enabled, true);
+        page.settle();
+    };
+    lose(first, false);
+    assert!(page.has_focus(second));
+    lose(second, true);
+    assert!(page.has_focus(first));
+    lose(second, false);
+    assert!(around.has_focus(&around.after));
+    lose(first, true);
+    assert!(around.has_focus(&around.before));
 }
 
 fn return_stays_in_the_tree_and_escape_leaves_it() {

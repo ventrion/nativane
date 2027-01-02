@@ -248,3 +248,46 @@ fn a_dialog_with_nothing_but_the_page_goes_around_the_rows() {
     press(&[VK_SHIFT], VK_TAB);
     page.wait_focus(list);
 }
+
+/// A control in the page loses the focus to nobody, and Tab goes on from there, in the page
+/// and out of it.
+#[test]
+fn tab_goes_on_from_where_the_focus_was_in_the_page() {
+    for is_dialog in [true, false] {
+        let scene = Scene::new();
+        let (page, around) = (&scene.page, &scene.around);
+        let [first, second] = ["one", "two"].map(|text| page.button(page.column, text));
+        if !is_dialog {
+            around.is_no_dialog();
+        }
+        around.come_to_front();
+        page.wait_shown(second);
+        let lose = |node| {
+            page.app.focus(node).unwrap();
+            page.wait_focus(node);
+            page.set(node, PropertyId::Enabled, false);
+            wait_for("nobody to have it", || !page.has_focus(node));
+        };
+        let enable = |node| page.set(node, PropertyId::Enabled, true);
+        lose(first);
+        press(&[], VK_TAB);
+        page.wait_focus(second);
+        enable(first);
+        lose(second);
+        press(&[VK_SHIFT], VK_TAB);
+        page.wait_focus(first);
+        enable(second);
+        lose(second);
+        press(&[], VK_TAB);
+        if !is_dialog {
+            // Nothing leads out of the page, so it goes around.
+            page.wait_focus(first);
+            continue;
+        }
+        wait_for("the focus behind the page", || focus() == around.button);
+        enable(second);
+        lose(first);
+        press(&[VK_SHIFT], VK_TAB);
+        wait_for("the focus before the page", || focus() == around.edit);
+    }
+}

@@ -322,6 +322,7 @@ pub(crate) fn is_taken(message: &sys::Taken) -> bool {
             .iter()
             .filter(|shared| shared.embedded_in(around).is_some());
         shared.for_each(|shared| {
+            shared.focus_is_around(around);
             shared.choose_tab_stops();
             sys::post(shared.hub, TABBED);
         });
@@ -354,7 +355,8 @@ impl Shared {
         }
         if message.is_tab() {
             self.choose_tab_stops();
-            let is_taken = self.tab_in_list(message, target, sys::top(target), false);
+            let is_taken = target == content && self.tab_from_place(message, content, false)
+                || self.tab_in_list(message, target, sys::top(target), false);
             sys::post(self.hub, TABBED);
             return is_taken;
         }
@@ -372,8 +374,9 @@ impl Shared {
 
     fn move_with_tab(&self, message: &sys::Taken, target: HWND, window: HWND) -> bool {
         self.choose_tab_stops();
-        let is_handled =
-            self.tab_in_list(message, target, window, true) || message.is_for_dialog(window);
+        let is_handled = target == window && self.tab_from_place(message, window, true)
+            || self.tab_in_list(message, target, window, true)
+            || message.is_for_dialog(window);
         self.forget_list_stops();
         is_handled
     }

@@ -2781,6 +2781,10 @@ impl Backend for Win32Backend {
         self.0.busy(|| self.0.observed(node))
     }
 
+    fn focused(&self, root: NodeId) -> Option<NodeId> {
+        self.0.busy(|| self.0.focused_in(root))
+    }
+
     fn has_focus(&self, node: NodeId) -> bool {
         self.0.busy(|| self.0.is_focus_at(node))
     }
