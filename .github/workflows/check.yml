@@ -10,8 +10,12 @@ on:
       part:
         description: The job to run; windows is both of its jobs
         type: choice
-        options: [all, core, gtk, web, browser, windows, windows-backend, windows-bindings, macos, cpp-install, csharp]
+        options: [all, core, gtk, web, browser, windows, windows-backend, windows-bindings, macos, cpp-install, csharp, nvda]
         default: all
+      nvda:
+        description: "For the part nvda: more programs and steps, a zip in Base64"
+        type: string
+        default: ""
   pull_request:
     types: [labeled]
 
@@ -478,3 +482,58 @@ jobs:
           else
             scripts/reference-setup.sh csharp
           fi
+
+  # The trial with the screen reader NVDA (scripts/windows/nvda). It tests
+  # nothing: somebody reads what it wrote down. Not a part of "all".
+  nvda:
+    if: inputs.part == 'nvda'
+    runs-on: windows-2025
+    timeout-minutes: 40
+    env:
+      CARGO_INCREMENTAL: "0"
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install Rust
+        run: |
+          rustup toolchain install 1.98 --profile minimal
+          rustup default 1.98
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            target
+          key: nvda-${{ runner.os }}-${{ hashFiles('**/Cargo.lock') }}
+          restore-keys: |
+            nvda-${{ runner.os }}-
+            windows-${{ runner.os }}-
+      - name: Build the examples and the library for Python
+        run: |
+          cargo build --locked -p nativane --features inspect --examples
+          cargo build --locked -p nativane-canvas --example chart --example stars
+          cargo build --locked -p nativane-ffi
+      - name: Try with NVDA
+        env:
+          NVDA_EXTRA: ${{ inputs.nvda }}
+          PYTHONPATH: ${{ github.workspace }}/bindings/python/src
+          NATIVANE_LIBRARY: ${{ github.workspace }}/target/debug/nativane_ffi.dll
+        run: |
+          $steps = @("scripts/windows/nvda/steps.txt")
+          if ($env:NVDA_EXTRA) {
+            [IO.File]::WriteAllBytes("$env:RUNNER_TEMP/extra.zip", [Convert]::FromBase64String($env:NVDA_EXTRA))
+            Expand-Archive "$env:RUNNER_TEMP/extra.zip" extra
+            $own = @(Get-ChildItem extra/steps*.txt | Sort-Object Name | ForEach-Object FullName)
+            if ($own) { $steps = $own }
+          }
+          scripts/windows/nvda/trial.ps1 -Steps $steps
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: "!cancelled()"
+        with:
+          name: nvda-trial
+          path: nvda-out
+          retention-days: 14
