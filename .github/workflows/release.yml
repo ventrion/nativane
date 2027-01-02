@@ -80,6 +80,8 @@ jobs:
           sudo apt-get update && sudo apt-get install -y --no-install-recommends
           libgtk-4-dev libwebkitgtk-6.0-dev
       - run: scripts/release/crates.sh check
+      # With the Rust of `rust-version`, not with that of the release.
+      - run: scripts/release/crates.sh msrv
 
   # On the oldest systems that have what the library needs, so that it works on newer ones.
   library:
