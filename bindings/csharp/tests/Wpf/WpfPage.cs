@@ -5,6 +5,7 @@ using System.Windows;
 using System.Windows.Input;
 using System.Windows.Interop;
 using System.Windows.Media;
+using System.Windows.Threading;
 using Nativane;
 using Nativane.Win32;
 
@@ -16,6 +17,7 @@ internal sealed partial class WpfPage : HwndHost
     private readonly Nativane.App app;
     private readonly Func<Ui, Nativane.Window> build;
     private nint page;
+    private nint left;
 
     internal WpfPage(Nativane.App app, Func<Ui, Nativane.Window> build)
     {
@@ -37,7 +39,18 @@ internal sealed partial class WpfPage : HwndHost
             page = build(ui).Widget();
             SetParent(page, parent.Handle);
         });
-        System.Windows.Window.GetWindow(this)!.Closed += (_, _) => Dispose();
+        var around = System.Windows.Window.GetWindow(this)!;
+        around.Closed += (_, _) => Dispose();
+        // The field that has the focus when the user goes to another window gets it back, after WPF
+        // has given it to the one that Tab led to first.
+        around.Deactivated += (_, _) => left = IsChild(page, GetFocus()) != 0 ? GetFocus() : 0;
+        around.Activated += (_, _) => Dispatcher.BeginInvoke(DispatcherPriority.Input, () =>
+        {
+            if (left != 0 && around.IsActive)
+            {
+                SetFocus(left);
+            }
+        });
         return new HandleRef(this, page);
     }
 
@@ -109,6 +122,9 @@ internal sealed partial class WpfPage : HwndHost
 
     [LibraryImport("user32")]
     private static partial nint SetParent(nint window, nint parent);
+
+    [LibraryImport("user32")]
+    private static partial int IsChild(nint window, nint child);
 
     [LibraryImport("user32")]
     private static partial nint GetFocus();
