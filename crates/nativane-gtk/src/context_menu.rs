@@ -42,6 +42,8 @@ pub(crate) struct Open {
 fn fit(popover: &gtk4::PopoverMenu) {
     let popover = popover.downgrade();
     // GTK shows those lines in an idle that it has asked for before this one.
+    // It may wait while the loop is never idle: only the size is at stake, which nobody
+    // waits for.
     glib::idle_add_local_once(move || {
         if let Some(popover) = popover.upgrade().filter(|popover| popover.is_mapped()) {
             popover.queue_resize();

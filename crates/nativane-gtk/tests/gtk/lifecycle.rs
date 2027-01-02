@@ -4,11 +4,11 @@
 use std::cell::Cell;
 use std::rc::Rc;
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::time::{Duration, Instant};
 
 use gtk4::prelude::*;
-use gtk4::{gio, glib};
+use gtk4::{gdk, gio, glib};
 use nativane_core::{Action, Capability, EventKind, PropertyId, WidgetKind};
 use nativane_gtk::RunError;
 
@@ -313,5 +313,94 @@ fn a_hosted_widget_is_free_when_run_returns() {
             assert_eq!(area.parent(), None);
             assert_eq!(spare.parent(), None);
         }
+    });
+}
+
+/// A source that is always ready, like GTK where a layout never settles: nothing of a
+/// lower priority runs then.
+fn keep_busy() -> glib::SourceId {
+    let priority = glib::Priority::from(i32::try_from(gdk::PRIORITY_REDRAW).unwrap());
+    glib::idle_add_local_full(priority, || glib::ControlFlow::Continue)
+}
+
+#[test]
+fn a_turn_for_another_thread_does_not_wait_for_an_idle_loop() {
+    gtk_test(|| {
+        let ui = Ui::new();
+        let window = ui.window(200., 100.);
+        let label = ui.add(window, WidgetKind::Label, &[]);
+        ui.settle();
+        let shown: gtk4::Label = ui.widget(label);
+        let busy = keep_busy();
+        let poster = ui.app.poster();
+        std::thread::spawn(move || {
+            poster
+                .post(move |app| app.set(label, PropertyId::Text, "told").unwrap())
+                .unwrap();
+        })
+        .join()
+        .unwrap();
+        wait_until("the turn", || shown.text() == "told");
+        // And one that a turn before it has asked for.
+        ui.set(label, PropertyId::Text, text("again"));
+        wait_until("the next turn", || shown.text() == "again");
+        busy.remove();
+    });
+}
+
+#[test]
+fn a_thread_that_sends_without_pause_leaves_the_window_drawn_and_usable() {
+    gtk_test(|| {
+        let ui = Ui::new();
+        let window = ui.window(200., 100.);
+        // By which the user of the tests finds it.
+        ui.set(window, PropertyId::Title, text("without pause"));
+        let column = ui.add(window, WidgetKind::Column, &[]);
+        let label = ui.add(column, WidgetKind::Label, &[]);
+        let button = ui.add(column, WidgetKind::Button, &[]);
+        ui.listen(button, EventKind::Click);
+        ui.settle();
+        let shown = ui.gtk_window(window);
+        let drawn = Rc::new(Cell::new(0));
+        let count = Rc::clone(&drawn);
+        let clock = shown.frame_clock().unwrap();
+        let painted = clock.connect_after_paint(move |_| count.set(count.get() + 1));
+
+        let (sent, taken) = (Arc::new(AtomicU64::new(0)), Arc::new(AtomicU64::new(0)));
+        let stop = Arc::new(AtomicBool::new(false));
+        let poster = ui.app.poster();
+        let (is_over, arrived) = (Arc::clone(&stop), Arc::clone(&taken));
+        let sender = std::thread::spawn(move || {
+            while !is_over.load(Ordering::SeqCst) {
+                let number = sent.fetch_add(1, Ordering::SeqCst);
+                // Not an ever longer queue.
+                if number > arrived.load(Ordering::SeqCst) + 1000 {
+                    sent.fetch_sub(1, Ordering::SeqCst);
+                    std::thread::yield_now();
+                    continue;
+                }
+                let arrived = Arc::clone(&arrived);
+                let posted = poster.post(move |app| {
+                    let words = format!("number {number}");
+                    // What is still waiting when the test is over finds nothing.
+                    let _ = app.set(label, PropertyId::Text, words);
+                    arrived.fetch_add(1, Ordering::SeqCst);
+                });
+                if posted.is_err() {
+                    break;
+                }
+            }
+        });
+        wait_until("pictures", || drawn.get() >= 20);
+        let target: gtk4::Button = ui.widget(button);
+        User::at(&shown).click(&shown, &target);
+        let mut events = Vec::new();
+        wait_until("the click", || {
+            events.extend(ui.take_events());
+            !events.is_empty()
+        });
+        stop.store(true, Ordering::SeqCst);
+        sender.join().unwrap();
+        clock.disconnect(painted);
     });
 }

@@ -11,6 +11,7 @@ mod calls;
 use std::cell::{Cell, RefCell};
 use std::collections::VecDeque;
 use std::rc::Rc;
+use std::task::Poll;
 use std::time::{Duration, Instant};
 
 use gtk4::prelude::*;
@@ -81,9 +82,22 @@ async fn until(mut is_so: impl FnMut() -> bool) -> bool {
             return false;
         }
         // The loop handles events, turns and pictures meanwhile. With the priority of a turn, as
-        // one above it would keep the turns waiting in a program whose loop is slow.
+        // one above it would keep the turns waiting in a program whose loop is slow, and not
+        // longer than a turn waits for a loop that is never idle.
         let after = Duration::from_millis(1);
-        glib::timeout_future_with_priority(glib::Priority::DEFAULT_IDLE, after).await;
+        let idle = (after, glib::Priority::DEFAULT_IDLE);
+        let mut waits: Vec<_> = std::iter::once(idle)
+            .chain(backend::instead_of_idle())
+            .map(|(after, priority)| glib::timeout_future_with_priority(priority, after))
+            .collect();
+        std::future::poll_fn(|context| {
+            let mut waits = waits.iter_mut();
+            match waits.any(|wait| wait.as_mut().poll(context).is_ready()) {
+                true => Poll::Ready(()),
+                false => Poll::Pending,
+            }
+        })
+        .await;
     }
 }
 

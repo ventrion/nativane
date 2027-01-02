@@ -132,6 +132,12 @@ harness = false
 # It has an effect with GTK only.
 required-features = ["gtk", "inspect"]
 
+[[test]]
+name = "never_idle"
+harness = false
+# It has an effect with GTK only.
+required-features = ["gtk", "inspect"]
+
 [[example]]
 name = "guide_own_control"
 path = "../../docs/guides/own-control/guide_own_control.rs"
