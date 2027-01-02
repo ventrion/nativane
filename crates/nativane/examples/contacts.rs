@@ -148,6 +148,7 @@ fn build(ui: Ui) {
     let pages = ui
         .tabs()
         .id("pages")
+        .accessible_label("Sections")
         .grow(1)
         .enabled(&is_chosen)
         .value(page)

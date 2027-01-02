@@ -1584,6 +1584,9 @@ impl Shared {
                     BackendError::new(format!("Windows cannot make a window: {error}"))
                 })?;
                 sys::darken(handle, self.theme().is_dark);
+                if matches!(class, Class::Dialog | Class::Message) {
+                    self.names.set_dialog(handle);
+                }
                 self.handles.borrow_mut().insert(handle.0 as isize, node);
                 Ok(Window::new(handle, class))
             })

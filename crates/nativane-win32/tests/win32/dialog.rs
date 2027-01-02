@@ -5,14 +5,19 @@ use std::time::{Duration, Instant};
 
 use nativane_core::{EventKind, NodeId, PropertyId, Strings, Value, WidgetKind};
 use nativane_win32::windows::Win32::Foundation::{HWND, LPARAM, POINT, WPARAM};
+use nativane_win32::windows::Win32::UI::Accessibility::{
+    IUIAutomationElement9, ROLE_SYSTEM_DIALOG, UIA_LegacyIAccessibleRolePropertyId,
+};
 use nativane_win32::windows::Win32::UI::Input::KeyboardAndMouse::{
     GetActiveWindow, IsWindowEnabled, SetActiveWindow, VK_DOWN, VK_ESCAPE, VK_F4, VK_RETURN,
     VK_SHIFT, VK_SPACE, VK_TAB, VK_UP,
 };
 use nativane_win32::windows::Win32::UI::WindowsAndMessaging as wm;
-use nativane_win32::windows::core::w;
+use nativane_win32::windows::core::{Interface, w};
 use nativane_win32::{attach, control};
 
+use crate::common::message::ask;
+use crate::groups::element;
 use crate::support::{Ui, content, handled, outer, send};
 use crate::user::{bring_to_front, click_at, hold, press, release};
 
@@ -728,4 +733,34 @@ fn a_click_on_the_owner_leads_to_the_dialog() {
     press(&[], VK_RETURN);
     scene.expect(ok, EventKind::Click);
     assert!(scene.is_active(dialog));
+}
+
+#[test]
+fn a_screen_reader_hears_that_a_dialog_and_a_message_are_dialogs() {
+    let scene = Scene::new(Ui::new());
+    let ui = &scene.ui;
+    let text = ui.text(WidgetKind::Label, "These settings apply at once.");
+    let dialog = scene.dialog("Settings", &[text]);
+    ui.settle();
+    assert!(!is_a_dialog(ui.handle(scene.window)));
+    assert!(is_a_dialog(ui.handle(dialog)));
+    ui.app.destroy(dialog).unwrap();
+    let properties = [(PropertyId::Title, "Discard?")];
+    let message = ask(ui, scene.window, &properties);
+    ui.settle();
+    assert!(is_a_dialog(ui.handle(message)));
+}
+
+/// What UI Automation says of a window, which has to agree with the role of MSAA.
+fn is_a_dialog(window: HWND) -> bool {
+    // SAFETY: calls of interfaces that are there.
+    unsafe {
+        let element = element(window);
+        let role = element.GetCurrentPropertyValue(UIA_LegacyIAccessibleRolePropertyId);
+        let role = i32::try_from(&role.unwrap()).unwrap();
+        let by_role = role == ROLE_SYSTEM_DIALOG as i32;
+        let more: IUIAutomationElement9 = element.cast().unwrap();
+        assert_eq!(more.CurrentIsDialog().unwrap().as_bool(), by_role);
+        by_role
+    }
 }
