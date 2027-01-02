@@ -975,15 +975,21 @@ fn what_is_in_front_of_the_window_covers_it() {
     native.endSheet(&sheet);
     ui.wait_for("the sheet goes", || native.attachedSheet().is_none());
 
-    let panel = NSOpenPanel::openPanel(main_thread());
-    native.beginSheet_completionHandler(&panel, None);
-    ui.pass();
-    for input in &all {
-        let why = refusal(&ui, host, input);
-        assert!(why.contains("a sheet is in front"), "{why}");
+    // SAFETY: the method takes nothing. With a locked screen it has given nil.
+    let panel: Option<Retained<NSOpenPanel>> =
+        unsafe { msg_send![NSOpenPanel::class(), openPanel] };
+    if let Some(panel) = panel {
+        native.beginSheet_completionHandler(&panel, None);
+        ui.pass();
+        for input in &all {
+            let why = refusal(&ui, host, input);
+            assert!(why.contains("a sheet is in front"), "{why}");
+        }
+        native.endSheet(&panel);
+        ui.wait_for("the panel goes", || native.attachedSheet().is_none());
+    } else {
+        println!("macOS gives no panel");
     }
-    native.endSheet(&panel);
-    ui.wait_for("the panel goes", || native.attachedSheet().is_none());
 
     let modal = plain_window();
     let _modal = InFront::modal(&modal);
