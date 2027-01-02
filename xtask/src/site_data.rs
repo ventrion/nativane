@@ -272,16 +272,7 @@ mod tests {
         let methods = api["methods"].as_array().unwrap();
         assert!(!methods.is_empty());
         for method in methods {
-            let mut languages = method["languages"].clone();
-            // It has no function for a widget of the platform yet.
-            if ["content", "remove_content"]
-                .iter()
-                .any(|name| method["name"] == *name)
-            {
-                assert!(languages["typescript"].is_null());
-                languages["typescript"] = true.into();
-            }
-            in_all_languages(&languages, "a method");
+            in_all_languages(&method["languages"], "a method");
         }
         for record in api["records"].as_array().unwrap() {
             in_all_languages(&record["languages"], "a record method");

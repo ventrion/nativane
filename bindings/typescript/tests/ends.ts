@@ -1,12 +1,11 @@
 // Runs in a process of its own for ends.test.ts, which says how it is to end.
 
 import { writeSync } from "node:fs";
-import { setTimeout as after } from "node:timers/promises";
 
 import type { Button, Window } from "../src/generated.ts";
 import { native } from "../src/native.ts";
 import { run } from "../src/run.ts";
-import { acts, appOf, perform } from "./running.ts";
+import { acts, appOf, perform, stepped } from "./running.ts";
 
 const how = process.argv[2];
 /** At once, also if nothing runs any more after it. */
@@ -37,7 +36,7 @@ const running = run("org.example.Ends", (ui) => {
     while (true);
   });
 });
-await after(5);
+await stepped();
 say("runs");
 switch (how) {
   case "close": window.close(); break;

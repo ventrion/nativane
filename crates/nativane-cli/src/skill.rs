@@ -81,37 +81,39 @@ impl Language {
     }
 
     /// The reference of the language, and then the guide on controls of one's
-    /// own with its code, which there is none of for TypeScript yet.
+    /// own with its code.
     fn references(self) -> Vec<(String, &'static str)> {
         let (own, reference) = match self {
             Language::Cpp => (
-                Some(include_str!("../skill/reference/own-control-cpp.md")),
+                include_str!("../skill/reference/own-control-cpp.md"),
                 include_str!("../skill/reference/cpp.md"),
             ),
             Language::CSharp => (
-                Some(include_str!("../skill/reference/own-control-csharp.md")),
+                include_str!("../skill/reference/own-control-csharp.md"),
                 include_str!("../skill/reference/csharp.md"),
             ),
             Language::Go => (
-                Some(include_str!("../skill/reference/own-control-go.md")),
+                include_str!("../skill/reference/own-control-go.md"),
                 include_str!("../skill/reference/go.md"),
             ),
             Language::Python => (
-                Some(include_str!("../skill/reference/own-control-python.md")),
+                include_str!("../skill/reference/own-control-python.md"),
                 include_str!("../skill/reference/python.md"),
             ),
             Language::Rust => (
-                Some(include_str!("../skill/reference/own-control-rust.md")),
+                include_str!("../skill/reference/own-control-rust.md"),
                 include_str!("../skill/reference/rust.md"),
             ),
-            // It has no function for a widget of the platform yet.
-            Language::TypeScript => (None, include_str!("../skill/reference/typescript.md")),
+            Language::TypeScript => (
+                include_str!("../skill/reference/own-control-typescript.md"),
+                include_str!("../skill/reference/typescript.md"),
+            ),
         };
         let name = self.name();
-        let own = own.map(|own| (format!("{REFERENCES}/own-control-{name}.md"), own));
-        std::iter::once((format!("{REFERENCES}/{name}.md"), reference))
-            .chain(own)
-            .collect()
+        vec![
+            (format!("{REFERENCES}/{name}.md"), reference),
+            (format!("{REFERENCES}/own-control-{name}.md"), own),
+        ]
     }
 }
 

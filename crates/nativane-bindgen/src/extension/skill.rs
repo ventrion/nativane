@@ -7,10 +7,11 @@ use std::fmt::Write as _;
 use super::shapes::note;
 use super::{DRAW, Extension, ExtensionKind, NEW, ShapeType, go_package, text};
 use crate::cpp;
-use crate::csharp::{handler_name, name as cs_name};
+use crate::csharp::{handler_name as cs_handler, name as cs_name};
 use crate::go::{constant, name as go_name};
 use crate::reference::{row, with_note};
 use crate::rust::snake;
+use crate::typescript::{handler_name as ts_handler, kebab, name as ts_name};
 use crate::{Default, Enum, Property, Type, python, rust_binding};
 
 /// Generates `skills/<name>/SKILL.md`.
@@ -20,6 +21,7 @@ pub(super) fn generate(extension: &Extension) -> String {
     let kinds: Vec<_> = extension.kinds.iter().map(|k| k.name.as_str()).collect();
     let mut languages = vec!["Rust", "C++", "Python"];
     languages.extend(extension.go.iter().map(|_| "Go"));
+    languages.extend(extension.npm.iter().map(|_| "TypeScript"));
     languages.extend(extension.csharp.iter().map(|_| "C#"));
     let last = languages.pop().unwrap_or_default();
     let languages = format!("{} and {last}", languages.join(", "));
@@ -64,6 +66,13 @@ pub(super) fn generate(extension: &Extension) -> String {
         let import = format!("`import {} \"{module}\"`", go_package(module));
         row(&mut out, &["Go", &import]);
     }
+    if let Some(npm) = &extension.npm {
+        let package = format!(
+            "the package `{npm}`; `import {{ {} }} from \"{npm}\"`",
+            ts_name(&first)
+        );
+        row(&mut out, &["TypeScript", &package]);
+    }
     if let Some(namespace) = &extension.csharp {
         let package = format!("the namespace `{namespace}`; `using {namespace};`");
         row(&mut out, &["C#", &package]);
@@ -78,6 +87,9 @@ pub(super) fn generate(extension: &Extension) -> String {
             " In Go it is a `float64`, names are written `LikeThis`, and a signal goes to a method \
              of its own, whose name begins with `Bind`.",
         );
+    }
+    if extension.npm.is_some() {
+        out.push_str(" In TypeScript it is a `number`, and names are written `likeThis`.");
     }
     if extension.csharp.is_some() {
         out.push_str(
@@ -166,6 +178,9 @@ fn chains(out: &mut String, extension: &Extension, kind: &ExtensionKind) {
         cpp.join("\n    ."),
         python.join("\n    ."),
     );
+    if let Some(npm) = &extension.npm {
+        typescript_chain(out, extension, kind, npm);
+    }
     if let Some(namespace) = &extension.csharp {
         csharp_chain(out, extension, kind, namespace);
     }
@@ -198,6 +213,31 @@ fn chains(out: &mut String, extension: &Extension, kind: &ExtensionKind) {
     let _ = write!(out, "\n```go\n{package}.{}\n```\n", go.join(".\n    "));
 }
 
+/// The same chain in TypeScript.
+fn typescript_chain(out: &mut String, extension: &Extension, kind: &ExtensionKind, npm: &str) {
+    let own = ts_name(&make(kind));
+    let mut chain = vec![
+        format!("id(\"{}\")", make(kind)),
+        format!("accessibleLabel(\"{}\")", kind.name),
+    ];
+    if let Some(property) = extension.kind_properties(kind).next() {
+        let value = match property.default {
+            // As JavaScript writes it, without a `.0`.
+            Default::F64(value) => value.to_string(),
+            _ => literal(property, |_, value| format!("\"{}\"", kebab(value))),
+        };
+        chain.push(format!("{}({value})", ts_name(&property.name)));
+    }
+    if let Some(event) = kind.events.iter().find(|e| !kind.is_internal(&e.name)) {
+        chain.push(format!("{}(() => {{}})", ts_handler(&event.name)));
+    }
+    let _ = write!(
+        out,
+        "\n```ts\nimport {{ {own} }} from \"{npm}\";\n\n{own}(ui)\n  .{};\n```\n",
+        chain.join("\n  .")
+    );
+}
+
 /// The same chain in C#.
 fn csharp_chain(out: &mut String, extension: &Extension, kind: &ExtensionKind, namespace: &str) {
     let mut chain = vec![
@@ -213,7 +253,7 @@ fn csharp_chain(out: &mut String, extension: &Extension, kind: &ExtensionKind, n
             Some(_) => "_ => { }",
             None => "() => { }",
         };
-        chain.push(format!("{}({handler})", handler_name(&event.name)));
+        chain.push(format!("{}({handler})", cs_handler(&event.name)));
     }
     let _ = write!(
         out,
@@ -424,6 +464,10 @@ fn values(out: &mut String, extension: &Extension, one: &Enum) {
         out.push_str(" Go |");
         columns += 1;
     }
+    if extension.npm.is_some() {
+        out.push_str(" TypeScript |");
+        columns += 1;
+    }
     if extension.csharp.is_some() {
         out.push_str(" C# |");
         columns += 1;
@@ -442,6 +486,8 @@ fn values(out: &mut String, extension: &Extension, one: &Enum) {
             format!("`{}`", python::enum_value(&one.name, &value.name)),
         ];
         cells.extend(go.map(|package| format!("`{package}.{}`", constant(&one.name, &value.name))));
+        let typed = extension.npm.as_ref();
+        cells.extend(typed.map(|_| format!("`\"{}\"`", kebab(&value.name))));
         let csharp = extension.csharp.as_ref();
         cells.extend(csharp.map(|_| format!("`{}.{}`", one.name, cs_name(&value.name))));
         cells.push(text::plain(&value.doc));

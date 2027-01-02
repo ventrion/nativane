@@ -10,7 +10,7 @@ const { html, headings } = await markdown(page.body.replace(/<!--[\s\S]*?-->/g, 
 
 <Page
   title="Write an extension: your own widget"
-  description="Describe a widget of the platform once, and use it like a built-in control from Rust, C++, Python, Go and C#, with packages that others can install."
+  description="Describe a widget of the platform once, and use it like a built-in control from Rust, C++, Python, Go, TypeScript and C#, with packages that others can install."
 >
   <h1>{page.title}</h1>
   <Contents entries={headings.filter((h) => h.depth === 2).map((h) => ({ url: `#${h.slug}`, text: h.text }))} />

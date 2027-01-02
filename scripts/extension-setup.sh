@@ -135,6 +135,20 @@ run_go() {
     # end: go
 }
 
+run_typescript() {
+    # snippet: typescript
+    # The addon with which Node calls Nativane.
+    (cd ../nativane && scripts/typescript-addon.sh target/debug)
+    export NATIVANE_ADDON="$PWD/../nativane/target/debug/nativane.node"
+    # Where the package looks for the library of the extension.
+    mkdir -p typescript/lib
+    ln -sfn ../../target/release "typescript/lib/linux-$(node -p process.arch)"
+    cd typescript
+    npm install --no-save ../../nativane/bindings/typescript
+    NATIVANE_INSPECT=1 node examples/number.ts
+    # end: typescript
+}
+
 run_csharp() {
     export DOTNET_CLI_TELEMETRY_OPTOUT=1 DOTNET_NOLOGO=1
     # snippet: csharp
@@ -169,8 +183,9 @@ build_cpp
 operate run_cpp
 operate run_python
 operate run_go
-# The container of scripts/check.sh has no .NET.
-# Then extension-new.sh has left it out.
+export npm_config_audit=false npm_config_fund=false npm_config_ignore_scripts=true
+operate run_typescript
+# The container of scripts/check.sh has no .NET, so there extension-new.sh leaves it out.
 if [[ -d csharp ]]; then
     operate run_csharp
 else

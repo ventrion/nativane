@@ -50,6 +50,7 @@ test('a command for a package that is not published is a finding', () => {
     pip install nativane
     npm install --save-exact nativane@0.3.0
     npm install ../nativane/bindings/typescript
+    npm install @nativane/canvas@0.3.0
     pip install pyobjc-framework-Cocoa
     go get github.com/ventrion/nativane/bindings/go@v0.2.0
     dotnet add package Nativane --prerelease
@@ -59,6 +60,7 @@ test('a command for a package that is not published is a finding', () => {
     'cargo add nativane-canvas',
     'pip install nativane',
     'npm install --save-exact nativane',
+    'npm install @nativane/canvas',
     'dotnet add package Nativane.Canvas',
     'go get github.com/ventrion/nativane/extensions/canvas/go',
   ]);

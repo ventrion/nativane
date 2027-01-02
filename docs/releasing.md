@@ -6,7 +6,7 @@ All packages have one version, and are published together by [release.yml](../.g
 |---|---|---|
 | The crates `nativane`, `nativane-core`, `-headless`, `-inspect`, `-gtk`, `-web`, `-win32`, `-appkit` and `-cli`, and of the extensions `nativane-canvas` and `nativane-browser` | crates.io | trusted publishing, which these crates demand; for the first version of a new one the secret `CARGO_NEW_CRATES_TOKEN` of the environment `release` |
 | The wheels, with the library in them | PyPI, `nativane`, `nativane-canvas` and `nativane-browser` | trusted publishing: repository `ventrion/nativane`, workflow `release.yml`, environment `release` |
-| The package for TypeScript, and one with the library for each platform | npm, `nativane` and `@nativane/linux-x64`, `-linux-arm64`, `-darwin-universal`, `-win32-x64` | trusted publishing: repository `ventrion/nativane`, workflow `release.yml`, environment `release` |
+| The package for TypeScript, one with the library for each platform, and those of the extensions, each with the libraries of all platforms | npm, `nativane` and `@nativane/linux-x64`, `-linux-arm64`, `-darwin-universal`, `-win32-x64`, `@nativane/canvas` and `@nativane/browser` | trusted publishing: repository `ventrion/nativane`, workflow `release.yml`, environment `release` |
 | The packages for C#, with the library for all platforms in each | nuget.org, `Nativane`, `Nativane.Canvas` and `Nativane.Browser` | trusted publishing: a policy of the organization `Nativane` with the same repository, workflow and environment, and the secret `NUGET_USER`. **Off** until the variable `PUBLISH_NUGET` is `true` |
 | The library with its headers, for C, C++ and Go | the release on GitHub | the token of the workflow |
 | The Go modules | the tags `bindings/go/v0.2.0`, `extensions/canvas/go/v0.2.0` and `extensions/browser/go/v0.2.0`, which the workflow makes | the token of the workflow |
@@ -45,10 +45,10 @@ The binding is experimental. Its packages have jobs of their own, `nuget` and `t
 
 The workflow can only publish a package of npm that exists and trusts it. So before the first release with TypeScript, the owner does this, logged in with `npm login`:
 
-1. A first version without content for each platform. `nativane` itself has one.
+1. A first version without content for each platform, and for the extensions. `nativane` itself has one.
 
    ```sh
-   for one in linux-x64 linux-arm64 darwin-universal win32-x64; do
+   for one in linux-x64 linux-arm64 darwin-universal win32-x64 canvas browser; do
        mkdir "$one"
        echo "{ \"name\": \"@nativane/$one\", \"version\": \"0.0.1\", \"license\": \"Apache-2.0\" }" > "$one/package.json"
        npm publish "./$one" --access public
@@ -58,7 +58,7 @@ The workflow can only publish a package of npm that exists and trusts it. So bef
 2. At most two days before the release, as npm forgets a trusted publisher that has not published by then:
 
    ```sh
-   for one in nativane @nativane/linux-x64 @nativane/linux-arm64 @nativane/darwin-universal @nativane/win32-x64; do
+   for one in nativane @nativane/linux-x64 @nativane/linux-arm64 @nativane/darwin-universal @nativane/win32-x64 @nativane/canvas @nativane/browser; do
        npm trust github "$one" --repo ventrion/nativane --file release.yml --env release --allow-publish
    done
    ```
@@ -71,7 +71,7 @@ The names of the platforms are in `bindings/typescript/src/platforms.ts`, from w
 
 ## Extensions
 
-`scripts/release/extension.sh build` makes the packages of an extension, and `test` tries them ([docs/extensions.md](extensions.md#10-make-the-packages)). `release.yml` runs both for every directory of `extensions/` on each platform, with the label `run-release` or by hand, and keeps them as artifacts `extensions-<platform>`. It also does both with `acme-gauge`, which `scripts/extension-outside.sh` begins next to the checkout, as only there an extension is built as others build theirs. The sample is tried too and is never published.
+`scripts/release/extension.sh build` makes the packages of an extension, and `test` tries them ([docs/extensions.md](extensions.md#11-make-the-packages)). `release.yml` runs both for every directory of `extensions/` on each platform, with the label `run-release` or by hand, and keeps them as artifacts `extensions-<platform>`. It also does both with `acme-gauge`, which `scripts/extension-outside.sh` begins next to the checkout, as only there an extension is built as others build theirs. The sample is tried too and is never published.
 
 What is released is named in four places: `EXTENSIONS` in `release.yml`, by the directory, the list in `scripts/release/crates.sh`, no `publish = false` in the `Cargo.toml` of the extension, and `site/src/data/packages.json`. The check of the crates fails if the second and the third differ.
 
@@ -81,7 +81,8 @@ An extension that is new to the registries needs this before the tag. **For the 
 
 - **The owner, crates.io:** a new crate can trust no workflow yet. Make a token with the scope `publish-new` alone, for the crate `nativane-browser` alone, that ends after a few days, and store it with `gh secret set CARGO_NEW_CRATES_TOKEN --repo ventrion/nativane --env release`. The other crates are not published with it. After the release, add the trusted publisher in the settings of the crate (repository `ventrion/nativane`, workflow `release.yml`, environment `release`), demand it, and delete the token and the secret.
 - **The owner, PyPI:** add a *pending* trusted publisher for the project `nativane-browser`, with the same repository, workflow and environment. The first upload then makes the project, and there is no token. It belongs to the account or the organization in which the publisher was added.
-- **Its directory:** a `LICENSE`, a `README.md` for crates.io and another in `python/` for PyPI, and in `Cargo.toml` an `include`, as `extensions/canvas` has them: else the pages are empty, and the crate has `python/`, `go/` and `skills/` in it.
+- **Its directory:** a `LICENSE`, a `README.md` for crates.io, others in `python/` for PyPI and in `typescript/` for npm, and in `Cargo.toml` an `include`, as `extensions/canvas` has them: else the pages are empty, and the crate has `python/`, `go/` and `skills/` in it.
+- **The owner, npm:** a first version without content and the trusted publisher, as [above](#the-first-release-on-npm). The job `join` makes one package of those for all platforms, which fails if one is missing, and the applications are tried with that one.
 - **GitHub and Go** need nothing new: the archives go to the same release, and the module is found by its tag.
 
 `nativane-browser` differs from `nativane-canvas` in two things. It has no packages for Windows (`platforms` under `[package.metadata.nativane]` in its `Cargo.toml`), so no wheel and no `.zip`, and its package for C# has the library for Linux and macOS alone. And it needs WebKitGTK 6.0 to be built on Linux: `release.yml` installs it, and who checks the crates or makes the packages on a machine of their own needs `libwebkitgtk-6.0-dev` too.

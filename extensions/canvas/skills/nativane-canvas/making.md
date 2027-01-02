@@ -120,26 +120,58 @@ def draw(pen: Pen, months: list[Month]) -> None:
     )
 ```
 
-| Pen | Rust | C++ | Python |
-|---|---|---|---|
-| the size of the canvas, in logical pixels like all places and sizes | `width()`, `height()` | `width()`, `height()` | `width`, `height` |
-| what draws the next shape: filled, or its outline | `fill(paint)`, `stroke(paint, width)` | `fill(paint)`, `stroke(paint, width)` | `fill(color, opacity=1)`, `stroke(color, width, opacity=1)` |
-| the font of the texts that follow; without it, or with 0, that of a Label | `text_size(size)` | `text_size(size)` | `text_size(size)` |
-| the size that this text has, with `width` and `height` | `measure(text)` | `measure(text)` | `measure(text)` |
-| makes a place a part that the user can choose, and returns whether it is the chosen one | `part(name, text, frame)` | `part(name, text, frame)` | `part(name, text, frame)` |
-| `value`, or a number on the way there from the one that this name had before | `glide(name, value, seconds)` | `glide(name, value, seconds)` | `glide(name, value, seconds)` |
-| **After `fill` or `stroke`** | | | |
-| a rectangle, also with round corners | `rect(frame)`, `round_rect(frame, radius)` | `rect(frame)`, `round_rect(frame, radius)` | `rect(frame)`, `round_rect(frame, radius)` |
-| a circle around a point | `circle(x, y, radius)` | `circle(x, y, radius)` | `circle(x, y, radius)` |
-| lines from point to point, and with `polygon` back to the first | `polyline(&[(x, y)])`, `polygon(&[(x, y)])` | `polyline({{x, y}})`, `polygon({{x, y}})` with a vector of `point` | `polyline([(x, y)])`, `polygon([(x, y)])` |
-| a text, whose upper left corner is there | `text(x, y, text)` | `text(x, y, text)` | `text(x, y, text)` |
-| **Paints** | | | |
-| a role, which follows light, dark and disabled | `Color::Accent`, `Text`, `Muted`, `Background`, `Separator` | `color::accent`, `text`, `muted`, `background`, `separator` | `Color.ACCENT`, `TEXT`, `MUTED`, `BACKGROUND`, `SEPARATOR` |
-| one of your own, for light and for dark | `Color::Own(0x1c71d8, 0x78aeed)` | `color::own(0x1c71d8, 0x78aeed)` | `Color.own(0x1c71d8, 0x78aeed)` |
-| lets something through | `Color::Accent.opacity(0.5)` | `color::accent.opacity(0.5)` | `fill(Color.ACCENT, 0.5)` |
-| a place | `Rect::new(x, y, width, height)` | `rect{x, y, width, height}` | `Rect(x, y, width, height)` |
+In TypeScript, with the package `@nativane/canvas`:
 
-- **`draw` only draws.** It runs again when the value changes, the size or the chosen part, and with each picture while something glides. It may not read another state or set one, as in `map`: name several with `combine`.
+```ts
+import { canvas, type Pen } from "@nativane/canvas";
+
+interface Month {
+  readonly name: string;
+  readonly sold: number;
+}
+
+const words = (month: Month): string => `${month.name}: ${month.sold}`;
+
+function draw(pen: Pen, months: readonly Month[]): void {
+  const wide = pen.width / months.length;
+  for (const [at, month] of months.entries()) {
+    const high = pen.glide(month.name, month.sold, 0.2);
+    const bar = { x: at * wide, y: 90 - high, width: wide - 8, height: high };
+    const isChosen = pen.part(month.name, words(month), bar);
+    pen.fill(isChosen ? "accent" : "muted").roundRect(bar, 3);
+    pen.fill("text").text(bar.x, 94, month.name);
+  }
+}
+
+  const chart = canvas(ui, months, draw)
+    .id("sales")
+    .value(chosen)
+    .onChange((now) => chosen.set(now))
+    .accessibleLabel("Sold in a month")
+    .width(268)
+    .height(112);
+```
+
+| Pen | Rust | C++ | Python | TypeScript |
+|---|---|---|---|---|
+| the size of the canvas, in logical pixels like all places and sizes | `width()`, `height()` | `width()`, `height()` | `width`, `height` | `width`, `height` |
+| what draws the next shape: filled, or its outline | `fill(paint)`, `stroke(paint, width)` | `fill(paint)`, `stroke(paint, width)` | `fill(color, opacity=1)`, `stroke(color, width, opacity=1)` | `fill(color, opacity = 1)`, `stroke(color, width, opacity = 1)` |
+| the font of the texts that follow; without it, or with 0, that of a Label | `text_size(size)` | `text_size(size)` | `text_size(size)` | `textSize(size)` |
+| the size that this text has, with `width` and `height` | `measure(text)` | `measure(text)` | `measure(text)` | `measure(text)` |
+| makes a place a part that the user can choose, and returns whether it is the chosen one | `part(name, text, frame)` | `part(name, text, frame)` | `part(name, text, frame)` | `part(name, text, frame)` |
+| `value`, or a number on the way there from the one that this name had before | `glide(name, value, seconds)` | `glide(name, value, seconds)` | `glide(name, value, seconds)` | `glide(name, value, seconds)` |
+| **After `fill` or `stroke`** | | | | |
+| a rectangle, also with round corners | `rect(frame)`, `round_rect(frame, radius)` | `rect(frame)`, `round_rect(frame, radius)` | `rect(frame)`, `round_rect(frame, radius)` | `rect(frame)`, `roundRect(frame, radius)` |
+| a circle around a point | `circle(x, y, radius)` | `circle(x, y, radius)` | `circle(x, y, radius)` | `circle(x, y, radius)` |
+| lines from point to point, and with `polygon` back to the first | `polyline(&[(x, y)])`, `polygon(&[(x, y)])` | `polyline({{x, y}})`, `polygon({{x, y}})` with a vector of `point` | `polyline([(x, y)])`, `polygon([(x, y)])` | `polyline([[x, y]])`, `polygon([[x, y]])` |
+| a text, whose upper left corner is there | `text(x, y, text)` | `text(x, y, text)` | `text(x, y, text)` | `text(x, y, text)` |
+| **Paints** | | | | |
+| a role, which follows light, dark and disabled | `Color::Accent`, `Text`, `Muted`, `Background`, `Separator` | `color::accent`, `text`, `muted`, `background`, `separator` | `Color.ACCENT`, `TEXT`, `MUTED`, `BACKGROUND`, `SEPARATOR` | `"accent"`, `"text"`, `"muted"`, `"background"`, `"separator"` |
+| one of your own, for light and for dark | `Color::Own(0x1c71d8, 0x78aeed)` | `color::own(0x1c71d8, 0x78aeed)` | `Color.own(0x1c71d8, 0x78aeed)` | `{ light: 0x1c71d8, dark: 0x78aeed }` |
+| lets something through | `Color::Accent.opacity(0.5)` | `color::accent.opacity(0.5)` | `fill(Color.ACCENT, 0.5)` | `fill("accent", 0.5)` |
+| a place | `Rect::new(x, y, width, height)` | `rect{x, y, width, height}` | `Rect(x, y, width, height)` | `{ x, y, width, height }` |
+
+- **`draw` only draws.** It runs again when the value changes, the size or the chosen part, and with each picture while something glides. It may not read another state or set one, as in `map`: name several with `combine`. In TypeScript it cannot be `async`.
 - **Give it a size,** with `width` and `height` or `grow`. It has none by itself, and then nothing is drawn.
 - **Parts are the options of a RadioGroup** for the user. `value` is the name of the chosen one. Without an `on_change` that takes the choice over, it is undone.
 - **Each name is there once** in a drawing, for `part` and for `glide`.

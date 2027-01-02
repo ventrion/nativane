@@ -13,17 +13,27 @@ interface ByHand {
   /**
    * `handler` is told of each error, and whether the call that has failed returns it as well.
    * `ended` runs when the application has ended and the library has released the rest of it.
+   * `lost` runs, in a later step, after the library has called something where no JavaScript can
+   * run, as koffi gives C another stack.
    */
   appOnError: (
     app: bigint,
     handler: (status: number, isReturned: boolean) => void,
     ended: () => void,
+    lost: () => void,
   ) => number;
   /**
    * Calls a function with which the application reacts to something as the library calls its
    * handlers: what it leaves to promises goes on after it, if it is not within another one.
    */
   react: (function_: () => void) => void;
+  /**
+   * Runs a function once the node is gone, as the library releases what it was given for it.
+   * 0 if the library refuses, and the function has run then.
+   */
+  nodeOnEnd: (node: bigint, ended: () => void) => bigint;
+  /** The width and the height that the layout has given the node, or nothing if it is gone. */
+  nodeComputedSize: (node: bigint) => readonly [width: number, height: number] | undefined;
   /** What was wrong with the last call that has failed. */
   lastError: () => string;
   /** The status of it. */
@@ -35,6 +45,21 @@ interface ByHand {
    * and the message of its error.
    */
   loopRun: (app: bigint, ended: (status: number, message: string) => void) => void;
+  /**
+   * Shows the widget with this address in a NativeHost. `undefined` if the library is one without
+   * a screen.
+   */
+  nativeHostSetContent: (host: bigint, widget: bigint) => number | undefined;
+  nativeHostRemoveContent: (host: bigint) => number | undefined;
+  /** Makes a control of Windows, and returns its address, or 0. `undefined` elsewhere. */
+  win32Control: (
+    app: bigint,
+    className: string,
+    text: string,
+    style: number,
+    width: number,
+    height: number,
+  ) => bigint | undefined;
   /** How many functions of JavaScript the library holds. */
   callbacks: () => number;
 }

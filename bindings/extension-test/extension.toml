@@ -5,6 +5,7 @@ name = "nativane-extension-test"
 doc = "A number with two buttons, for the tests of the bindings."
 version = { major = 0, minor = 1 }
 go = "github.com/ventrion/nativane/bindings/go/internal/extensiontest"
+npm = "@nativane/extension-test"
 csharp = "Nativane.ExtensionTest"
 
 [[enum]]

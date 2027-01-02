@@ -1040,7 +1040,7 @@ int main()
 - **In a ScrollView** the control moves along and is cut off at the edge. Nothing is needed for that.
 - **Threads.** The control belongs to the thread of the application, like the nodes. See [Work that takes long](https://github.com/ventrion/nativane/blob/main/docs/guides/thread.md).
 - **What `follow` runs** may come at any time until the node is destroyed, also while the host is hidden. So the function must not need the control to be seen.
-- **Errors in C.** No exception of C++ or C# and no panic of Go may leave a function that C has called.
+- **Errors in C.** No exception of C++ or C#, panic of Go or error of TypeScript may leave a function that C has called.
 - **Windows and Python:** `ctypes` keeps no function that you give to Windows. Keep it yourself, or the program crashes later.
 - **Tests.** Let the test press the keys and click, and compare the picture of the control before and after. `nativane screenshot stars` takes one.
 
@@ -1051,8 +1051,8 @@ The parts above, put where a line below names them, make these files whole.
 ### stars.h
 
 ```c
-// The rating for C++ and Go. It is in a file for each platform: stars_gtk.c, stars_win32.c
-// and stars_appkit.m.
+// The rating for C++, Go and TypeScript. It is in a file for each platform: stars_gtk.c,
+// stars_win32.c and stars_appkit.m.
 #ifndef STARS_H
 #define STARS_H
 

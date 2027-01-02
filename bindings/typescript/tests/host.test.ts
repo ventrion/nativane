@@ -8,6 +8,7 @@ import type { NativaneError } from "../src/errors.ts";
 import type { Part } from "../src/host.ts";
 import { native } from "../src/native.ts";
 import type { Node } from "../src/node.ts";
+import { control } from "../src/win32.ts";
 import { acts, perform, refusal, run, runToEnd, until } from "./support.ts";
 
 const parts = (host: Node): string => acts.testParts(host.handle_);
@@ -85,6 +86,30 @@ test("wrong calls of follow and parts are errors", async () => {
     "NativeHost.follow: the node was destroyed",
     'Signal.map: takes a function, not "text"',
   ]);
+});
+
+test("without a screen there is no place for a widget", async () => {
+  const none = 'the backend does not have the capability "native_host"';
+  const address = (wrong: string) => `takes the address of a widget, a bigint, not ${wrong}`;
+  const style = 0x10000;
+  assert.deepEqual(
+    refusal((ui) => {
+      const host = ui.nativeHost();
+      ui.window().child(host);
+      assert.equal(host.content(1n), host);
+      host.removeContent();
+      for (const wrong of [1, "1", null, -1n, 2n ** 64n]) host.content(wrong as never);
+      assert.equal(control(ui, "Static", "", style, 100, 20), 0n);
+    }),
+    [
+      `NativeHost.content: ${none}`,
+      `NativeHost.removeContent: ${none}`,
+      ...["1", '"1"', "null", "-1n", "18446744073709551616n"].map((wrong) =>
+        `NativeHost.content: ${address(wrong)}`
+      ),
+      `win32.control: ${none}`,
+    ],
+  );
 });
 
 test("the parts are asked for when somebody looks", async () => {

@@ -29,7 +29,7 @@ export function unpublished(text: string, packages: Package[]): string[] {
   // The command `nativane` is released together with the crate.
   if (published.has('cargo nativane')) published.add('cargo nativane-cli');
   const command =
-    /(?:cargo (?:add|install)|(?:pip3?|uv) (?:pip )?(?:install|add)|npm (?:install|add)|dotnet add package|go (?:get|install))(?: -[\w=-]+)*\s+((?:[Nn]ativane|github\.com\/ventrion\/nativane)[\w./-]*)/g;
+    /(?:cargo (?:add|install)|(?:pip3?|uv) (?:pip )?(?:install|add)|npm (?:install|add)|dotnet add package|go (?:get|install))(?: -[\w=-]+)*\s+((?:@?[Nn]ativane|github\.com\/ventrion\/nativane)[\w./-]*)/g;
   return [...text.matchAll(command)]
     .filter(([whole, name]) => !published.has(key(whole, name!.replace(/[./-]+$/, ''))))
     .map(([whole]) => whole.replace(/\s+/g, ' '));

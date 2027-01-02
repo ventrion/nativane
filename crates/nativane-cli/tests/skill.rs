@@ -17,8 +17,6 @@ use support::{Place, code, err, finish, out};
 const VERSION: &str = env!("CARGO_PKG_VERSION");
 const SKILL: &str = ".agents/skills/nativane";
 const ALL: [&str; 6] = ["cpp", "csharp", "go", "python", "rust", "typescript"];
-/// Those that have a guide on controls of one's own.
-const OWN_CONTROL: [&str; 5] = ["cpp", "csharp", "go", "python", "rust"];
 
 /// A project with a `.git`, and a folder outside of it.
 struct Project {
@@ -109,7 +107,6 @@ impl Project {
             .partition(|name| name.starts_with("own-control-"));
         let expected: Vec<String> = names
             .iter()
-            .filter(|name| OWN_CONTROL.contains(&name.as_str()))
             .map(|name| format!("own-control-{name}"))
             .collect();
         assert_eq!(guides, expected);
@@ -117,8 +114,7 @@ impl Project {
             let reference = self.read(&format!("{folder}/reference/{name}.md"));
             let link = format!("](own-control-{name}.md)");
             let is_ours = reference.contains("Generated from the API");
-            let has_guide = is_ours && OWN_CONTROL.contains(&name.as_str());
-            assert!(!has_guide || reference.contains(&link), "{name}");
+            assert!(!is_ours || reference.contains(&link), "{name}");
         }
         names
     }
@@ -203,13 +199,13 @@ fn the_whole_skill_goes_to_the_root_of_the_project() {
         .into_iter()
         .map(str::to_owned)
         .chain(ALL.map(|language| format!("reference/{language}.md")))
-        .chain(OWN_CONTROL.map(|language| format!("reference/own-control-{language}.md")))
+        .chain(ALL.map(|language| format!("reference/own-control-{language}.md")))
     {
         assert_eq!(project.read(&format!("{SKILL}/{name}")), source(&name));
     }
     let skill = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../skills/nativane");
     assert_eq!(fs::read_dir(&skill).unwrap().count(), 2);
-    assert_eq!(fs::read_dir(skill.join("reference")).unwrap().count(), 11);
+    assert_eq!(fs::read_dir(skill.join("reference")).unwrap().count(), 12);
     assert!(source("SKILL.md").contains(&format!("version: \"{VERSION}\"")));
     // No agent has left a sign.
     assert!(!project.path(".claude").exists());

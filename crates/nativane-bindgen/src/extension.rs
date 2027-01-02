@@ -13,6 +13,7 @@ mod rust;
 mod shapes;
 mod skill;
 mod text;
+mod typescript;
 
 use std::collections::HashSet;
 
@@ -39,6 +40,8 @@ pub struct Extension {
     pub version: AbiVersion,
     /// The path of the module for Go, if there is one.
     pub go: Option<String>,
+    /// The name of the package on npm, without which there is no binding for TypeScript.
+    pub npm: Option<String>,
     /// The namespace and the name of the package for C#, if there is one.
     pub csharp: Option<String>,
     /// A paragraph of the skill that leads to more, such as a page written by hand.
@@ -233,6 +236,7 @@ struct RawExtension {
     doc: String,
     version: AbiVersion,
     go: Option<String>,
+    npm: Option<String>,
     csharp: Option<String>,
     more: Option<String>,
 }
@@ -296,12 +300,14 @@ impl Extension {
             doc,
             version,
             go,
+            npm,
             csharp,
             more,
         } = raw.extension;
         package(&name, &doc)?;
         let entry = format!("extension \"{name}\"");
         check_name(&entry, go.as_deref().and_then(go_module))?;
+        check_name(&entry, npm.as_deref().and_then(npm_package))?;
         names::package(&entry, &name.replace('-', "_"), go.as_deref())?;
 
         let mut codes = HashSet::new();
@@ -395,6 +401,7 @@ impl Extension {
             doc,
             version,
             go,
+            npm,
             csharp,
             more,
             enums,
@@ -581,6 +588,23 @@ fn go_module(path: &str) -> Option<&'static str> {
     let is_path = path.contains('/') && !path.contains(char::is_whitespace);
     (!is_name || !is_path)
         .then_some("that of a module for Go whose last part is letters in lower case and digits")
+}
+
+/// What the name of the package on npm must be instead.
+fn npm_package(name: &str) -> Option<&'static str> {
+    let part = |part: &str| {
+        part.starts_with(|c: char| c.is_ascii_lowercase() || c.is_ascii_digit())
+            && part
+                .chars()
+                .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || "-._".contains(c))
+    };
+    let is_name = match name.strip_prefix('@') {
+        Some(scoped) => scoped
+            .split_once('/')
+            .is_some_and(|(scope, name)| part(scope) && part(name)),
+        None => part(name),
+    };
+    (!is_name).then_some("that of a package on npm, such as `@acme/gauge`")
 }
 
 /// The name of the package in the module of this path: its last part, or the one before

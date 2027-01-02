@@ -1013,7 +1013,11 @@ fn a_name_that_the_binding_for_typescript_has_itself_is_refused() {
     let mut public = Vec::new();
     for entry in std::fs::read_dir(src).unwrap() {
         let path = entry.unwrap().path();
-        if path.file_name().unwrap() == "generated.ts" {
+        // What is for extensions is a module of its own, whose names no kind comes to.
+        if ["generated.ts", "extension.ts"]
+            .map(Some)
+            .contains(&path.file_name().and_then(|n| n.to_str()))
+        {
             continue;
         }
         let text = std::fs::read_to_string(path).unwrap();

@@ -13,7 +13,7 @@ import {
   ownerMark,
   type Property,
 } from "./node.ts";
-import { HostNode } from "./host.ts";
+import { FollowingNode, HostNode } from "./host.ts";
 import { ListNode, TableNode } from "./records.ts";
 import { UiBase } from "./ui.ts";
 import * as types from "./values.ts";
@@ -166,6 +166,7 @@ export interface Functions {
   signalRefresh: (node: bigint) => number;
   signalRelease: (node: bigint) => number;
   effectNew: (node: bigint, signals: readonly bigint[], run: () => unknown) => bigint;
+  effectRelease: (node: bigint) => number;
   valueSetBool: (node: bigint, value: boolean) => number;
   valueSetF64: (node: bigint, value: number) => number;
   valueSetString: (node: bigint, text: string) => number;
@@ -6563,6 +6564,199 @@ export class List extends ListNode {
    */
   destroy(): void {
     this.change_("List.destroy", native.nodeDestroy);
+  }
+}
+
+/**
+ * What the handle of an extension has: the properties and methods that every node of a
+ * {@link NativeHost} has, without its widget and its value, which are the extension's.
+ */
+export abstract class HostProperties extends FollowingNode {
+
+  /**
+   * Application-chosen name of the node for tests and agents; empty means none.
+   *
+   * Default: `""`.
+   */
+  id(value: Property<string>): this {
+    return this.property_(this.method_("id"), value, types.string, native.nativeHostSetId, native.nativeHostBindId);
+  }
+
+  /**
+   * Whether the node is shown; an invisible node takes no space.
+   *
+   * Default: `true`.
+   */
+  visible(value: Property<boolean>): this {
+    return this.property_(this.method_("visible"), value, types.boolean, native.nativeHostSetVisible, native.nativeHostBindVisible);
+  }
+
+  /**
+   * Name of the node for assistive technology.
+   *
+   * Default: `""`.
+   */
+  accessibleLabel(value: Property<string>): this {
+    return this.property_(this.method_("accessibleLabel"), value, types.string, native.nativeHostSetAccessibleLabel, native.nativeHostBindAccessibleLabel);
+  }
+
+  /**
+   * Longer description of the node for assistive technology.
+   *
+   * Default: `""`.
+   */
+  accessibleDescription(value: Property<string>): this {
+    return this.property_(this.method_("accessibleDescription"), value, types.string, native.nativeHostSetAccessibleDescription, native.nativeHostBindAccessibleDescription);
+  }
+
+  /**
+   * Whether the user can operate the node.
+   *
+   * Default: `true`.
+   */
+  enabled(value: Property<boolean>): this {
+    return this.property_(this.method_("enabled"), value, types.boolean, native.nativeHostSetEnabled, native.nativeHostBindEnabled);
+  }
+
+  /**
+   * Width in logical pixels; for a Window or Dialog, the initial content width.
+   *
+   * Default: `"auto"`.
+   */
+  width(value: Property<Length>): this {
+    return this.property_(this.method_("width"), value, length, native.nativeHostSetWidth, native.nativeHostBindWidth);
+  }
+
+  /**
+   * Height in logical pixels; for a Window or Dialog, the initial content height.
+   *
+   * Default: `"auto"`.
+   */
+  height(value: Property<Length>): this {
+    return this.property_(this.method_("height"), value, length, native.nativeHostSetHeight, native.nativeHostBindHeight);
+  }
+
+  /**
+   * Smallest width the layout may give the node.
+   *
+   * Default: `"auto"`.
+   */
+  minWidth(value: Property<Length>): this {
+    return this.property_(this.method_("minWidth"), value, length, native.nativeHostSetMinWidth, native.nativeHostBindMinWidth);
+  }
+
+  /**
+   * Smallest height the layout may give the node.
+   *
+   * Default: `"auto"`.
+   */
+  minHeight(value: Property<Length>): this {
+    return this.property_(this.method_("minHeight"), value, length, native.nativeHostSetMinHeight, native.nativeHostBindMinHeight);
+  }
+
+  /**
+   * Largest width the layout may give the node.
+   *
+   * Default: `"auto"`.
+   */
+  maxWidth(value: Property<Length>): this {
+    return this.property_(this.method_("maxWidth"), value, length, native.nativeHostSetMaxWidth, native.nativeHostBindMaxWidth);
+  }
+
+  /**
+   * Largest height the layout may give the node.
+   *
+   * Default: `"auto"`.
+   */
+  maxHeight(value: Property<Length>): this {
+    return this.property_(this.method_("maxHeight"), value, length, native.nativeHostSetMaxHeight, native.nativeHostBindMaxHeight);
+  }
+
+  /**
+   * Share of the container's free space the node takes. In a Grid, it fills its cell, and its column takes the rest of the width.
+   *
+   * Default: 0. Smallest: `0`.
+   */
+  grow(value: Property<number>): this {
+    return this.property_(this.method_("grow"), value, types.number, native.nativeHostSetGrow, native.nativeHostBindGrow);
+  }
+
+  /**
+   * How readily the node gives up size when space is short.
+   *
+   * Default: 1. Smallest: `0`.
+   */
+  shrink(value: Property<number>): this {
+    return this.property_(this.method_("shrink"), value, types.number, native.nativeHostSetShrink, native.nativeHostBindShrink);
+  }
+
+  /**
+   * Placement on the cross axis, overriding the container's `align`.
+   *
+   * Default: `"auto"`.
+   */
+  alignSelf(value: Property<AlignSelf>): this {
+    return this.property_(this.method_("alignSelf"), value, alignSelfType, native.nativeHostSetAlignSelf, native.nativeHostBindAlignSelf);
+  }
+
+  /**
+   * How many columns of a Grid the node takes. It counts only in a Grid. The whole part counts, and more than the Grid has counts as all of them.
+   *
+   * Default: 1. Smallest: `1`.
+   */
+  columnSpan(value: Property<number>): this {
+    return this.property_(this.method_("columnSpan"), value, types.number, native.nativeHostSetColumnSpan, native.nativeHostBindColumnSpan);
+  }
+
+  /**
+   * Gives it the keyboard focus, when all changes made so far are shown. The last call
+   * before that counts. Without effect if it is not shown or not enabled by then.
+   */
+  focus(): this {
+    return this.change_(this.method_("focus"), native.nodeFocus);
+  }
+
+  /**
+   * Scrolls every {@link ScrollView} that it is in, as far as needed to show it, when all
+   * changes made so far are shown. In each ScrollView the last call before that counts.
+   * Without effect if it is not shown by then.
+   */
+  scrollIntoView(): this {
+    return this.change_(this.method_("scrollIntoView"), native.nodeScrollIntoView);
+  }
+
+  /**
+   * Opens this Menu when the user asks for one here, as with the right button. Where
+   * several nodes at one place have one, it is that of the innermost. A Menu that is in a
+   * Window or belongs to another node is an error.
+   *
+   * It goes with this node, and the one that this had so far is destroyed. A shortcut in
+   * it is shown and does nothing: give it to an item of the bar.
+   */
+  contextMenu(menu: Menu): this {
+    return this.with_(this.method_("contextMenu"), native.nodeSetContextMenu, menu);
+  }
+
+  /** Destroys the Menu that `contextMenu` has set. */
+  removeContextMenu(): this {
+    return this.change_(this.method_("removeContextMenu"), native.nodeRemoveContextMenu);
+  }
+
+  /**
+   * Takes it out of its parent. It keeps its state and can be a child again. Until then it
+   * is alive, with its handlers and what they hold: use `destroy` if it is not needed
+   * again.
+   */
+  detach(): void {
+    this.change_(this.method_("detach"), native.nodeDetach);
+  }
+
+  /**
+   * Destroys it with all that is in it. Its handlers are released, and using it again is an
+   * error.
+   */
+  destroy(): void {
+    this.change_(this.method_("destroy"), native.nodeDestroy);
   }
 }
 

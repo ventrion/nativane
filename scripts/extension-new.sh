@@ -58,8 +58,8 @@ export UPPER FUNCTION NEW NAMESPACE
 written=(extension.toml CMakeLists.txt src/{lib,platform,view,gtk,win32,appkit}.rs
     examples/number.{rs,cpp,py} python/src/nativane_sample/__init__.py
     go/go.mod go/examples/number/main.go
-    ${csharp[@]+"${csharp[@]}"}
-    python/pyproject.toml examples/operate.sh)
+    python/pyproject.toml typescript/package.json typescript/src/index.ts
+    typescript/examples/number.ts ${csharp[@]+"${csharp[@]}"} examples/operate.sh)
 files=("${written[@]/nativane_sample/$PREFIX}" Cargo.toml)
 files=("${files[@]/Nativane.Sample/$NAMESPACE}")
 # All before the first is copied, so that nothing is half done.
@@ -75,6 +75,7 @@ cp "$root/docs/reference/apps/extension/Cargo.toml" .
 
 perl -pi -e '
     s{\Qgithub.com/ventrion/nativane/extensions/sample/go\E}{$ENV{MODULE}}g;
+    s{[@]nativane/sample}{$ENV{NAME}}g;
     s/^# The sample of docs.*\n//;
     s/^# (snippet|end): description\n//;
     s/Nativane\.Sample/$ENV{NAMESPACE}/g;
@@ -87,9 +88,9 @@ perl -pi -e '
     s{\Q../../../bindings/go\E}{../../nativane/bindings/go};
     s{\Q../../../bindings/csharp\E}{../../nativane/bindings/csharp};
     s{(bindings/go v)[0-9.]+}{$1$ENV{VERSION}};
-    s{(nativane~=|^version = ")[0-9.]+}{$1$ENV{VERSION}};
-    s/^description = "A number with two buttons"$/description = "$ENV{KIND}, an extension of Nativane"/;
-    s/^license = "Apache-2.0"\n//;
+    s{(nativane~=|^version = "|^  "version": "|"nativane": "~)[0-9.]+}{$1$ENV{VERSION}};
+    s/^(description = |  "description": )"A number with two buttons"/$1"$ENV{KIND}, an extension of Nativane"/;
+    s/^(license = "Apache-2.0"|  "license": "Apache-2.0",|  "private": true,)\n//;
     s{(<Authors>).*(</Authors>)}{$1$ENV{NAMESPACE}$2};
     s{(<Description>).*(</Description>)}{$1$ENV{KIND}, an extension of Nativane$2};
     s{^ *<PackageLicenseExpression>.*\n}{};

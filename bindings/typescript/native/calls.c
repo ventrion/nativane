@@ -5,6 +5,10 @@
 
    Nothing that JavaScript passes can end the process: a wrong number of arguments
    or a wrong type throws a TypeError, before the library is called. */
+#ifdef __linux__
+/* For `dladdr` and `pthread_getattr_np`. */
+#define _GNU_SOURCE
+#endif
 #define NAPI_VERSION 9
 #include <node_api.h>
 
@@ -12,6 +16,17 @@
 #include <stdbool.h>
 #include <stdlib.h>
 #include <string.h>
+
+#ifdef _WIN32
+/* Without it come the headers of RPC, which have a type `boolean`. */
+#define WIN32_LEAN_AND_MEAN
+#include <windows.h>
+/* For `_AddressOfReturnAddress`. */
+#include <intrin.h>
+#else
+#include <dlfcn.h>
+#include <pthread.h>
+#endif
 
 #include "calls.h"
 #include "loop.h"
@@ -23,6 +38,8 @@
    Every worker has an environment of its own, on a thread of its own, and loads the
    addon for itself. So there is no variable here that all of them would share. */
 
+struct callback;
+
 typedef struct {
     napi_env env;
     /* Node has taken the environment down, and its references with it. The library
@@ -30,6 +47,11 @@ typedef struct {
     bool is_gone;
     /* The callbacks that the library has and has not released. */
     size_t living;
+    /* The stack of the thread, from its lowest address to the one behind it. Both are NULL if
+       the system does not tell. */
+    const char *low, *high;
+    /* What waits until the library calls on that stack again, the oldest first. */
+    struct callback *late;
 #ifdef NATIVANE_TEST_SUPPORT
     /* Stands for a text that is too long for Node. */
     bool has_no_room;
@@ -51,12 +73,42 @@ static void free_if_unused(environment *of)
         free(of);
 }
 
-/* Runs before Node deletes the references. */
-static void take_down(void *data)
+static void find_stack(environment *of)
 {
-    environment *of = data;
-    of->is_gone = true;
-    free_if_unused(of);
+#ifdef _WIN32
+    ULONG_PTR low, high;
+    GetCurrentThreadStackLimits(&low, &high);
+    of->low = (const char *)low;
+    of->high = (const char *)high;
+#elif defined(__APPLE__)
+    pthread_t thread = pthread_self();
+    of->high = pthread_get_stackaddr_np(thread);
+    of->low = of->high - pthread_get_stacksize_np(thread);
+#elif defined(__linux__)
+    pthread_attr_t attributes;
+    void *low = NULL;
+    size_t size = 0;
+    if (pthread_getattr_np(pthread_self(), &attributes) != 0)
+        return;
+    if (pthread_attr_getstack(&attributes, &low, &size) == 0) {
+        of->low = low;
+        of->high = of->low + size;
+    }
+    pthread_attr_destroy(&attributes);
+#endif
+}
+
+/* Whether this runs on another stack than that of the thread. A package such as koffi gives C
+   one of its own, and there V8 runs no JavaScript: it takes the stack for full. The library
+   calls something there if C runs a loop of the platform, as a modal dialog does. */
+static bool is_elsewhere(const environment *of)
+{
+#ifdef _MSC_VER
+    const char *here = _AddressOfReturnAddress();
+#else
+    const char *here = __builtin_frame_address(0);
+#endif
+    return of->low != NULL && (here < of->low || here >= of->high);
 }
 
 /* ---- What arrives from JavaScript ----
@@ -322,15 +374,50 @@ static napi_value from_texts(napi_env env, const char *const *texts, const size_
 /* ---- Callbacks ---- */
 
 #define MOST_FUNCTIONS 4
+/* Of the callback for errors: what is told after the library has called on another stack. */
+#define LOST 2
 
 /* The user data of every callback: a function of JavaScript, or those for the
    records of a Table or a List. */
-typedef struct {
+typedef struct callback {
     environment *of;
     napi_ref functions[MOST_FUNCTIONS];
     /* Which of them is told that the library has released this, or -1. */
     int released;
+    /* Whether it is in the list of what waits, and why: the library has released it, or, if it
+       is that for errors, has told of one. */
+    bool is_late, is_released, has_lost;
+    struct callback *next;
 } callback;
+
+/* Runs before Node deletes the references. */
+static void take_down(void *data)
+{
+    environment *of = data;
+    of->is_gone = true;
+    while (of->late != NULL) {
+        callback *kept = of->late;
+        of->late = kept->next;
+        kept->is_late = false;
+        if (kept->is_released) {
+            of->living--;
+            free(kept);
+        }
+    }
+    free_if_unused(of);
+}
+
+static void put_off(callback *kept)
+{
+    if (kept->is_late)
+        return;
+    callback **place = &kept->of->late;
+    while (*place != NULL)
+        place = &(*place)->next;
+    kept->is_late = true;
+    kept->next = NULL;
+    *place = kept;
+}
 
 static void forget(callback *kept)
 {
@@ -409,6 +496,10 @@ static bool enter(void *user_data, int which, running *now)
     callback *kept = user_data;
     if (kept->of->is_gone)
         return false;
+    if (is_elsewhere(kept->of)) {
+        fail("JavaScript cannot run on this stack");
+        return false;
+    }
     now->env = kept->of->env;
     if (napi_open_handle_scope(now->env, &now->scope) != napi_ok)
         return false;
@@ -466,6 +557,17 @@ static void release(void *user_data)
     callback *kept = user_data;
     environment *of = kept->of;
     running now;
+    if (!of->is_gone && is_elsewhere(of)) {
+        kept->is_released = true;
+        put_off(kept);
+        return;
+    }
+    if (kept->is_late) {
+        callback **place = &of->late;
+        while (*place != kept)
+            place = &(*place)->next;
+        *place = kept->next;
+    }
     if (kept->released >= 0 && enter(kept, kept->released, &now)) {
         /* It only takes note, and fails if Node is about to end a worker. */
         napi_value global, result, exception;
@@ -480,6 +582,26 @@ static void release(void *user_data)
         free_if_unused(of);
     } else {
         forget(kept);
+    }
+}
+
+/* See loop.h. */
+void nativane_catch_up(napi_env env)
+{
+    environment *of = environment_of(env);
+    while (of != NULL && of->late != NULL && !is_elsewhere(of)) {
+        callback *kept = of->late;
+        /* Read before, as the function may end what this belongs to. */
+        bool is_released = kept->is_released, has_lost = kept->has_lost;
+        of->late = kept->next;
+        kept->is_late = kept->is_released = kept->has_lost = false;
+        running now;
+        if (has_lost && enter(kept, LOST, &now)) {
+            react(&now, 0, NULL);
+            leave(&now);
+        }
+        if (is_released)
+            release(kept);
     }
 }
 
@@ -904,14 +1026,21 @@ static napi_value app_new(napi_env env, napi_callback_info info)
     return from_handle(env, app);
 }
 
-/* appOnError(app, handler, ended): the handler gets the status of each error and
+/* appOnError(app, handler, ended, lost): the handler gets the status of each error and
    whether the call that has failed returns it as well. It runs while the library is at
    work, so it only takes note. `ended` runs when the library has released all else of
-   the application. */
+   the application, and `lost` once after the library has called where no JavaScript can
+   run. */
 static void on_error(void *user_data, nva_status status, nva_bool is_returned)
 {
+    callback *kept = user_data;
     running now;
     napi_value returned = NULL;
+    if (!kept->of->is_gone && is_elsewhere(kept->of)) {
+        kept->has_lost = true;
+        put_off(kept);
+        return;
+    }
     if (!enter(user_data, 0, &now))
         return;
     if (napi_get_boolean(now.env, is_returned != 0, &returned) == napi_ok) {
@@ -923,15 +1052,57 @@ static void on_error(void *user_data, nva_status status, nva_bool is_returned)
 
 static napi_value app_on_error(napi_env env, napi_callback_info info)
 {
-    napi_value arguments[3];
+    napi_value arguments[4];
     uint64_t app = 0;
-    if (!take(env, info, 3, arguments, NULL) || !to_handle(env, arguments[0], &app))
+    if (!take(env, info, 4, arguments, NULL) || !to_handle(env, arguments[0], &app))
         return NULL;
-    callback *kept = keep(env, 2, &arguments[1]);
+    callback *kept = keep(env, 3, &arguments[1]);
     if (kept == NULL)
         return NULL;
     kept->released = 1;
     return from_status(env, nva_app_on_error(app, on_error, kept, release));
+}
+
+/* What an effect that only stands for the life of a node runs. */
+static void on_nothing(void *user_data)
+{
+    (void)user_data;
+}
+
+/* nodeOnEnd(node, ended): `ended` runs once the node is gone, which the library tells by
+   releasing what an effect of it was given. 0 if the library refuses the effect, and has
+   run it then. */
+static napi_value node_on_end(napi_env env, napi_callback_info info)
+{
+    napi_value arguments[2];
+    uint64_t node = 0;
+    if (!take(env, info, 2, arguments, NULL) || !to_handle(env, arguments[0], &node))
+        return NULL;
+    callback *kept = keep(env, 1, &arguments[1]);
+    if (kept == NULL)
+        return NULL;
+    kept->released = 0;
+    return from_handle(env, nva_effect_new(node, NULL, 0, on_nothing, kept, release));
+}
+
+/* nodeComputedSize(node): the width and the height that the layout has given the node, or
+   undefined if it is gone. */
+static napi_value node_computed_size(napi_env env, napi_callback_info info)
+{
+    napi_value argument, size, width, height;
+    uint64_t node = 0;
+    if (!take(env, info, 1, &argument, NULL) || !to_handle(env, argument, &node))
+        return NULL;
+    double sides[2] = {0, 0};
+    if (nva_node_computed_size(node, &sides[0], &sides[1]) != NVA_OK)
+        return NULL;
+    if (napi_create_array_with_length(env, 2, &size) != napi_ok
+            || napi_create_double(env, sides[0], &width) != napi_ok
+            || napi_create_double(env, sides[1], &height) != napi_ok
+            || napi_set_element(env, size, 0, width) != napi_ok
+            || napi_set_element(env, size, 1, height) != napi_ok)
+        return NULL;
+    return size;
 }
 
 /* react(function): calls a function of the application that reacts to something, such
@@ -975,6 +1146,106 @@ static napi_value callbacks(napi_env env, napi_callback_info info)
     return from_number(env, (double)environment_of(env)->living);
 }
 
+/* ---- Widgets of the platform ----
+
+   Only the library with the backend of the platform has these functions, and not the one
+   without a screen. So they are looked up when they are called, and the same addon goes
+   with each library. */
+
+#if defined(_WIN32)
+#define OF_PLATFORM(name) "nva_win32_" name
+#elif defined(__APPLE__)
+#define OF_PLATFORM(name) "nva_appkit_" name
+#else
+#define OF_PLATFORM(name) "nva_gtk_" name
+#endif
+
+typedef void (*any_function)(void);
+
+/* A function of the library by its name, or NULL. */
+static any_function look_up(const char *name)
+{
+    any_function found = NULL;
+#ifdef _WIN32
+    /* As the import library of the addon names it. */
+    HMODULE library = GetModuleHandleW(L"nativane_ffi.dll");
+    if (library != NULL)
+        found = (any_function)GetProcAddress(library, name);
+#else
+    /* The library is where any other function of it is. */
+    any_function known = (any_function)nva_app_new;
+    void *address = NULL, *library = NULL;
+    Dl_info place;
+    memcpy(&address, &known, sizeof address);
+    if (dladdr(address, &place) != 0 && place.dli_fname != NULL)
+        library = dlopen(place.dli_fname, RTLD_LAZY | RTLD_NOLOAD);
+    if (library != NULL) {
+        address = dlsym(library, name);
+        memcpy(&found, &address, sizeof found);
+        /* The addon keeps it loaded. */
+        dlclose(library);
+    }
+#endif
+    return found;
+}
+
+/* nativeHostSetContent(host, widget): the widget is given by its address. Returns the
+   status, or undefined if the library has no widgets of the platform. */
+static napi_value native_host_set_content(napi_env env, napi_callback_info info)
+{
+    napi_value arguments[2];
+    uint64_t host = 0, widget = 0;
+    if (!take(env, info, 2, arguments, NULL) || !to_handle(env, arguments[0], &host)
+            || !to_handle(env, arguments[1], &widget))
+        return NULL;
+    nva_status (*set)(nva_node, void *) =
+            (nva_status (*)(nva_node, void *))look_up(OF_PLATFORM("native_host_set_content"));
+    return set == NULL ? NULL : from_status(env, set(host, (void *)(uintptr_t)widget));
+}
+
+/* nativeHostRemoveContent(host): the same. */
+static napi_value native_host_remove_content(napi_env env, napi_callback_info info)
+{
+    napi_value argument;
+    uint64_t host = 0;
+    if (!take(env, info, 1, &argument, NULL) || !to_handle(env, argument, &host))
+        return NULL;
+    nva_status (*remove)(nva_node) =
+            (nva_status (*)(nva_node))look_up(OF_PLATFORM("native_host_remove_content"));
+    return remove == NULL ? NULL : from_status(env, remove(host));
+}
+
+/* win32Control(app, className, text, style, width, height): the address of the window, 0
+   after an error, or undefined as above. */
+static napi_value win32_control(napi_env env, napi_callback_info info)
+{
+    napi_value arguments[6], result = NULL;
+    uint64_t app = 0;
+    uint32_t style = 0;
+    double width = 0, height = 0;
+    char *name, *text;
+    size_t name_size = 0, text_size = 0;
+    if (!take(env, info, 6, arguments, NULL) || !to_handle(env, arguments[0], &app)
+            || !to_number(env, arguments[4], &width) || !to_number(env, arguments[5], &height))
+        return NULL;
+    if (napi_get_value_uint32(env, arguments[3], &style) != napi_ok) {
+        refuse(env, "a number is expected");
+        return NULL;
+    }
+    void *(*make)(nva_app, const char *, size_t, const char *, size_t, uint32_t, double, double) =
+            (void *(*)(nva_app, const char *, size_t, const char *, size_t, uint32_t, double,
+                    double))look_up("nva_win32_control");
+    if (make == NULL || !to_text(env, arguments[1], &name, &name_size))
+        return NULL;
+    if (to_text(env, arguments[2], &text, &text_size)) {
+        void *made = make(app, name, name_size, text, text_size, style, width, height);
+        result = from_handle(env, (uint64_t)(uintptr_t)made);
+        free(text);
+    }
+    free(name);
+    return result;
+}
+
 #ifdef NATIVANE_TEST_SUPPORT
 /* For the tests of the binding, against a library with the feature `test-support`:
    crates/nativane-ffi/tests/c/support.h. */
@@ -998,6 +1269,7 @@ static napi_value test_step(napi_env env, napi_callback_info info)
     uint64_t app = 0;
     if (!take(env, info, 1, &argument, NULL) || !to_handle(env, argument, &app))
         return NULL;
+    nativane_catch_up(env);
     return from_status(env, nva_app_step(app, 0));
 }
 
@@ -1144,6 +1416,7 @@ NAPI_MODULE_INIT()
         return exports;
     }
     of->env = env;
+    find_stack(of);
     if (napi_add_env_cleanup_hook(env, take_down, of) != napi_ok) {
         free(of);
         refuse(env, "the addon of Nativane cannot be loaded");
@@ -1153,10 +1426,15 @@ NAPI_MODULE_INIT()
             && add(env, exports, "appNew", app_new, NULL)
             && add(env, exports, "appOnError", app_on_error, NULL)
             && add(env, exports, "react", call_to_react, NULL)
+            && add(env, exports, "nodeOnEnd", node_on_end, NULL)
+            && add(env, exports, "nodeComputedSize", node_computed_size, NULL)
             && add(env, exports, "lastStatus", last_status, NULL)
             && add(env, exports, "lastError", last_error, NULL)
             && add(env, exports, "lastFunction", last_function, NULL)
             && add(env, exports, "callbacks", callbacks, NULL)
+            && add(env, exports, "nativeHostSetContent", native_host_set_content, NULL)
+            && add(env, exports, "nativeHostRemoveContent", native_host_remove_content, NULL)
+            && add(env, exports, "win32Control", win32_control, NULL)
             && nativane_add_loop(env, exports);
 #ifdef NATIVANE_TEST_SUPPORT
     is_good = is_good && napi_add_env_cleanup_hook(env, destroy_at_end, of) == napi_ok

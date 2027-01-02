@@ -397,6 +397,7 @@ fn every_parameter_is_documented_in_every_language() {
         "src/generated.rs".to_owned(),
         format!("python/src/{prefix}/_generated.py"),
         "go/generated.go".to_owned(),
+        "typescript/src/generated.ts".to_owned(),
         "csharp/Generated.g.cs".to_owned(),
     ] {
         assert!(made(&text, &path).contains("So many times."), "{path}");
@@ -470,7 +471,7 @@ fn one_page_has_what_an_agent_needs_in_every_language() {
     has("| `on_limit(handler)` | The number cannot go on in this direction. |");
     has(
         "| strong | `Tone::Strong` | `nativane_extension_test::tone::strong` | `Tone.STRONG` \
-         | `extensiontest.ToneStrong` | `Tone.Strong` | In bold. |",
+         | `extensiontest.ToneStrong` | `\"strong\"` | `Tone.Strong` | In bold. |",
     );
     assert!(text.contains("| `step(by: f64, times: f64)` | "), "{text}");
 
@@ -485,6 +486,11 @@ fn one_page_has_what_an_agent_needs_in_every_language() {
     has_chain("    .on_change(lambda _: None)\n)\n```");
     has_chain(
         "    AccessibleLabel(\"Stepper\").\n    Amount(0.0).\n    OnChange(func(float64) {})\n```",
+    );
+    has_chain(
+        "```ts\nimport { stepper } from \"@nativane/extension-test\";\n\nstepper(ui)\n  \
+         .id(\"stepper\")\n  .accessibleLabel(\"Stepper\")\n  .amount(0)\n  \
+         .onChange(() => {});\n```",
     );
 
     has_chain(
@@ -503,6 +509,13 @@ fn one_page_has_what_an_agent_needs_in_every_language() {
         "{text}"
     );
 
+    let without_npm: String = TRIAL
+        .lines()
+        .filter(|line| !line.starts_with("npm = "))
+        .map(|line| format!("{line}\n"))
+        .collect();
+    let (_, text) = page(&without_npm);
+    assert!(!text.contains("TypeScript"), "{text}");
     let (_, text) = page(&with(TRIAL, "csharp = \"Nativane.ExtensionTest\"\n", ""));
     assert!(!text.contains("C#"), "{text}");
 }
@@ -574,6 +587,14 @@ fn an_application_does_not_see_what_is_internal() {
     assert!(
         all.contains("\"Stepper\"") && !all.contains("\"stepper\"") && !all.contains("Drawing\"")
     );
+    let typescript = made(&text, "typescript/src/generated.ts");
+    for one in ["find_(", "onLimit_(", "draw_("] {
+        assert!(typescript.contains(one), "{one}");
+    }
+    assert!(
+        !typescript.contains("export function stepper("),
+        "{typescript}"
+    );
     let cpp = made(&text, "include/nativane_extension_test.hpp");
     let (seen, hidden) = cpp.split_once("friend struct stepper_internals;").unwrap();
     assert!(
@@ -634,6 +655,72 @@ fn a_shape_or_a_result_has_no_name_that_is_in_the_way() {
         "{}",
         error(&kind)
     );
+}
+
+#[test]
+fn only_a_description_with_npm_has_files_for_typescript() {
+    let paths = |text: &str| -> Vec<String> {
+        let files = Extension::parse(text).unwrap().files().unwrap();
+        files
+            .into_iter()
+            .map(|(path, _)| path)
+            .filter(|path| path.starts_with("typescript/"))
+            .collect()
+    };
+    assert_eq!(
+        paths(TRIAL),
+        ["typescript/src/generated.ts", "typescript/src/ffi.ts"]
+    );
+    let npm = "npm = \"@nativane/extension-test\"";
+    assert!(paths(&with(TRIAL, npm, "")).is_empty());
+    // Only the file with the calls of C names koffi.
+    let generated = made(TRIAL, "typescript/src/generated.ts");
+    assert!(!generated.contains("koffi"), "{generated}");
+    assert!(made(TRIAL, "typescript/src/ffi.ts").contains("from \"koffi\""));
+}
+
+#[test]
+fn the_name_of_the_package_on_npm_is_checked() {
+    let npm = "npm = \"@nativane/extension-test\"";
+    for name in ["gauge", "@acme/gauge", "@acme/gauge.2_x"] {
+        let text = with(TRIAL, npm, &format!("npm = \"{name}\""));
+        assert!(Extension::parse(&text).is_ok(), "{name}");
+    }
+    for name in [
+        "Gauge",
+        "@acme",
+        "@acme/",
+        "acme/gauge",
+        "_gauge",
+        "a b",
+        "",
+    ] {
+        let told = error(&with(TRIAL, npm, &format!("npm = \"{name}\"")));
+        assert!(told.contains("a package on npm"), "{name}: {told}");
+    }
+}
+
+#[test]
+fn a_name_of_typescript_is_refused_in_every_description() {
+    let named = |to: &str| error(&with(TRIAL, "name = \"unit\"", &format!("name = \"{to}\"")));
+    assert_eq!(
+        named("instanceof"),
+        "property \"instanceof\": \"instanceof\" is a word of TypeScript"
+    );
+    for name in ["method", "insert", "is_open"] {
+        let told = named(name);
+        assert!(
+            told.ends_with("is a name that the code for TypeScript uses"),
+            "{told}"
+        );
+    }
+    for name in ["Handler", "Property", "Ui"] {
+        let kind = with(TRIAL, "name = \"Stepper\"", &format!("name = \"{name}\""));
+        assert!(
+            error(&kind).starts_with(&format!("kind \"{name}\"")),
+            "{name}"
+        );
+    }
 }
 
 #[test]

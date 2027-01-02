@@ -81,11 +81,6 @@ npm_packages() {
     node scripts/release/npm.mts pack "$version" "$library_and_addon" "$dist"
 }
 
-# The compiler of TypeScript, in the version of the lock file.
-install_typescript() {
-    (cd bindings/typescript && npm ci --no-audit --no-fund)
-}
-
 # The package for C#, of the libraries in target/dist/runtimes.
 nuget() {
     local files=$work/nuget targets_there
