@@ -492,6 +492,8 @@ impl Pointer {
         let (window, part) = match (taker(), calls::window_at(target.root, spot.on_screen)) {
             (Some(window), _) => (window, calls::CLIENT),
             _ if is_menu_open() => return None,
+            // Nobody else may get it then, as they would end what the person does.
+            _ if calls::has_person_the_pointer() => (pressed.window, pressed.part),
             (None, Found::Window(window, part)) if target.is_there() && target.has(window) => {
                 (window, part)
             }
@@ -499,20 +501,23 @@ impl Pointer {
             _ => (pressed.window, pressed.part),
         };
         let event = pressed.release(part, spot);
-        may_release(target, window).then_some((event, window))
+        may_release(target, pressed.window, window).then_some((event, window))
     }
 }
 
-/// Whether the release is for this window, at the moment.
-fn may_release(target: &Target, window: HWND) -> bool {
-    if calls::moving().is_some() {
+/// Whether the release is for this window, at the moment, or still for the one that was pressed.
+fn may_release(target: &Target, pressed: HWND, window: HWND) -> bool {
+    if calls::moving().is_some() || is_menu_open() || calls::is_person_in_a_loop() {
         return false;
     }
     if let Some(taker) = taker() {
         return taker == window;
     }
+    if calls::has_person_the_pointer() && window != pressed {
+        return false;
+    }
     let is_waiting = !target.is_there() || sys::is_enabled_within(window);
-    !is_menu_open() && sys::is_own_window(window) && target.has(window) && is_waiting
+    sys::is_own_window(window) && target.has(window) && is_waiting
 }
 
 /// Windows has the keys and the pointer then, and its loop ends as the user chooses something.
@@ -523,9 +528,13 @@ fn is_menu_open() -> bool {
 /// The window that has taken the pointer since the press, as nobody else had it before. It
 /// hears of the release wherever it is, as from a user: one that the widget has opened, or one
 /// in a host that was disabled meanwhile. Else it would keep the pointer, and the next click
-/// with it. A menu has the pointer as well, but no use for the release.
+/// with it. A menu has the pointer as well, but no use for the release. Not one that has it for
+/// what the person does: a control that they hold, or a list that they have opened.
 fn taker() -> Option<HWND> {
-    calls::capture().filter(|window| sys::is_own_window(*window) && !is_menu_open())
+    let is_for_us = |window: &HWND| {
+        sys::is_own_window(*window) && !is_menu_open() && !calls::has_person_the_pointer()
+    };
+    calls::capture().filter(is_for_us)
 }
 
 impl Drop for Pointer {
@@ -539,7 +548,9 @@ impl Drop for Pointer {
             button: None,
             ..self.held
         };
-        if let Some(window) = calls::moving() {
+        if calls::is_person_in_a_loop() {
+            // That would take it for theirs, and nobody is left to wait for the end of it.
+        } else if let Some(window) = calls::moving() {
             // Nobody else gets the next one, as the loop ends with this.
             calls::post_plain(window, escape(), Held::default());
             calls::post_plain(pressed.window, pressed.release(pressed.part, spot), held);
@@ -607,7 +618,7 @@ impl Giving<'_> {
                           follows the real pointer; it was ended as with Escape";
             return Err(ActionError::NotPossible(reason.into()));
         }
-        if calls::moving().is_some() {
+        if calls::moving_from_here().is_some() {
             return Err(moves());
         }
         match arrived {
@@ -764,18 +775,37 @@ impl Giving<'_> {
     /// Ends the loop of Windows in which a window follows the real pointer, if the press of this
     /// request has begun one. The window goes back to its place. Returns whether there was one.
     async fn end_move(&self, pointer: &Pointer) -> bool {
-        let moving = calls::moving().filter(|_| pointer.pressed.is_some());
+        let moving = calls::moving_from_here().filter(|_| pointer.pressed.is_some());
         let Some(window) = moving else {
             return false;
         };
+        while calls::moving() == Some(window) && calls::is_button_held() {
+            // The person ends it as they let go.
+            pause().await;
+        }
         let held = Held {
             button: pointer.held.button,
             ..Held::default()
         };
-        let is_moving = move || calls::moving() == Some(window);
+        let is_moving =
+            move || calls::moving_from_here() == Some(window) && !calls::is_button_held();
         self.give(window, escape(), held, is_moving).await;
         until(|| calls::moving().is_none()).await;
         true
+    }
+
+    /// Waits while the person is in a loop that would take the release for theirs, and do with it
+    /// what they have not wanted: a window or something that is dragged would be let go of.
+    async fn let_person_finish(&self) {
+        if calls::is_person_pressing() {
+            // Shows whether the loop is one that takes only some messages, whosever they are.
+            self.round().await;
+        }
+        let input = &self.target.shared.host_input;
+        let is_loop_theirs = || input.is_loop_choosy.get() && calls::is_person_pressing();
+        while calls::is_person_in_a_loop() || is_loop_theirs() {
+            pause().await;
+        }
     }
 
     /// Releases the button, if one is held. An error says what else the press has led to.
@@ -785,19 +815,23 @@ impl Giving<'_> {
             until(|| !self.alone.is_dragging_out()).await;
         }
         let has_moved = self.end_move(pointer).await;
+        let pressed = pointer.pressed.map(|pressed| pressed.window);
+        if pressed.is_some() {
+            self.let_person_finish().await;
+        }
         self.alone.hold(None);
         pointer.held.button = None;
         let mut is_lost = false;
         // Who has the pointer may be another one by the time that the release comes.
         for _ in 0..3 {
-            let Some((event, window)) = pointer.receiver() else {
+            let (Some(pressed), Some((event, window))) = (pressed, pointer.receiver()) else {
                 is_lost = false;
                 break;
             };
             let there = self.target.clone();
             let is_down = Rc::clone(&pointer.is_down);
             let is_allowed = move || {
-                let is_receiver = may_release(&there, window);
+                let is_receiver = may_release(&there, pressed, window);
                 is_down.set(!is_receiver);
                 is_receiver
             };
@@ -805,11 +839,14 @@ impl Giving<'_> {
             is_lost = arrived != Some(true);
             if arrived.is_none() && pointer.receiver().is_some() {
                 // Whenever a loop takes it, so that it does not stay pressed for ever.
-                calls::post_plain(window, event, pointer.held);
+                let is_allowed = || calls::moving().is_none() && !calls::is_person_in_a_loop();
+                self.alone
+                    .post_late(window, event, pointer.held, is_allowed);
             }
             if arrived != Some(false) {
                 break;
             }
+            self.let_person_finish().await;
         }
         let has_moved = self.end_move(pointer).await || has_moved;
         let is_held = pointer.pressed.is_some();
@@ -965,6 +1002,7 @@ impl Giving<'_> {
                     && there.focus() == Some(focus)
                     && !calls::is_password(focus)
                     && (is_closing || there.check_menus().is_ok())
+                    && calls::joined(there.root).is_none()
             };
             self.give(focus, event, stroke.held, is_allowed).await
         };

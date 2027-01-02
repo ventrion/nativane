@@ -13,28 +13,31 @@
 
 use std::cell::{Cell, RefCell};
 use std::collections::HashSet;
+use std::ffi::c_void;
 use std::rc::Rc;
-use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
-use std::thread::JoinHandle;
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use windows::Win32::Foundation::{COLORREF, HWND, LPARAM, LRESULT, POINT, RECT, WPARAM};
+use windows::Win32::Foundation::{COLORREF, FILETIME, HWND, LPARAM, LRESULT, POINT, RECT, WPARAM};
 use windows::Win32::Graphics::Gdi::{
     ClientToScreen, CreateRectRgn, DeleteObject, GetWindowRgn, PtInRegion, RGN_ERROR,
     ScreenToClient,
 };
 use windows::Win32::System::SystemServices::SS_NOTIFY;
-use windows::Win32::System::Threading::{GetCurrentProcessId, GetCurrentThreadId};
+use windows::Win32::System::Threading::{
+    CloseThreadpoolTimer, CreateThreadpoolTimer, GetCurrentProcessId, GetCurrentThreadId,
+    PTP_CALLBACK_INSTANCE, PTP_TIMER, SetThreadpoolTimer, WaitForThreadpoolTimerCallbacks,
+};
 use windows::Win32::UI::Accessibility::{HWINEVENTHOOK, SetWinEventHook, UnhookWinEvent};
 use windows::Win32::UI::Controls::{EM_GETPASSWORDCHAR, WM_MOUSELEAVE};
 use windows::Win32::UI::Input::KeyboardAndMouse::{
     GetAsyncKeyState, GetCapture, GetKeyboardLayout, GetKeyboardState, HKL, MAPVK_VK_TO_VSC,
     MapVirtualKeyExW, SetKeyboardState, TME_CANCEL, TME_LEAVE, TME_NONCLIENT, TME_QUERY,
     TRACKMOUSEEVENT, TRACKMOUSEEVENT_FLAGS, ToUnicodeEx, TrackMouseEvent, VIRTUAL_KEY, VK_CAPITAL,
-    VK_CONTROL, VK_ESCAPE, VK_F10, VK_LBUTTON, VK_LCONTROL, VK_LMENU, VK_LSHIFT, VK_LWIN, VK_MENU,
-    VK_PACKET, VK_PROCESSKEY, VK_RBUTTON, VK_RCONTROL, VK_RMENU, VK_RSHIFT, VK_RWIN, VK_SHIFT,
-    VkKeyScanExW,
+    VK_CONTROL, VK_ESCAPE, VK_F10, VK_LBUTTON, VK_LCONTROL, VK_LMENU, VK_LSHIFT, VK_LWIN,
+    VK_MBUTTON, VK_MENU, VK_PACKET, VK_PROCESSKEY, VK_RBUTTON, VK_RCONTROL, VK_RMENU, VK_RSHIFT,
+    VK_RWIN, VK_SHIFT, VK_XBUTTON1, VK_XBUTTON2, VkKeyScanExW,
 };
 use windows::Win32::UI::WindowsAndMessaging as wm;
 use windows::core::{BOOL, PCWSTR, w};
@@ -301,6 +304,75 @@ pub(crate) fn is_anything_held() -> bool {
     // SAFETY: takes a number.
     keys.into_iter()
         .any(|key| unsafe { GetAsyncKeyState(key.into()) } < 0)
+}
+
+/// Whether the person holds a button of the mouse. Windows tells of those of the device, which
+/// may be swapped for the programs.
+pub(crate) fn is_button_held() -> bool {
+    let buttons = [VK_LBUTTON, VK_RBUTTON, VK_MBUTTON, VK_XBUTTON1, VK_XBUTTON2];
+    buttons.into_iter().any(is_held)
+}
+
+fn is_held(key: VIRTUAL_KEY) -> bool {
+    // SAFETY: takes a number.
+    unsafe { GetAsyncKeyState(key.0.into()) < 0 }
+}
+
+/// Whether the person does something in the application with a button that they hold. They may
+/// have let go of it already, which the thread does not know yet.
+pub(crate) fn is_person_pressing() -> bool {
+    // SAFETY: takes nothing.
+    state().is_person_last.get() && (is_button_held() || unsafe { wm::GetInputState() }.as_bool())
+}
+
+/// Whether the pointer is taken for what the person does, such as a list that they have opened,
+/// or is about to be.
+pub(crate) fn has_person_the_pointer() -> bool {
+    state().is_capture_theirs.get() && capture().is_some() || is_person_pressing()
+}
+
+/// Whether the person is in a loop of Windows that takes each release of a button, or the key
+/// Escape, for the own one, whatever window it is for: they move a window, have a menu open, or
+/// drag something out of a control.
+pub(crate) fn is_person_in_a_loop() -> bool {
+    let state = state();
+    state.is_loop_theirs.get() && super::has_windows_the_keys()
+        || state.is_capture_theirs.get() && drag_window().is_some()
+}
+
+/// The window that is moved or sized because of what was given from here.
+pub(crate) fn moving_from_here() -> Option<HWND> {
+    moving().filter(|_| !state().is_loop_theirs.get())
+}
+
+/// Whether the person has pressed something, and no program has made the message up, as one does
+/// that draws the title of its window itself.
+fn is_press_of_person(message: &wm::MSG) -> bool {
+    let is_held = match message.message {
+        wm::WM_KEYDOWN | wm::WM_SYSKEYDOWN => is_held(VIRTUAL_KEY(message.wParam.0 as u16)),
+        wm::WM_LBUTTONDOWN
+        | wm::WM_LBUTTONDBLCLK
+        | wm::WM_RBUTTONDOWN
+        | wm::WM_RBUTTONDBLCLK
+        | wm::WM_MBUTTONDOWN
+        | wm::WM_MBUTTONDBLCLK
+        | wm::WM_XBUTTONDOWN
+        | wm::WM_XBUTTONDBLCLK
+        | wm::WM_NCLBUTTONDOWN
+        | wm::WM_NCLBUTTONDBLCLK
+        | wm::WM_NCRBUTTONDOWN
+        | wm::WM_NCRBUTTONDBLCLK
+        | wm::WM_NCMBUTTONDOWN
+        | wm::WM_NCMBUTTONDBLCLK
+        | wm::WM_NCXBUTTONDOWN
+        | wm::WM_NCXBUTTONDBLCLK => is_button_held(),
+        // A finger or a pen, of which Windows makes a button afterwards.
+        wm::WM_POINTERDOWN | wm::WM_NCPOINTERDOWN => true,
+        _ => return false,
+    };
+    // After a short one the release is in the queue.
+    // SAFETY: takes nothing.
+    is_held || unsafe { wm::GetInputState() }.as_bool()
 }
 
 /// Whether what has the focus hides what is typed.
@@ -692,7 +764,7 @@ impl Event {
     }
 }
 
-/// Puts an event into the queue that nobody waits for, as the application ends.
+/// Puts an event into the queue that nobody looks at again, as the application ends.
 pub(crate) fn post_plain(window: HWND, event: Event, held: Held) {
     let (message, wparam, lparam) = event.message(window, held);
     // SAFETY: the message has no pointers.
@@ -714,16 +786,25 @@ pub(crate) fn stop_timer(window: HWND) {
 const TIMER: usize = 2;
 
 /// Another thread that sends a message to a window of this one whenever that has not heard of
-/// anything else for some time. Dropping it ends that.
+/// anything else for some time. Dropping it ends that, and so does the end of the window: one
+/// that is left behind on purpose, as `nativane-ffi` does it, is never dropped.
+///
+/// It is one of those that Windows keeps for timers. The backend may be dropped while its thread
+/// ends, by the destructor of a variable of the thread. To wait there for the end of another
+/// thread would take for ever, as Windows lets only one end at a time.
 pub(crate) struct Beat {
+    timer: PTP_TIMER,
     known: Arc<Known>,
-    thread: Option<JoinHandle<()>>,
 }
 
 /// What both threads know.
-#[derive(Default)]
 struct Known {
-    is_over: AtomicBool,
+    /// The number of the window, and the thread that it was made on.
+    window: isize,
+    thread: u32,
+    message: u32,
+    /// Since when it is silent.
+    since: Mutex<Instant>,
     /// Whether the window has heard of something since the other thread has looked last.
     is_awake: AtomicBool,
     /// Whether the last one has not come yet, as this thread does something else. There is
@@ -731,6 +812,8 @@ struct Known {
     is_on_its_way: AtomicBool,
     /// How many are wanted without that time between them.
     wanted: AtomicU32,
+    /// Whether the window is gone.
+    is_over: AtomicBool,
 }
 
 impl Beat {
@@ -742,41 +825,32 @@ impl Beat {
     /// again.
     const SILENCE: Duration = Duration::from_millis(750);
 
-    /// `None` if Windows gives the program no other thread.
+    /// For a window of this thread. `None` if Windows has no timer for it.
     pub fn new(window: HWND, message: u32) -> Option<Beat> {
-        let known = Arc::<Known>::default();
-        let (its, window) = (Arc::clone(&known), window.0 as isize);
-        let beat = move || {
-            let mut since = Instant::now();
-            loop {
-                std::thread::park_timeout(Beat::PAUSE);
-                if its.is_over.load(Ordering::SeqCst) {
-                    return;
-                }
-                if its.is_awake.swap(false, Ordering::SeqCst) {
-                    since = Instant::now();
-                    continue;
-                }
-                let one_less = |wanted: u32| wanted.checked_sub(1);
-                let wanted = &its.wanted;
-                let is_wanted = wanted.fetch_update(Ordering::SeqCst, Ordering::SeqCst, one_less);
-                if is_wanted.is_err() && since.elapsed() < Beat::SILENCE
-                    || its.is_on_its_way.swap(true, Ordering::SeqCst)
-                {
-                    continue;
-                }
-                since = Instant::now();
-                if !super::class::send_from_outside(HWND(window as *mut _), message) {
-                    its.is_on_its_way.store(false, Ordering::SeqCst);
-                }
-            }
+        let known = Arc::new(Known {
+            window: window.0 as isize,
+            thread: thread_of(window),
+            message,
+            since: Mutex::new(Instant::now()),
+            is_awake: AtomicBool::default(),
+            is_on_its_way: AtomicBool::default(),
+            wanted: AtomicU32::default(),
+            is_over: AtomicBool::default(),
+        });
+        let its = Arc::into_raw(Arc::clone(&known));
+        // SAFETY: `beat` uses what it is given as what it is, and that stays until `drop` has
+        // waited for the last call, or for ever.
+        let timer = unsafe { CreateThreadpoolTimer(Some(beat), Some(its as *mut c_void), None) };
+        let Ok(timer) = timer else {
+            // SAFETY: from `into_raw` above, and nobody else has got it.
+            drop(unsafe { Arc::from_raw(its) });
+            return None;
         };
-        let thread = std::thread::Builder::new().name("nativane-input".into());
-        let thread = thread.spawn(beat).ok()?;
-        Some(Beat {
-            known,
-            thread: Some(thread),
-        })
+        // At once for the first time.
+        let first = FILETIME::default();
+        // SAFETY: the timer was made above, and the time is there until the call returns.
+        unsafe { SetThreadpoolTimer(timer, Some(&first), Beat::PAUSE.as_millis() as u32, None) };
+        Some(Beat { timer, known })
     }
 
     /// The window has heard of it.
@@ -797,13 +871,63 @@ impl Beat {
 
 impl Drop for Beat {
     fn drop(&mut self) {
-        self.known.is_over.store(true, Ordering::SeqCst);
-        if let Some(thread) = self.thread.take() {
-            thread.thread().unpark();
-            // It never waits for this one. None of it is left when the library is unloaded.
-            let _ = thread.join();
+        // SAFETY: the timer was made by `new` and is closed once. After the second call nothing
+        // is called any more. What is waited for never waits for this thread.
+        unsafe {
+            SetThreadpoolTimer(self.timer, None, 0, None);
+            WaitForThreadpoolTimerCallbacks(self.timer, true);
+            CloseThreadpoolTimer(self.timer);
+            // What the other thread was given.
+            drop(Arc::from_raw(Arc::as_ptr(&self.known)));
         }
     }
+}
+
+unsafe extern "system" fn beat(_: PTP_CALLBACK_INSTANCE, known: *mut c_void, timer: PTP_TIMER) {
+    // SAFETY: `Beat::new` gives it, and it is there as long as this is called.
+    let Some(known) = (unsafe { known.cast::<Known>().as_ref() }) else {
+        return;
+    };
+    if !known.look() {
+        known.is_over.store(true, Ordering::SeqCst);
+        // SAFETY: the timer is not closed before this has returned.
+        unsafe { SetThreadpoolTimer(timer, None, 0, None) };
+    }
+}
+
+impl Known {
+    /// Sends one if it is time. Returns whether the window is still there.
+    fn look(&self) -> bool {
+        let window = HWND(self.window as *mut _);
+        // The number may belong to another window one day.
+        if self.thread == 0 || thread_of(window) != self.thread {
+            return false;
+        }
+        // Another call may still be at it.
+        let Ok(mut since) = self.since.try_lock() else {
+            return true;
+        };
+        if self.is_awake.swap(false, Ordering::SeqCst) {
+            *since = Instant::now();
+            return true;
+        }
+        let one_less = |wanted: u32| wanted.checked_sub(1);
+        let (set, get) = (Ordering::SeqCst, Ordering::SeqCst);
+        let is_wanted = self.wanted.fetch_update(set, get, one_less).is_ok();
+        if !is_wanted && since.elapsed() < Beat::SILENCE
+            || self.is_on_its_way.swap(true, Ordering::SeqCst)
+        {
+            return true;
+        }
+        *since = Instant::now();
+        super::class::send_from_outside(window, self.message)
+    }
+}
+
+/// The thread that a window belongs to, or 0 if there is none.
+fn thread_of(window: HWND) -> u32 {
+    // SAFETY: takes a handle, valid or not.
+    unsafe { wm::GetWindowThreadProcessId(window, None) }
 }
 
 /// What the hook waits for.
@@ -849,6 +973,8 @@ struct State {
     /// Those that are in the queue, also if nobody waits for them any more.
     posted: RefCell<HashSet<u16>>,
     awaited: RefCell<Option<Awaited>>,
+    /// Those that nobody waits for any more, but that are still to come.
+    late: RefCell<Vec<Awaited>>,
     /// Whether what was awaited could go on, once it has come.
     come: Cell<Option<bool>>,
     typing: Cell<Option<Typing>>,
@@ -858,6 +984,13 @@ struct State {
     /// The widget, while a button is held in it, and what is held.
     holding: Cell<Option<(HWND, Held)>>,
     guard: RefCell<Option<Rc<Guard>>>,
+    /// Whether the person has pressed something in the application since the last event from
+    /// here has come.
+    is_person_last: Cell<bool>,
+    /// Whether that was so as the pointer was taken, and as a window began to be moved or a
+    /// menu to open, since the button went down.
+    is_capture_theirs: Cell<bool>,
+    is_loop_theirs: Cell<bool>,
     has_dragged_out: Cell<bool>,
     inside: Cell<Option<Inside>>,
     borrowed: RefCell<Option<Borrowed>>,
@@ -907,6 +1040,7 @@ impl Alone {
         };
         state.hook.set(hook.ok());
         state.has_dragged_out.set(false);
+        state.is_person_last.set(false);
         Some(Alone(state))
     }
 
@@ -924,17 +1058,47 @@ impl Alone {
         held: Held,
         is_allowed: impl FnOnce() -> bool + 'static,
     ) -> bool {
-        let state = &self.0;
-        let serial = state.last_serial.get().wrapping_add(1);
-        state.last_serial.set(serial);
-        state.come.set(None);
-        let before = state.awaited.replace(Some(Awaited {
+        self.0.come.set(None);
+        let next = self.next(event, held, is_allowed);
+        let serial = next.serial;
+        let before = self.0.awaited.replace(Some(next));
+        drop(before);
+        self.put(window, event, held, serial)
+    }
+
+    /// The same for one that nobody waits for: whenever a loop takes it.
+    pub fn post_late(
+        &self,
+        window: HWND,
+        event: Event,
+        held: Held,
+        is_allowed: impl FnOnce() -> bool + 'static,
+    ) {
+        let next = self.next(event, held, is_allowed);
+        let serial = next.serial;
+        if self.put(window, event, held, serial) {
+            self.0.late.borrow_mut().push(next);
+        }
+    }
+
+    fn next(
+        &self,
+        event: Event,
+        held: Held,
+        is_allowed: impl FnOnce() -> bool + 'static,
+    ) -> Awaited {
+        let serial = self.0.last_serial.get().wrapping_add(1);
+        self.0.last_serial.set(serial);
+        Awaited {
             serial,
             held,
             place: event.place(),
             is_allowed: Box::new(is_allowed),
-        }));
-        drop(before);
+        }
+    }
+
+    fn put(&self, window: HWND, event: Event, held: Held, serial: u16) -> bool {
+        let state = &self.0;
         let (message, wparam, lparam) = event.message(window, held);
         state.posted.borrow_mut().insert(serial);
         let marked = WPARAM(wparam.0 | mark(serial));
@@ -996,14 +1160,21 @@ impl Alone {
     /// whatever it is told, and hears nothing of the real pointer.
     pub fn hold(&self, holding: Option<(HWND, Held)>) {
         self.0.holding.set(holding);
-        let guard = holding.map(|_| Rc::new(Guard::new()));
-        let before = self.0.guard.replace(guard);
+        if holding.is_none() {
+            // It goes on to see what begins, as the release may lead to something as well.
+            let guard = self.0.guard.borrow().clone();
+            guard.iter().for_each(|guard| guard.take_shield_away());
+            return;
+        }
+        self.0.is_capture_theirs.set(false);
+        self.0.is_loop_theirs.set(false);
+        let before = self.0.guard.replace(Some(Rc::new(Guard::new())));
         drop(before);
     }
 
     /// Whether the widget is dragging something out of itself, which is about to end.
     pub fn is_dragging_out(&self) -> bool {
-        drag_window().is_some()
+        drag_window().is_some() && !self.0.is_capture_theirs.get()
     }
 
     /// Whether the widget has begun to drag something out of itself since, which was ended.
@@ -1079,8 +1250,8 @@ fn pointer() -> POINT {
 
 // --------------------------------------------------------- the hook -----
 
-/// The same for what a widget is told that holds a button, unless another thread would have
-/// these keys as well, as it has come to share them since the button went down.
+/// The same as [`borrow`] for what a widget is told, unless another thread would have these keys
+/// as well, as it has come to share them since.
 fn lend(state: &State, widget: HWND, held: Held) {
     match joined(super::top(widget)) {
         None => borrow(state, held),
@@ -1185,22 +1356,31 @@ fn look_at(message: &mut wm::MSG, is_removed: bool) {
         .awaited
         .borrow_mut()
         .take_if(|next| next.serial == serial);
-    let Some(next) = awaited else {
+    let is_awaited = awaited.is_some();
+    let late = || {
+        let mut all = state.late.borrow_mut();
+        let index = all.iter().position(|next| next.serial == serial)?;
+        Some(all.swap_remove(index))
+    };
+    let Some(next) = awaited.or_else(late) else {
         erase(message);
         rest(&state);
         return;
     };
     // Asks windows, which may ask for messages themselves.
-    if end_drag_out(&state, message, true) {
-        state.come.set(Some(false));
+    let has_dragged_out = end_drag_out(&state, message, true);
+    let is_allowed = !has_dragged_out && (next.is_allowed)();
+    if is_awaited {
+        state.come.set(Some(is_allowed));
+    }
+    if has_dragged_out {
         return;
     }
-    let is_allowed = (next.is_allowed)();
-    state.come.set(Some(is_allowed));
     if !is_allowed {
         erase(message);
         return;
     }
+    state.is_person_last.set(false);
     if let Some((x, y)) = next.place {
         message.pt = POINT { x, y };
     }
@@ -1209,6 +1389,9 @@ fn look_at(message: &mut wm::MSG, is_removed: bool) {
 
 /// Something that is not from here: of the person, of Windows or of the application.
 fn look_at_other(state: &State, message: &mut wm::MSG) {
+    if is_press_of_person(message) {
+        state.is_person_last.set(true);
+    }
     if end_drag_out(state, message, false) {
         return;
     }
@@ -1259,7 +1442,7 @@ fn look_at_character(state: &State, typing: Typing, message: &mut wm::MSG) {
     state.characters.set(state.characters.get() + 1);
     let is_dead = [wm::WM_DEADCHAR, wm::WM_SYSDEADCHAR].contains(&message.message);
     let Some(wanted) = typing.wanted else {
-        borrow(state, typing.held);
+        lend(state, typing.window, typing.held);
         return;
     };
     if is_dead || unit != wanted {
@@ -1273,7 +1456,7 @@ fn look_at_character(state: &State, typing: Typing, message: &mut wm::MSG) {
             return;
         }
     }
-    borrow(state, typing.held);
+    lend(state, typing.window, typing.held);
 }
 
 /// The person moves the mouse, or Windows says where it is, as something has moved below it.
@@ -1360,12 +1543,12 @@ fn drag_window() -> Option<HWND> {
 /// Ends `DoDragDrop`, if the widget is in it: it follows the real pointer, and would drop what
 /// is dragged on whatever program is there, once it hears that no button is held. So it gets
 /// Escape, and until then whatever it is told of the pointer says that the button is held.
-/// Returns whether it is so.
+/// Returns whether it is so. What the person drags out of another control goes on.
 fn end_drag_out(state: &State, message: &mut wm::MSG, is_from_here: bool) -> bool {
     let Some((_, held)) = state.holding.get() else {
         return false;
     };
-    let Some(window) = drag_window() else {
+    let Some(window) = drag_window().filter(|_| !state.is_capture_theirs.get()) else {
         return false;
     };
     borrow(state, held);
@@ -1382,8 +1565,8 @@ fn end_drag_out(state: &State, message: &mut wm::MSG, is_from_here: bool) -> boo
     true
 }
 
-/// As long as a button is held in a widget, this sees who takes the pointer, at once and not
-/// with the next message.
+/// From the press of a button in a widget on, this sees who takes the pointer and which loops of
+/// Windows begin, at once and not with the next message.
 struct Guard {
     event: HWINEVENTHOOK,
     shield: Cell<Option<HWND>>,
@@ -1391,14 +1574,14 @@ struct Guard {
 
 impl Guard {
     fn new() -> Guard {
-        let (first, last) = (wm::EVENT_SYSTEM_CAPTURESTART, wm::EVENT_SYSTEM_CAPTUREEND);
+        let (first, last) = (wm::EVENT_SYSTEM_MENUSTART, wm::EVENT_SYSTEM_MOVESIZEEND);
         // SAFETY: the procedure is a function of this module, which stays, and is called on
         // this thread alone.
         let event = unsafe {
             let (process, thread) = (GetCurrentProcessId(), GetCurrentThreadId());
             let module = Some(super::class::module().into());
             let how = wm::WINEVENT_INCONTEXT;
-            SetWinEventHook(first, last, module, Some(captured), process, thread, how)
+            SetWinEventHook(first, last, module, Some(begun), process, thread, how)
         };
         Guard {
             event,
@@ -1446,21 +1629,24 @@ impl Guard {
             let _ = wm::ShowWindow(window, wm::SW_SHOWNOACTIVATE);
         }
     }
-}
 
-impl Drop for Guard {
-    fn drop(&mut self) {
-        // SAFETY: made by this, and given back once.
-        unsafe {
-            let _ = UnhookWinEvent(self.event);
-            if let Some(shield) = self.shield.take() {
-                let _ = wm::DestroyWindow(shield);
-            }
+    fn take_shield_away(&self) {
+        if let Some(shield) = self.shield.take() {
+            // SAFETY: made by `shield` on this thread, and destroyed once.
+            let _ = unsafe { wm::DestroyWindow(shield) };
         }
     }
 }
 
-unsafe extern "system" fn captured(
+impl Drop for Guard {
+    fn drop(&mut self) {
+        // SAFETY: made by `new`, and given back once.
+        let _ = unsafe { UnhookWinEvent(self.event) };
+        self.take_shield_away();
+    }
+}
+
+unsafe extern "system" fn begun(
     _: HWINEVENTHOOK,
     event: u32,
     window: HWND,
@@ -1469,9 +1655,53 @@ unsafe extern "system" fn captured(
     _: u32,
     _: u32,
 ) {
-    let is_drag = event == wm::EVENT_SYSTEM_CAPTURESTART && class_name(window) == DRAG_CLASS;
-    let guard = state().guard.borrow().clone();
-    if let Some(guard) = guard.filter(|_| is_drag) {
-        guard.shield();
+    let state = state();
+    let is_theirs = state.is_person_last.get();
+    match event {
+        wm::EVENT_SYSTEM_CAPTURESTART => {
+            state.is_capture_theirs.set(is_theirs);
+            if is_theirs || state.holding.get().is_none() || class_name(window) != DRAG_CLASS {
+                return;
+            }
+            let guard = state.guard.borrow().clone();
+            guard.iter().for_each(|guard| guard.shield());
+        }
+        wm::EVENT_SYSTEM_MENUSTART
+        | wm::EVENT_SYSTEM_MENUPOPUPSTART
+        | wm::EVENT_SYSTEM_MOVESIZESTART => state.is_loop_theirs.set(is_theirs),
+        _ => {}
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// As with an application in C whose thread ends before it: nobody drops this one.
+    #[test]
+    fn what_is_sent_ends_with_the_window() {
+        let thread = std::thread::spawn(|| {
+            // SAFETY: the class is one of Windows, and the texts are static. The window goes
+            // with its thread.
+            let window = unsafe {
+                let (class, name) = (w!("Static"), PCWSTR::null());
+                let around = Some(wm::HWND_MESSAGE);
+                let (extra, style) = (wm::WINDOW_EX_STYLE(0), wm::WINDOW_STYLE(0));
+                wm::CreateWindowExW(
+                    extra, class, name, style, 0, 0, 0, 0, around, None, None, None,
+                )
+            };
+            let beat = Beat::new(window.unwrap(), 0).unwrap();
+            let known = Arc::clone(&beat.known);
+            std::mem::forget(beat);
+            assert!(!known.is_over.load(Ordering::SeqCst));
+            known
+        });
+        let known = thread.join().unwrap();
+        let since = Instant::now();
+        while !known.is_over.load(Ordering::SeqCst) {
+            assert!(since.elapsed() < Duration::from_secs(20));
+            std::thread::yield_now();
+        }
     }
 }
