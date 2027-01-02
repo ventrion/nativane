@@ -1332,6 +1332,14 @@ describe("a loop of the platform within koffi", () => {
 });
 
 describe("a worker with an extension", () => {
+  // WebKit has threads that run until the process ends. With the library they would lose their
+  // code, as Node gives up what koffi has loaded at the end of a worker, and of the program.
+  test("leaves the library loaded at its end", () => {
+    const program = fileURLToPath(new URL("extension-stays.ts", import.meta.url));
+    const output = execFileSync(process.execPath, [program], { encoding: "utf8", timeout: 30_000 });
+    assert.equal(output, "false\ntrue\ntrue\n");
+  });
+
   // On macOS only the main thread can have an application.
   const skip = hasPlatform && process.platform === "darwin";
   test("leaves the process intact when it is terminated", { skip }, () => {

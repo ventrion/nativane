@@ -10,6 +10,8 @@ An extension is a shared library with a C ABI (ADR 0035). TypeScript needs somet
 
 **A callback is shared, and an instance is a number.** koffi has room for 8192 callbacks, and what happens when a released one is called is not defined. So a library has one callback for each signature, which it never releases, and `user_data` is a number that is looked up. A call that comes late finds nothing.
 
+**A library stays until the process ends.** koffi closes what it has loaded when Node takes its environment down: at the end of a worker, and at that of the program before the process is over. A library that has threads may not go before them. In WebKit one wakes up with each picture of the screen, and without its code it ended the process with a crash after the last window had closed, in one of four to one of twenty runs. Where the system then writes the memory of the process to a file, that took up to two minutes, in which the program seemed not to end. GTK and Windows also keep the types and the classes of windows that a library has registered. So the binding opens each library once more, in its addon, and never closes it. C++, Go and Rust link theirs, and Python and .NET close none.
+
 ## What speaks against it
 
 - One maintainer.

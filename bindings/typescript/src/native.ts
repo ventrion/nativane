@@ -46,6 +46,11 @@ interface ByHand {
    */
   loopRun: (app: bigint, ended: (status: number, message: string) => void) => void;
   /**
+   * Has a library that is loaded stay until the process ends, whoever closes it. Throws if there
+   * is none at this path.
+   */
+  keepLibrary: (path: string) => void;
+  /**
    * Shows the widget with this address in a NativeHost. `undefined` if the library is one without
    * a screen.
    */
