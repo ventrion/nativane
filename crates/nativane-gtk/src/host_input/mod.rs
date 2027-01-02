@@ -21,7 +21,7 @@ use nativane_core::{
     Rect, clipboard_refused,
 };
 
-use crate::backend::{self, PATIENCE_FOR_IDLE, Shared};
+use crate::backend::{self, Shared};
 use crate::dialog::is_behind_modal;
 use calls::{Button, Holding, KeyMove, Way, keys_for, modifier};
 
@@ -85,11 +85,17 @@ async fn until(mut is_so: impl FnMut() -> bool) -> bool {
         // one above it would keep the turns waiting in a program whose loop is slow, and not
         // longer than a turn waits for a loop that is never idle.
         let after = Duration::from_millis(1);
-        let mut idle = glib::timeout_future_with_priority(glib::Priority::DEFAULT_IDLE, after);
-        let mut anyway = glib::timeout_future(PATIENCE_FOR_IDLE);
-        std::future::poll_fn(|context| match idle.as_mut().poll(context) {
-            Poll::Ready(()) => Poll::Ready(()),
-            Poll::Pending => anyway.as_mut().poll(context),
+        let idle = (after, glib::Priority::DEFAULT_IDLE);
+        let mut waits: Vec<_> = std::iter::once(idle)
+            .chain(backend::instead_of_idle())
+            .map(|(after, priority)| glib::timeout_future_with_priority(priority, after))
+            .collect();
+        std::future::poll_fn(|context| {
+            let mut waits = waits.iter_mut();
+            match waits.any(|wait| wait.as_mut().poll(context).is_ready()) {
+                true => Poll::Ready(()),
+                false => Poll::Pending,
+            }
         })
         .await;
     }

@@ -383,46 +383,62 @@ pub(crate) fn leave_to_loop(work: impl FnOnce() + 'static) {
     }
 }
 
-/// How long what waits for the main loop to be idle waits at most. GTK can lay out over
-/// and over, as with a menu that it opens with no size, and is not idle then until the
-/// user does something.
-pub(crate) const PATIENCE_FOR_IDLE: Duration = Duration::from_millis(50);
+/// When what waits for the main loop to be idle stops waiting, if the loop never is: then
+/// with the priority of GDK's drawing, and later with that of its input. GTK can lay out
+/// over and over, as with a menu that it opens with no size, until the user does
+/// something.
+///
+/// A loop that is only slow gets to the first one, which comes after input and drawing as
+/// an idle source does, so nothing changes its order. Where GTK's input is what never
+/// ends, as with that menu, only the second one gets through.
+pub(crate) fn instead_of_idle() -> [(Duration, glib::Priority); 2] {
+    // A small number, which is what the header of GDK has.
+    let drawing = i32::try_from(gdk::PRIORITY_REDRAW).unwrap_or(120);
+    [
+        (Duration::from_millis(50), glib::Priority::from(drawing)),
+        (Duration::from_millis(250), glib::Priority::DEFAULT),
+    ]
+}
 
 /// Does something in the default main context, which the UI thread runs, from whatever
-/// thread this is called on: when the loop is idle, and after [`PATIENCE_FOR_IDLE`] at
-/// the latest. An idle source comes after GDK's for input and for drawing
-/// (`GDK_PRIORITY_EVENTS` and `GDK_PRIORITY_REDRAW`), so these get theirs first, also if
-/// there is always more to do. The other one comes before them, but not so often that
-/// they would not get theirs.
+/// thread this is called on: when the loop is idle, so that GTK takes input and draws
+/// first, also if there is always more to do, and at the latest as [`instead_of_idle`]
+/// says.
 pub(crate) fn when_idle<W: FnOnce() + Send + 'static>(work: W) {
-    type Waiting<W> = Mutex<Option<(W, glib::SourceId, glib::SourceId)>>;
-    /// Taken by the source that comes first, which removes the other one.
-    fn take<W>(waiting: &Waiting<W>) -> Option<(W, glib::SourceId, glib::SourceId)> {
-        waiting
+    type Waiting<W> = Mutex<Option<(W, [Option<glib::SourceId>; 3])>>;
+    /// Taken by the source that comes first, which removes the other ones.
+    fn run<W: FnOnce()>(waiting: &Waiting<W>, own: usize) {
+        let taken = waiting
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
-            .take()
+            .take();
+        if let Some((work, sources)) = taken {
+            let others = sources.into_iter().enumerate().filter(|(at, _)| *at != own);
+            others
+                .filter_map(|(_, source)| source)
+                .for_each(glib::SourceId::remove);
+            work();
+        }
     }
     let waiting: Arc<Waiting<W>> = Arc::default();
-    // Held until both sources are known to them.
+    // Held until all sources are known to them.
     let mut slot = waiting.lock().unwrap_or_else(PoisonError::into_inner);
     let first = Arc::clone(&waiting);
-    let idle = glib::idle_add_once(move || {
-        let taken = take(&first);
-        if let Some((work, _, timer)) = taken {
-            timer.remove();
-            work();
-        }
-    });
-    let second = Arc::clone(&waiting);
-    let timer = glib::timeout_add_once(PATIENCE_FOR_IDLE, move || {
-        let taken = take(&second);
-        if let Some((work, idle, _)) = taken {
-            idle.remove();
-            work();
-        }
-    });
-    *slot = Some((work, idle, timer));
+    let mut sources = [
+        Some(glib::idle_add_once(move || run(&first, 0))),
+        None,
+        None,
+    ];
+    let context = glib::MainContext::default();
+    for (at, (after, priority)) in (1..).zip(instead_of_idle()) {
+        let waiting = Arc::clone(&waiting);
+        let timer = glib::timeout_source_new(after, None, priority, move || {
+            run(&waiting, at);
+            glib::ControlFlow::Break
+        });
+        sources[at] = Some(timer.attach(Some(&context)));
+    }
+    *slot = Some((work, sources));
 }
 
 /// [`when_idle`] on the UI thread, for what has to stay on it.
