@@ -68,7 +68,8 @@ internal static class Loading
     {
         if (e is not DllNotFoundException)
         {
-            return Said(e);
+            // Windows does not say which file has the wrong format.
+            return Find(library) is { } file ? $"{file}: {Said(e)}" : Said(e);
         }
         // The first line is of .NET, and on Windows the only one.
         foreach (var each in e.Message.Split('\n')[1..])
