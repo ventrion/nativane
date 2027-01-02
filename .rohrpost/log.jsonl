@@ -827,3 +827,4 @@
 {"id":"01MB9ZT5P10H5AFG2BHGZXMF2G","ts":"2027-01-02T01:21:48.737Z","ticket":"wrhrak","op":"set","actor":"runner/claude@m6","set":{"status":"in_progress","assignee":"runner/claude@m6"}}
 {"id":"01MB9ZT5PYTKK6GV9X7DYY4SH7","ts":"2027-01-02T01:21:48.766Z","ticket":"srcgg0","op":"set","actor":"runner/claude@m6","set":{"status":"in_progress","assignee":"runner/claude@m6"}}
 {"id":"01MB9ZT5QM17T68CVC9B2VGR40","ts":"2027-01-02T01:21:48.788Z","ticket":"v4m64w","op":"set","actor":"runner/claude@m6","set":{"status":"in_progress","assignee":"runner/claude@m6"}}
+{"id":"01MBA0KMTDTTWQ0EYVC2NJ399C","ts":"2027-01-02T01:35:43.437Z","ticket":"sqb1d6","op":"set","actor":"runner/claude@m6","set":{"status":"done"},"reason":"Landed in extensions as 80595d4e (core 53228858239 green): scripts/desktops.sh runs GNOME and KWin headless for a trial by hand. Findings became wrhrak, srcgg0, v4m64w, zwsv5s; what was not tried is tkeqqg."}
