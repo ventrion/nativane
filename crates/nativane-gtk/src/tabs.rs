@@ -14,6 +14,7 @@ use gtk4::{accessible, glib, graphene};
 use nativane_core::Insets;
 
 use crate::controls::{describe_one, keep_left_to_right, left_to_right};
+use crate::ours::Ours;
 
 mod imp {
     use std::cell::{Cell, OnceCell, RefCell};
@@ -99,14 +100,15 @@ impl Edges {
     fn measure() -> Edges {
         const PAGE: i32 = 1000;
         thread_local! {
-            static MODEL: (gtk4::Notebook, gtk4::Box) = {
+            static MODEL: Ours<(gtk4::Notebook, gtk4::Box)> = {
                 let notebook = gtk4::Notebook::new();
                 let page = gtk4::Box::new(gtk4::Orientation::Vertical, 0);
                 notebook.append_page(&page, Some(&gtk4::Label::new(Some("x"))));
-                (notebook, page)
+                Ours::new((notebook, page))
             };
         }
-        MODEL.with(|(notebook, page)| {
+        MODEL.with(|model| {
+            let (notebook, page) = &**model;
             let size = |widget: &gtk4::Widget, orientation| widget.measure(orientation, -1).0;
             let (across, along) = (gtk4::Orientation::Horizontal, gtk4::Orientation::Vertical);
             let whole = notebook.upcast_ref();

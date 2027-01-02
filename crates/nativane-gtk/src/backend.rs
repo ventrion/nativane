@@ -38,6 +38,7 @@ use crate::image::{self, ImageView};
 use crate::list::{self, Rows};
 use crate::menu::Menus;
 use crate::message::Message;
+use crate::ours::Ours;
 use crate::radio::RadioGroup;
 use crate::select::{self, Select};
 use crate::slider::Slider;
@@ -188,7 +189,7 @@ type ErrorHandler = Rc<dyn Fn(&TurnError)>;
 
 /// The backend to give to [`Application::new`](nativane_core::Application::new).
 /// GTK must be initialized on the calling thread.
-pub struct GtkBackend(Rc<Shared>);
+pub struct GtkBackend(Ours<Rc<Shared>>);
 
 /// The handle to the GTK side of a backend: the controls and the errors of the
 /// turns. It does not keep the backend alive.
@@ -326,7 +327,7 @@ impl GtkBackend {
                 shared.settings.borrow_mut().push((settings.clone(), id));
             }
         }
-        Ok(GtkBackend(shared))
+        Ok(GtkBackend(Ours::new(shared)))
     }
 
     /// The handle to this backend's controls.
@@ -337,7 +338,11 @@ impl GtkBackend {
 
 impl Drop for GtkBackend {
     fn drop(&mut self) {
-        let shared = &self.0;
+        // A fork leaves all of it as it is: see `Ours`.
+        if !self.0.is_own() {
+            return;
+        }
+        let shared: &Rc<Shared> = &self.0;
         // While its windows are there, for what is pressed to be released.
         #[cfg(feature = "host-input")]
         shared.host_input.end();
